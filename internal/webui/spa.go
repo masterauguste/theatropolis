@@ -104,11 +104,7 @@ func (h *Handler) spaPublicPage(handler http.HandlerFunc) http.HandlerFunc {
 func (h *Handler) spaPortalPage(handler http.HandlerFunc) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
 		if wantsSPAShell(request) {
-			if h.endUserAccess == nil {
-				http.NotFound(response, request)
-				return
-			}
-			if _, ok := h.requireEndUserAuthentication(response, request); !ok {
+			if _, ok := h.requirePortalAuthentication(response, request); !ok {
 				return
 			}
 			h.serveSPAIndex(response)
@@ -191,6 +187,7 @@ func (h *Handler) apiSession(response http.ResponseWriter, request *http.Request
 	if session, ok := h.authenticate(response, request); ok {
 		info.Authenticated = true
 		info.Role = "admin"
+		info.Username = h.access.Username()
 		info.CSRFToken = session.CSRFToken
 	} else if h.endUserAccess != nil {
 		if portalSession, ok := h.authenticateEndUser(request); ok {

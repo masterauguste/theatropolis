@@ -4302,5 +4302,89 @@
   "Matches private and local network IP addresses (RFC 1918, loopback, link-local, and IPv6 ULA).": {
     "en": "Matches private and local network IP addresses (RFC 1918, loopback, link-local, and IPv6 ULA).",
     "zh-CN": "匹配私有与本地局域网 IP 地址（RFC 1918、本地回环、链路本地及 IPv6 ULA）。"
+  },
+  "When no earlier rule matches": {
+    "en": "When no earlier rule matches",
+    "zh-CN": "未匹配前置规则时"
+  },
+  "When no conditional Link matches": {
+    "en": "When no conditional Link matches",
+    "zh-CN": "未匹配条件链接时"
+  },
+  "Inactive Link": {
+    "en": "Inactive Link",
+    "zh-CN": "未激活链接"
+  },
+  "Add a match rule": {
+    "en": "Add a match rule",
+    "zh-CN": "请添加匹配规则"
+  },
+  "All Traffic": {
+    "en": "All Traffic",
+    "zh-CN": "全部流量"
+  },
+  "Address": {
+    "en": "Address",
+    "zh-CN": "地址"
+  },
+  "Admin Console": {
+    "en": "Admin Console",
+    "zh-CN": "管理后台"
+  },
+  "Administrator Proxy Access is disabled.": {
+    "en": "Administrator Proxy Access is disabled.",
+    "zh-CN": "管理员代理权限未开启。"
+  },
+  "Copy URI": {
+    "en": "Copy URI",
+    "zh-CN": "复制节点链接"
+  },
+  "Copy this URI to import only this node directly without using a subscription link.": {
+    "en": "Copy this URI to import only this node directly without using a subscription link.",
+    "zh-CN": "复制此链接即可单独导入该节点，无需使用订阅链接。"
+  },
+  "Enable Administrator Proxy Access in Settings to view your personal subscriptions and nodes here.": {
+    "en": "Enable Administrator Proxy Access in Settings to view your personal subscriptions and nodes here.",
+    "zh-CN": "在“设置”中开启“管理员代理权限”后，即可在此查看您的个人订阅和节点信息。"
+  },
+  "No Proxy Nodes are assigned to this account yet.": {
+    "en": "No Proxy Nodes are assigned to this account yet.",
+    "zh-CN": "此账号暂未分配任何代理节点。"
+  },
+  "No import URI is currently available for this node.": {
+    "en": "No import URI is currently available for this node.",
+    "zh-CN": "该节点当前暂无可用的导入链接。"
+  },
+  "No nodes match your filter.": {
+    "en": "No nodes match your filter.",
+    "zh-CN": "没有匹配筛选条件的节点。"
+  },
+  "Open Settings": {
+    "en": "Open Settings",
+    "zh-CN": "前往设置"
+  },
+  "Overview": {
+    "en": "Overview",
+    "zh-CN": "概览"
+  },
+  "Portal": {
+    "en": "Portal",
+    "zh-CN": "用户门户"
+  },
+  "Portal navigation": {
+    "en": "Portal navigation",
+    "zh-CN": "门户导航"
+  },
+  "Search nodes by name, protocol, or address": {
+    "en": "Search nodes by name, protocol, or address",
+    "zh-CN": "按节点名称、协议或地址搜索"
+  },
+  "Single-Node URI": {
+    "en": "Single-Node URI",
+    "zh-CN": "单节点导入链接"
+  },
+  "View Nodes": {
+    "en": "View Nodes",
+    "zh-CN": "查看全部节点"
   }
 }

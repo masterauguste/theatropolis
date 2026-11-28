@@ -31,20 +31,30 @@ type endUserLoginView struct {
 }
 
 type endUserPortalView struct {
-	LoginUsername string
-	CSRFToken     string
-	Subscription  *userSubscriptionView
-	Nodes         []endUserPortalNodeView
-	DailyUsage    []dailyUsageDayView
+	LoginUsername       string
+	CSRFToken           string
+	IsAdmin             bool
+	AdminAccessDisabled bool
+	Subscription        *userSubscriptionView
+	Nodes               []endUserPortalNodeView
+	DailyUsage          []dailyUsageDayView
 }
 
 type endUserPortalNodeView struct {
+	ID              string
 	Name            string
 	Initial         string
 	Tone            string
 	Protocol        string
 	EntranceAgent   string
+	ListenPort      int
+	Addresses       []string
+	ServerName      string
+	TLSMode         string
+	Method          string
+	ObfsType        string
 	PendingApply    bool
+	Active          bool
 	UsageLabel      string
 	QuotaLabel      string
 	ResetLabel      string
@@ -53,6 +63,14 @@ type endUserPortalNodeView struct {
 	ExpirationAt    string
 	StatusLabel     string
 	StatusClass     string
+	URIs            []credentialURIView
+}
+
+type portalActor struct {
+	userID        string
+	loginUsername string
+	csrfToken     string
+	isAdmin       bool
 }
 
 func (h *Handler) issueEndUserInvitation(response http.ResponseWriter, request *http.Request) {
@@ -308,13 +326,27 @@ func (h *Handler) endUserClaim(response http.ResponseWriter, request *http.Reque
 
 func (h *Handler) endUserPortal(response http.ResponseWriter, request *http.Request) {
 	h.noStore(response)
-	session, ok := h.requireEndUserAuthentication(response, request)
+	actor, ok := h.requirePortalAuthentication(response, request)
 	if !ok {
 		return
 	}
-	user, exists := h.proxyNodes.User(session.UserID)
+	user, exists := h.proxyNodes.User(actor.userID)
 	if !exists {
-		_ = h.endUserAccess.Logout(session.Token)
+		if actor.isAdmin {
+			h.render(response, http.StatusOK, "portal.html", pageData{
+				Title: "User Portal",
+				EndUserPortal: &endUserPortalView{
+					LoginUsername:       actor.loginUsername,
+					CSRFToken:           actor.csrfToken,
+					IsAdmin:             true,
+					AdminAccessDisabled: true,
+				},
+			})
+			return
+		}
+		if token, hasToken := h.endUserSessionToken(request); hasToken && h.endUserAccess != nil {
+			_ = h.endUserAccess.Logout(token)
+		}
 		http.SetCookie(response, DeleteEndUserSessionCookie())
 		http.Redirect(response, request, "/portal/login", http.StatusSeeOther)
 		return
@@ -325,8 +357,10 @@ func (h *Handler) endUserPortal(response http.ResponseWriter, request *http.Requ
 		return
 	}
 	view := &endUserPortalView{
-		LoginUsername: session.LoginUsername, CSRFToken: session.CSRFToken,
-		Subscription: subscriptionView,
+		LoginUsername: actor.loginUsername,
+		CSRFToken:     actor.csrfToken,
+		IsAdmin:       actor.isAdmin,
+		Subscription:  subscriptionView,
 	}
 	daily, err := h.proxyNodes.UserDailyUsage(user.ID, 30)
 	if err != nil {
@@ -349,19 +383,44 @@ func (h *Handler) endUserPortal(response http.ResponseWriter, request *http.Requ
 		}
 		plan := membershipPlanViewFor(*membership)
 		nodeView := endUserPortalNodeView{
-			Name: node.Name, Initial: nodeInitial(node.Name), Tone: nodeRoleTone(node.Name),
-			UsageLabel: plan.UsageLabel, QuotaLabel: plan.QuotaLabel, ResetLabel: plan.ResetLabel,
-			ResetAt: plan.ResetAt, ExpirationLabel: plan.ExpirationLabel, ExpirationAt: plan.ExpirationAt,
-			StatusLabel: plan.StatusLabel, StatusClass: plan.StatusClass,
+			ID: node.ID, Name: node.Name, Initial: nodeInitial(node.Name), Tone: nodeRoleTone(node.Name),
+			Active:          membership.DisabledReason == proxynode.MembershipEnabled,
+			UsageLabel:      plan.UsageLabel, QuotaLabel: plan.QuotaLabel, ResetLabel: plan.ResetLabel,
+			ResetAt:         plan.ResetAt, ExpirationLabel: plan.ExpirationLabel, ExpirationAt: plan.ExpirationAt,
+			StatusLabel:     plan.StatusLabel, StatusClass: plan.StatusClass,
 		}
 		if activeNode, applied := h.proxyNodes.AppliedProxyNode(node.ID); applied {
-			root, _ := proxyHop(activeNode, activeNode.Entrance.HopID)
-			nodeView.Protocol = protocolLabel(activeNode.Entrance.Endpoint.Protocol)
+			root, hasRoot := proxyHop(activeNode, activeNode.Entrance.HopID)
+			endpoint := activeNode.Entrance.Endpoint
+			nodeView.Protocol = protocolLabel(endpoint.Protocol)
 			nodeView.EntranceAgent = h.agentDisplayName(root.AgentID)
+			nodeView.ListenPort = endpoint.ListenPort
+			nodeView.ServerName = endpoint.TLS.ServerName
+			nodeView.Method = endpoint.Method
+			nodeView.ObfsType = endpoint.ObfsType
+			if endpoint.Protocol == proxynode.ProtocolAnyTLS || endpoint.Protocol == proxynode.ProtocolHysteria2 {
+				if endpoint.TLS.Mode == proxynode.TLSModeACME {
+					nodeView.TLSMode = "ACME"
+				} else {
+					nodeView.TLSMode = "Self-signed"
+				}
+			}
+			if hasRoot && h.controller != nil && h.controller.PoolRegistry() != nil {
+				addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode)
+				for _, entry := range addresses {
+					nodeView.Addresses = append(nodeView.Addresses, entry.address)
+					if membershipVisibleInSubscription(membership.DisabledReason) {
+						if uri := membershipURI(activeNode, user, *membership, entry.address); uri != "" {
+							nodeView.URIs = append(nodeView.URIs, credentialURIView{Family: entry.family, URI: uri})
+						}
+					}
+				}
+			}
 		} else {
 			// A desired-only Node has no running entrance yet. Keep the granted
 			// access visible without presenting its draft endpoint as usable.
 			nodeView.PendingApply = true
+			nodeView.Active = false
 			nodeView.StatusLabel = "Pending Apply"
 			nodeView.StatusClass = "pending"
 		}
@@ -411,6 +470,44 @@ func (h *Handler) authenticateEndUser(request *http.Request) (EndUserSession, bo
 	}
 	session, err := h.endUserAccess.Authenticate(token)
 	return session, err == nil
+}
+
+func (h *Handler) requirePortalAuthentication(response http.ResponseWriter, request *http.Request) (portalActor, bool) {
+	if session, ok := h.authenticateEndUser(request); ok {
+		http.SetCookie(response, NewEndUserSessionCookie(session.Token, session.ExpiresAt))
+		return portalActor{
+			userID:        session.UserID,
+			loginUsername: session.LoginUsername,
+			csrfToken:     session.CSRFToken,
+			isAdmin:       false,
+		}, true
+	}
+	if adminSession, ok := h.authenticate(response, request); ok {
+		username := ""
+		if h.access != nil {
+			username = h.access.Username()
+		}
+		if username == "" {
+			username = proxynode.SystemAdministratorUserName
+		}
+		return portalActor{
+			userID:        proxynode.SystemAdministratorUserID,
+			loginUsername: username,
+			csrfToken:     adminSession.CSRFToken,
+			isAdmin:       true,
+		}, true
+	}
+	http.SetCookie(response, DeleteEndUserSessionCookie())
+	target := "/portal/login"
+	if h.endUserAccess == nil || h.endUserAccess.Unified() {
+		target = "/login"
+	}
+	if wantsJSON(request) {
+		writeUnauthorizedJSON(response, target)
+		return portalActor{}, false
+	}
+	http.Redirect(response, request, target, http.StatusSeeOther)
+	return portalActor{}, false
 }
 
 func (h *Handler) requireEndUserAuthentication(response http.ResponseWriter, request *http.Request) (EndUserSession, bool) {

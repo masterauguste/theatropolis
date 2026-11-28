@@ -615,6 +615,7 @@ export interface SubscriptionNodeView {
   Status: string;
   StatusCSS: string;
   Addresses: string[] | null;
+  URIs: CredentialURIView[] | null;
 }
 
 export interface UserSubscriptionView {
@@ -685,12 +686,20 @@ export interface EndUserLoginView {
 }
 
 export interface EndUserPortalNodeView {
+  ID: string;
   Name: string;
   Initial: string;
   Tone: string;
   Protocol: string;
   EntranceAgent: string;
+  ListenPort: number;
+  Addresses: string[] | null;
+  ServerName: string;
+  TLSMode: string;
+  Method: string;
+  ObfsType: string;
   PendingApply: boolean;
+  Active: boolean;
   UsageLabel: string;
   QuotaLabel: string;
   ResetLabel: string;
@@ -699,11 +708,14 @@ export interface EndUserPortalNodeView {
   ExpirationAt: string;
   StatusLabel: string;
   StatusClass: string;
+  URIs: CredentialURIView[] | null;
 }
 
 export interface EndUserPortalView {
   LoginUsername: string;
   CSRFToken: string;
+  IsAdmin: boolean;
+  AdminAccessDisabled: boolean;
   Subscription: UserSubscriptionView | null;
   Nodes: EndUserPortalNodeView[] | null;
   DailyUsage: DailyUsageDayView[] | null;

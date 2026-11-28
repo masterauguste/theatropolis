@@ -2464,10 +2464,10 @@ func buildProxyTreeWithNames(node proxynode.ProxyNode, displayName func(string) 
 			ingressProtocol = protocolLabel(incoming.Endpoint.Protocol)
 			ingressLabel = "Incoming Link · port " + strconv.Itoa(incoming.Endpoint.ListenPort)
 		}
-		fallback := proxyTreeRouteWithNames(node, hop, "Fallback", "", "", hop.Final, displayName)
+		fallback := proxyTreeRouteWithNames(node, hop, "All Traffic", "", "", hop.Final, displayName)
 		for _, link := range children[hopID] {
 			if link.Fallback {
-				fallback = proxyTreeRouteWithNames(node, hop, "Fallback", "When no conditional Link matches", "", proxynode.Target{Type: proxynode.TargetLink, LinkID: link.ID}, displayName)
+				fallback = proxyTreeRouteWithNames(node, hop, "All Traffic", "When no conditional Link matches", "", proxynode.Target{Type: proxynode.TargetLink, LinkID: link.ID}, displayName)
 				break
 			}
 		}
@@ -2592,7 +2592,7 @@ func buildProxyTreeWithNames(node proxynode.ProxyNode, displayName func(string) 
 				child := visit(link.ChildHopID, &link, branchConstraint, false)
 				uncertain := branchConstraint.runtimeDependent() && !constraint.runtimeDependent()
 				view.Branches = append(view.Branches, proxyTreeBranchView{
-					LinkID: link.ID, Protocol: protocolLabel(link.Endpoint.Protocol), RuleLabel: "Fallback", RuleValues: "When no earlier rule matches",
+					LinkID: link.ID, Protocol: protocolLabel(link.Endpoint.Protocol), RuleLabel: "All Traffic", RuleValues: "When no earlier rule matches",
 					Used: true, Fallback: true, Uncertain: uncertain, Child: child,
 				})
 				if uncertain {
@@ -2649,20 +2649,14 @@ func proxyTreeRouteWithNames(node proxynode.ProxyNode, hop proxynode.Hop, label,
 
 func (h *Handler) membershipURIs(node proxynode.ProxyNode, user proxynode.User, membership proxynode.Membership) []credentialURIView {
 	root, ok := proxyHop(node, node.Entrance.HopID)
-	if !ok || h.controller.PoolRegistry() == nil {
+	if !ok || h.controller == nil || h.controller.PoolRegistry() == nil {
 		return nil
 	}
-	result := make([]credentialURIView, 0, 2)
-	for _, family := range []struct {
-		name string
-		kind pool.Family
-	}{{"IPv4", pool.FamilyIPv4}, {"IPv6", pool.FamilyIPv6}} {
-		address, exists := h.controller.PoolRegistry().AgentAddressForFamily(root.AgentID, family.kind)
-		if !exists {
-			continue
-		}
-		if uri := membershipURI(node, user, membership, address); uri != "" {
-			result = append(result, credentialURIView{Family: family.name, URI: uri})
+	addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode)
+	result := make([]credentialURIView, 0, len(addresses))
+	for _, entry := range addresses {
+		if uri := membershipURI(node, user, membership, entry.address); uri != "" {
+			result = append(result, credentialURIView{Family: entry.family, URI: uri})
 		}
 	}
 	return result

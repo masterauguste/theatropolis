@@ -1144,6 +1144,11 @@ func (m *AccessManager) Mode() CredentialMode {
 	return m.mode
 }
 
+// Username returns the configured administrator login username, if any.
+func (m *AccessManager) Username() string {
+	return m.username
+}
+
 // Login verifies the credential for this manager's mode and creates a new
 // in-memory session. For LegacyAccessKey, username must be empty and password
 // carries the legacy access key. V2 verifies every normal-shaped username with

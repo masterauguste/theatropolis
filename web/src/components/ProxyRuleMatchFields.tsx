@@ -49,7 +49,7 @@ export const ProxyRuleMatchFields: React.FC<ProxyRuleMatchFieldsProps> = ({
     ...(includeLegacyRuleSet || match === "rule_set"
       ? [{ value: "rule_set", label: t("Legacy custom rule — choose a supported match") }]
       : []),
-    ...(allowAllFallback ? [{ value: "none", label: t("ALL — fallback") }] : []),
+    ...(allowAllFallback ? [{ value: "none", label: t("All Traffic") }] : []),
     { value: "protocol", label: t("Protocol") },
     { value: "domain", label: t("Domain") },
     { value: "domain_suffix", label: t("Domain suffix") },

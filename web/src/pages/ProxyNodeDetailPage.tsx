@@ -963,7 +963,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                 {/* Fallback terminal view */}
                 {inspectedFallback && (
                   <section className="proxy-inspector__view">
-                    <p className="eyebrow">{t("Fallback")}</p>
+                    <p className="eyebrow">{t("All Traffic")}</p>
                     <h2>{inspectedFallback.TargetLabel}</h2>
                     <dl className="proxy-inspector__facts">
                       <div>
@@ -1129,8 +1129,8 @@ export const ProxyNodeDetailPage: React.FC = () => {
                         <dd>{inspectedLink.Family}</dd>
                       </div>
                       <div>
-                        <dt>{t("Fallback")}</dt>
-                        <dd>{inspectedLink.Fallback ? t("Yes") : t("No")}</dd>
+                        <dt>{t("Routing mode")}</dt>
+                        <dd>{inspectedLink.Fallback ? t("All Traffic") : t("Conditional")}</dd>
                       </div>
                     </dl>
                     <div className="proxy-inspector__section">
@@ -1149,7 +1149,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                           onChange={setLinkMode}
                           options={[
                             { value: "conditional", label: t("Conditional") },
-                            { value: "fallback", label: t("Fallback") },
+                            { value: "fallback", label: t("All Traffic") },
                           ]}
                         />
                         <button type="submit" className="button button--secondary" disabled={locked || Boolean(busy)}>

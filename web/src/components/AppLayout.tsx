@@ -105,6 +105,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ activeNav, width = "defaul
           </nav>
 
           <div className="global-header__footer">
+            <Link className="button button--secondary button--small" to="/portal">
+              {t("Portal")}
+            </Link>
             <button
               type="button"
               className="language-switch"

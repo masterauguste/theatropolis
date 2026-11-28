@@ -5202,6 +5202,41 @@ body.is-pointer-dragging * {
   gap: 1rem;
 }
 
+.portal-header__left {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.portal-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.portal-nav a {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.45rem 0.8rem;
+  color: var(--ink-600);
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.portal-nav a:hover {
+  color: var(--ink-900);
+  background: var(--surface-muted);
+}
+
+.portal-nav a.is-active {
+  color: var(--brand-700, var(--accent-700, #1d4ed8));
+  background: rgb(37 84 232 / 9%);
+}
+
 .portal-header__account {
   display: flex;
   min-width: 0;
@@ -5269,6 +5304,110 @@ body.is-pointer-dragging * {
 .portal-node-card > header > span:nth-child(2) { display: grid; min-width: 0; gap: 0.1rem; }
 .portal-node-card > header small { overflow: hidden; color: var(--ink-500); text-overflow: ellipsis; white-space: nowrap; }
 .portal-node-card .membership-facts { border: 0; border-radius: 0; }
+.portal-node-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.05rem;
+  border-top: 1px solid var(--ink-200);
+  background: var(--surface-muted);
+}
+
+.portal-nodes-toolbar {
+  display: flex;
+  align-items: center;
+}
+
+.portal-nodes-toolbar input {
+  width: 100%;
+  max-width: 26rem;
+}
+
+.portal-node-detail-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.portal-node-detail-card__header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 1.15rem 1.35rem;
+  border-bottom: 1px solid var(--ink-200);
+}
+
+.portal-node-detail-card__title {
+  display: grid;
+  min-width: 0;
+  gap: 0.15rem;
+}
+
+.portal-node-detail-card__title h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.portal-node-detail-card__title small {
+  overflow: hidden;
+  color: var(--ink-500);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.portal-node-detail-card__body {
+  display: grid;
+  gap: 1.1rem;
+  padding: 1.25rem 1.35rem;
+}
+
+.portal-node-connection-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem 1.25rem;
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--ink-200);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.portal-node-connection-facts div {
+  display: grid;
+  min-width: 0;
+  gap: 0.15rem;
+}
+
+.portal-node-connection-facts dt {
+  color: var(--ink-500);
+  font-size: 0.74rem;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.portal-node-connection-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  color: var(--ink-900);
+}
+
+.portal-node-uris {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.portal-node-uris__header h3 {
+  margin: 0 0 0.2rem;
+  font-size: 0.9rem;
+}
+
+.portal-node-uris__header .form-help {
+  margin: 0;
+}
 
 /* ---------- Responsive breakpoints ---------- */
 
@@ -5424,12 +5563,16 @@ body.is-pointer-dragging * {
   .subscription-action { grid-column: 3; }
   .subscription-rule__actions { grid-column: 4; grid-row: 1 / span 2; }
   .modal__danger-action { position: static; padding: 0 1.25rem 1.25rem; }
-  .portal-header__inner { min-height: 4.25rem; }
+  .portal-header__inner { min-height: 4.25rem; flex-wrap: wrap; padding: 0.5rem 0; }
+  .portal-header__left { gap: 0.75rem; }
   .portal-header__account > span { display: none; }
   .portal-main { padding-top: 1.5rem; }
   .portal-node-grid { padding: 1rem; }
   .portal-node-card > header { grid-template-columns: auto minmax(0, 1fr); }
   .portal-node-card > header .membership-status { grid-column: 2; justify-self: start; }
+  .portal-node-detail-card__header { grid-template-columns: auto minmax(0, 1fr); padding: 1rem; }
+  .portal-node-detail-card__header .membership-status { grid-column: 2; justify-self: start; }
+  .portal-node-detail-card__body { padding: 1rem; }
   .user-invitation-result { grid-template-columns: auto minmax(0, 1fr); }
   .user-invitation-result .button { grid-column: 2; }
   .user-invitation-result small { grid-column: 2; }

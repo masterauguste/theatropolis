@@ -149,9 +149,16 @@ export const UserSubscriptionPage: React.FC = () => {
                         </small>
                       </div>
                       <div className="subscription-node__families">
-                        {(node.Addresses || []).map((addr) => (
-                          <span key={addr}>{addr}</span>
-                        ))}
+                        {node.URIs && node.URIs.length > 0
+                          ? node.URIs.map((item) => (
+                              <CopyButton
+                                key={item.URI}
+                                value={item.URI}
+                                label={`${t("Copy")} ${item.Family} URI`}
+                                className="button button--secondary button--small"
+                              />
+                            ))
+                          : (node.Addresses || []).map((addr) => <span key={addr}>{addr}</span>)}
                       </div>
                       <span className={`membership-status membership-status--${node.StatusCSS}`}>
                         {node.Status}

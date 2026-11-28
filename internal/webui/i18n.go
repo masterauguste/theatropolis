@@ -156,7 +156,7 @@ func (h *Handler) changeLanguage(response http.ResponseWriter, request *http.Req
 		target = "/login"
 	}
 	switch request.URL.Query().Get("return_to") {
-	case "/portal", "/portal/login", "/claim":
+	case "/portal", "/portal/nodes", "/portal/login", "/claim":
 		target = request.URL.Query().Get("return_to")
 	}
 	if referer := request.Referer(); referer != "" {
@@ -274,6 +274,7 @@ func localizePageData(locale string, data *pageData) {
 			node.ExpirationLabel = plan.ExpirationLabel
 			node.ExpirationAt = plan.ExpirationAt
 			node.StatusLabel = plan.StatusLabel
+			node.TLSMode = localizedText(locale, node.TLSMode)
 		}
 	}
 	if data.UserSubscription != nil {
@@ -436,6 +437,7 @@ func localizeProxyTreeHop(locale string, hop *proxyTreeHopView) {
 
 func localizeProxyTreeRoute(locale string, route *proxyTreeRouteView) {
 	route.Label = localizedText(locale, route.Label)
+	route.Match = localizedText(locale, route.Match)
 	route.TargetLabel = localizedText(locale, route.TargetLabel)
 	route.TargetDetail = localizedText(locale, route.TargetDetail)
 }

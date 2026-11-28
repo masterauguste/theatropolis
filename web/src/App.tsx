@@ -6,6 +6,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { NewProxyNodePage } from "./pages/NewProxyNodePage";
 import { NewServerPage } from "./pages/NewServerPage";
 import { PoolPage } from "./pages/PoolPage";
+import { PortalNodesPage } from "./pages/PortalNodesPage";
 import { PortalPage } from "./pages/PortalPage";
 import { ProxyNodeDetailPage } from "./pages/ProxyNodeDetailPage";
 import { ProxyNodesPage } from "./pages/ProxyNodesPage";
@@ -43,6 +44,7 @@ const AppRoutes: React.FC = () => {
       <Route path="/claim" element={<ClaimPage />} />
       <Route path="/claim/:token" element={<ClaimPage />} />
       <Route path="/portal" element={<PortalPage />} />
+      <Route path="/portal/nodes" element={<PortalNodesPage />} />
 
       <Route path="/servers" element={<ServersPage />} />
       <Route path="/servers/new" element={<NewServerPage />} />

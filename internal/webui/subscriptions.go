@@ -50,6 +50,7 @@ type subscriptionNodeView struct {
 	Status    string
 	StatusCSS string
 	Addresses []string
+	URIs      []credentialURIView
 }
 
 type subscriptionRuleView struct {
@@ -572,6 +573,9 @@ func (h *Handler) subscriptionViewAndProfile(userID string) (*userSubscriptionVi
 				if subscription.ValidateNode(candidate) == nil {
 					profile.Nodes = append(profile.Nodes, candidate)
 					nodeView.Addresses = append(nodeView.Addresses, address.family)
+					if uri := membershipURI(activeNode, user, membership, address.address); uri != "" {
+						nodeView.URIs = append(nodeView.URIs, credentialURIView{Family: address.family, URI: uri})
+					}
 				}
 			}
 			if len(nodeView.Addresses) == 0 {

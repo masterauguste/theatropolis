@@ -575,6 +575,7 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("GET /claim", h.spaPublicPage(h.endUserClaimPage))
 	h.mux.HandleFunc("POST /claim", h.endUserClaim)
 	h.mux.HandleFunc("GET /portal", h.spaPortalPage(h.endUserPortal))
+	h.mux.HandleFunc("GET /portal/nodes", h.spaPortalPage(h.endUserPortal))
 	h.mux.HandleFunc("GET /servers/content", h.serversContent)
 	h.mux.HandleFunc("GET /pool", h.spaPage(h.poolPage))
 	h.mux.HandleFunc("GET /pool/content", h.poolContent)
