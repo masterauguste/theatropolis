@@ -338,6 +338,8 @@ type agentDetailView struct {
 	IPv6                  string
 	OverrideV4            string
 	OverrideV6            string
+	InterfaceV4           []string
+	InterfaceV6           []string
 	EntranceAllocated     string
 	EntranceUsed          string
 	EntranceUnlimited     int
@@ -506,6 +508,8 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("GET /proxy-nodes/{proxy_id}/links/{link_id}/latency-history", h.proxyLinkLatencyHistory)
 	h.mux.HandleFunc("POST /proxy-nodes/{proxy_id}/hops/{hop_id}/latency-probe", h.proxyHopLatencyProbe)
 	h.mux.HandleFunc("POST /proxy-nodes/{proxy_id}/links/{link_id}/latency-probe", h.proxyLinkLatencyProbe)
+	h.mux.HandleFunc("POST /proxy-nodes/{proxy_id}/hops/{hop_id}/peering-probe", h.proxyHopPeeringProbe)
+	h.mux.HandleFunc("POST /proxy-nodes/{proxy_id}/links/{link_id}/peering-probe", h.proxyLinkPeeringProbe)
 	h.mux.HandleFunc("GET /proxy-nodes/{proxy_id}/users", h.proxyNodeUsersPage)
 	h.mux.HandleFunc("POST /proxy-nodes/{proxy_id}/rename", h.renameProxyNode)
 	h.mux.HandleFunc("POST /proxy-nodes/{proxy_id}/subscription-addresses", h.updateProxyNodeSubscriptionAddresses)
@@ -2230,6 +2234,7 @@ func (h *Handler) serverPageData(
 		detail.SubscriptionDomainV4, detail.SubscriptionDomainV6 = registry.SubscriptionDomains(snapshot.ID)
 		detail.IPv4, detail.IPv6 = h.poolAddresses(snapshot.ID)
 		detail.OverrideV4, detail.OverrideV6 = registry.Overrides(snapshot.ID)
+		detail.InterfaceV4, detail.InterfaceV6 = registry.InterfaceAddresses(snapshot.ID)
 	}
 	if h.proxyNodes != nil {
 		detail.ReverseOnly = h.proxyNodes.AgentReverseOnly(snapshot.ID)

@@ -14,6 +14,7 @@ const (
 	peerLatencyProbeTimeout         = 4 * time.Second
 	peerLatencyGlobalConcurrency    = 24
 	peerLatencyPerSourceConcurrency = 4
+	peerLatencyMaxPairs             = 16
 )
 
 // PeerLatencyKey identifies one directed inter-server TCP probe path.
@@ -159,17 +160,15 @@ func (s *Server) SweepPeerLatencies(ctx context.Context) {
 	}
 
 	type peerJob struct {
-		source    string
-		target    string
-		addresses []string
+		source string
+		target string
+		pairs  []peerProbePair
 	}
 	jobs := make([]peerJob, 0, len(online)*(len(online)-1))
 	for _, source := range online {
 		if !s.Sessions.Supports(source, LinkLatencyProbeCapability) {
 			continue
 		}
-		_, hasSourceV4 := s.poolRegistry.AgentAddressForFamily(source, pool.FamilyIPv4)
-		_, hasSourceV6 := s.poolRegistry.AgentAddressForFamily(source, pool.FamilyIPv6)
 		for _, target := range online {
 			if target == source || s.isAgentReverseOnly(target) {
 				continue
@@ -177,11 +176,11 @@ func (s *Server) SweepPeerLatencies(ctx context.Context) {
 			if !s.Sessions.Supports(target, PeerLatencyListenerCapability) {
 				continue
 			}
-			addresses := s.peerProbeAddresses(hasSourceV4, hasSourceV6, target)
-			if len(addresses) == 0 {
+			pairs := s.peerProbePairs(source, target)
+			if len(pairs) == 0 {
 				continue
 			}
-			jobs = append(jobs, peerJob{source: source, target: target, addresses: addresses})
+			jobs = append(jobs, peerJob{source: source, target: target, pairs: pairs})
 		}
 	}
 	if len(jobs) == 0 {
@@ -215,12 +214,13 @@ func (s *Server) SweepPeerLatencies(ctx context.Context) {
 
 			var best LinkLatencyState
 			haveBest := false
-			for _, address := range job.addresses {
+			for _, pair := range job.pairs {
 				probeCtx, cancel := context.WithTimeout(ctx, peerLatencyProbeTimeout)
 				sample, err := s.RequestLinkLatencyProbe(probeCtx, job.source, LinkLatencyProbeTarget{
-					Address:   address,
-					Port:      port,
-					ProbeType: "tcp",
+					Address:       pair.targetAddress,
+					SourceAddress: pair.sourceAddress,
+					Port:          port,
+					ProbeType:     "tcp",
 				})
 				cancel()
 				if err != nil {
@@ -229,12 +229,9 @@ func (s *Server) SweepPeerLatencies(ctx context.Context) {
 					}
 					continue
 				}
-				if !haveBest || (!best.Connected && sample.Connected) || (!best.Responded && sample.Responded) {
+				if !haveBest || betterPeerLatencySample(sample, best) {
 					best = sample
 					haveBest = true
-				}
-				if sample.Connected {
-					break
 				}
 			}
 			if haveBest {
@@ -245,22 +242,76 @@ func (s *Server) SweepPeerLatencies(ctx context.Context) {
 	wg.Wait()
 }
 
-func (s *Server) peerProbeAddresses(hasSourceV4, hasSourceV6 bool, target string) []string {
-	targetV4, hasTargetV4 := s.poolRegistry.AgentAddressForFamily(target, pool.FamilyIPv4)
-	targetV6, hasTargetV6 := s.poolRegistry.AgentAddressForFamily(target, pool.FamilyIPv6)
-	addresses := make([]string, 0, 2)
-	if hasTargetV4 && (hasSourceV4 || !hasTargetV6) {
-		addresses = append(addresses, targetV4)
-		if hasSourceV6 && hasTargetV6 {
-			addresses = append(addresses, targetV6)
+type peerProbePair struct {
+	sourceAddress string
+	targetAddress string
+}
+
+func betterPeerLatencySample(candidate, current LinkLatencyState) bool {
+	rank := func(state LinkLatencyState) int {
+		if state.Connected {
+			return 2
 		}
-		return addresses
+		if state.Responded {
+			return 1
+		}
+		return 0
 	}
-	if hasTargetV6 {
-		addresses = append(addresses, targetV6)
-		if hasTargetV4 {
-			addresses = append(addresses, targetV4)
+	candidateRank, currentRank := rank(candidate), rank(current)
+	if candidateRank != currentRank {
+		return candidateRank > currentRank
+	}
+	if candidateRank > 0 {
+		return candidate.Duration < current.Duration
+	}
+	return false
+}
+
+func (s *Server) peerProbePairs(source, target string) []peerProbePair {
+	sourceV4, sourceV6 := s.poolRegistry.InterfaceAddresses(source)
+	targetV4, targetV6 := s.poolRegistry.InterfaceAddresses(target)
+	_, hasSourceFallbackV4 := s.poolRegistry.AgentAddressForFamily(source, pool.FamilyIPv4)
+	_, hasSourceFallbackV6 := s.poolRegistry.AgentAddressForFamily(source, pool.FamilyIPv6)
+	srcHasV4 := len(sourceV4) > 0 || hasSourceFallbackV4
+	srcHasV6 := len(sourceV6) > 0 || hasSourceFallbackV6
+	srcUnknown := !srcHasV4 && !srcHasV6
+
+	pairs := make([]peerProbePair, 0, 4)
+	addFamily := func(srcAddrs, dstAddrs []string, family pool.Family) {
+		targets := dstAddrs
+		if len(targets) == 0 {
+			if fallback, ok := s.poolRegistry.AgentAddressForFamily(target, family); ok {
+				targets = []string{fallback}
+			}
+		}
+		if len(targets) == 0 {
+			return
+		}
+		sources := srcAddrs
+		if len(sources) == 0 {
+			sources = []string{""}
+		}
+		for _, src := range sources {
+			for _, dst := range targets {
+				if len(pairs) >= peerLatencyMaxPairs {
+					return
+				}
+				pairs = append(pairs, peerProbePair{
+					sourceAddress: src,
+					targetAddress: dst,
+				})
+			}
 		}
 	}
-	return addresses
+
+	if srcHasV4 || srcUnknown {
+		addFamily(sourceV4, targetV4, pool.FamilyIPv4)
+	}
+	if srcHasV6 || srcUnknown || len(pairs) == 0 {
+		addFamily(sourceV6, targetV6, pool.FamilyIPv6)
+	}
+	if len(pairs) == 0 {
+		addFamily(sourceV4, targetV4, pool.FamilyIPv4)
+	}
+	return pairs
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -429,6 +430,12 @@ func validateProxyNode(node ProxyNode, users map[string]User) error {
 		if !validID(hop.ID, "hop_") || !validAgentID(hop.AgentID) || hop.CreatedAt.IsZero() || hop.UpdatedAt.IsZero() {
 			return errors.New("invalid Hop")
 		}
+		if err := validateOptionalFamilyIP(hop.OutboundV4, false); err != nil {
+			return fmt.Errorf("invalid Hop outbound IPv4: %w", err)
+		}
+		if err := validateOptionalFamilyIP(hop.OutboundV6, true); err != nil {
+			return fmt.Errorf("invalid Hop outbound IPv6: %w", err)
+		}
 		if _, exists := hops[hop.ID]; exists {
 			return errors.New("duplicate Hop ID")
 		}
@@ -466,6 +473,9 @@ func validateProxyNode(node ProxyNode, users map[string]User) error {
 		}
 		if err := validateEndpoint(link.Endpoint); err != nil {
 			return fmt.Errorf("invalid Link endpoint: %w", err)
+		}
+		if err := validateLinkSourceAddress(link); err != nil {
+			return fmt.Errorf("invalid Link source address: %w", err)
 		}
 		if link.Endpoint.Protocol == ProtocolReverseWireGuard {
 			if link.WireGuard != nil && (link.WireGuard.ProbePort < 1024 || link.WireGuard.ProbePort > 65535 || link.WireGuard.ProbePort == 19090 || link.WireGuard.ProbePort == 19091 || link.WireGuard.ProbePort == singbox.PeerLatencyListenPort) {
@@ -693,9 +703,71 @@ func validateReachability(root string, hops map[string]Hop, links []Link) error 
 	return nil
 }
 
+func validateLinkSourceAddress(link Link) error {
+	raw := strings.TrimSpace(link.SourceAddress)
+	if raw == "" {
+		return nil
+	}
+	if link.Endpoint.Protocol == ProtocolReverseWireGuard {
+		return errors.New("reverse WireGuard does not support a parent source IP")
+	}
+	parsed, err := netip.ParseAddr(raw)
+	if err != nil {
+		return errors.New("must be a literal IP address")
+	}
+	parsed = parsed.Unmap()
+	if parsed.IsUnspecified() || parsed.IsLoopback() || parsed.IsMulticast() || parsed.IsLinkLocalUnicast() {
+		return errors.New("must be a routable unicast IP address")
+	}
+	if link.Endpoint.ListenV4 != "" && link.Endpoint.ListenV6 == "" && !parsed.Is4() {
+		return errors.New("must be an IPv4 address to match the IPv4 relay target")
+	}
+	if link.Endpoint.ListenV6 != "" && link.Endpoint.ListenV4 == "" && !parsed.Is6() {
+		return errors.New("must be an IPv6 address to match the IPv6 relay target")
+	}
+	if link.Endpoint.Family == "ipv4" && !parsed.Is4() {
+		return errors.New("must be an IPv4 address for an IPv4 relay")
+	}
+	if link.Endpoint.Family == "ipv6" && !parsed.Is6() {
+		return errors.New("must be an IPv6 address for an IPv6 relay")
+	}
+	return nil
+}
+
+func validateOptionalFamilyIP(value string, wantV6 bool) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	parsed, err := netip.ParseAddr(value)
+	if err != nil {
+		return errors.New("must be a literal IP address")
+	}
+	parsed = parsed.Unmap()
+	if wantV6 {
+		if !parsed.Is6() {
+			return errors.New("must be an IPv6 address")
+		}
+	} else {
+		if !parsed.Is4() {
+			return errors.New("must be an IPv4 address")
+		}
+	}
+	if parsed.IsUnspecified() || parsed.IsLoopback() || parsed.IsMulticast() || parsed.IsLinkLocalUnicast() {
+		return errors.New("must be a routable unicast IP address")
+	}
+	return nil
+}
+
 func validateEndpoint(endpoint Endpoint) error {
 	if endpoint.Listen == "" || net.ParseIP(endpoint.Listen) == nil {
 		return errors.New("listen address must be a literal IP address")
+	}
+	if err := validateOptionalFamilyIP(endpoint.ListenV4, false); err != nil {
+		return fmt.Errorf("inbound IPv4 %w", err)
+	}
+	if err := validateOptionalFamilyIP(endpoint.ListenV6, true); err != nil {
+		return fmt.Errorf("inbound IPv6 %w", err)
 	}
 	if endpoint.ListenPort < 1 || endpoint.ListenPort > 65535 || endpoint.ListenPort == 80 || endpoint.ListenPort == singbox.PeerLatencyListenPort {
 		return errors.New("listen port is invalid or reserved")
@@ -705,7 +777,7 @@ func validateEndpoint(endpoint Endpoint) error {
 	}
 	switch endpoint.Protocol {
 	case ProtocolReverseWireGuard:
-		if endpoint.Listen != "::" || endpoint.ListenPort < 1024 || endpoint.ListenPort == 19090 || endpoint.ListenPort == 19091 || endpoint.ListenPort == singbox.PeerLatencyListenPort || !validBase64Length(endpoint.ServerKey, 32) || endpoint.Method != "" || endpoint.Multiplex != nil || endpoint.TLS != (TLSConfig{}) || endpoint.UpMbps != 0 || endpoint.DownMbps != 0 || endpoint.ObfsType != "" || endpoint.ObfsSecret != "" {
+		if endpoint.Listen != "::" || endpoint.ListenV4 != "" || endpoint.ListenV6 != "" || endpoint.ListenPort < 1024 || endpoint.ListenPort == 19090 || endpoint.ListenPort == 19091 || endpoint.ListenPort == singbox.PeerLatencyListenPort || !validBase64Length(endpoint.ServerKey, 32) || endpoint.Method != "" || endpoint.Multiplex != nil || endpoint.TLS != (TLSConfig{}) || endpoint.UpMbps != 0 || endpoint.DownMbps != 0 || endpoint.ObfsType != "" || endpoint.ObfsSecret != "" {
 			return errors.New("reverse WireGuard requires an unprivileged parent UDP port and no TLS or protocol-specific options")
 		}
 	case ProtocolShadowsocks:
@@ -907,9 +979,25 @@ func validBase64Length(value string, length int) bool {
 	return err == nil && len(decoded) == length
 }
 
+func normalizeOptionalIP(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	if parsed, err := netip.ParseAddr(value); err == nil {
+		return parsed.Unmap().String()
+	}
+	return value
+}
+
 func normalizeEndpoint(endpoint Endpoint) Endpoint {
 	endpoint.Listen = strings.TrimSpace(endpoint.Listen)
 	if endpoint.Listen == "" {
+		endpoint.Listen = "::"
+	}
+	endpoint.ListenV4 = normalizeOptionalIP(endpoint.ListenV4)
+	endpoint.ListenV6 = normalizeOptionalIP(endpoint.ListenV6)
+	if endpoint.ListenV4 != "" || endpoint.ListenV6 != "" {
 		endpoint.Listen = "::"
 	}
 	endpoint.Family = strings.TrimSpace(endpoint.Family)

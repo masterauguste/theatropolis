@@ -258,12 +258,23 @@ func installManagedEndpointUsers(document map[string]any, endpoints []managedUse
 	return nil
 }
 
+func managedEndpointListenerBase(path string) string {
+	if strings.HasSuffix(path, "-v4") {
+		return strings.TrimSuffix(path, "-v4")
+	}
+	if strings.HasSuffix(path, "-v6") {
+		return strings.TrimSuffix(path, "-v6")
+	}
+	return path
+}
+
 func validateManagedUserAuthorityVariant(variant ManagedUserAuthorityVariant) error {
 	if variant.TopologySHA256 == ([sha256.Size]byte{}) {
 		return errors.New("managed-user authority topology digest is required")
 	}
 	seenPaths := make(map[string]struct{}, len(variant.Endpoints))
 	seenMemberships := newManagedMembershipIdentityIndex()
+	membershipBase := make(map[string]string)
 	for _, endpoint := range variant.Endpoints {
 		if !validManagedUserPath(endpoint.Path) {
 			return errors.New("managed-user authority contains an invalid endpoint")
@@ -272,6 +283,8 @@ func validateManagedUserAuthorityVariant(variant ManagedUserAuthorityVariant) er
 			return errors.New("managed-user authority contains a duplicate endpoint")
 		}
 		seenPaths[endpoint.Path] = struct{}{}
+		base := managedEndpointListenerBase(endpoint.Path)
+		seenInEndpoint := make(map[string]struct{}, len(endpoint.Users))
 		for _, user := range endpoint.Users {
 			identity, membership, identityErr := parseManagedMembershipIdentity(user.Username)
 			if identityErr != nil || !membership || strings.TrimSpace(user.Password) == "" || len(user.Username) > maxManagedUsernameBytes ||
@@ -279,8 +292,18 @@ func validateManagedUserAuthorityVariant(variant ManagedUserAuthorityVariant) er
 				len(user.Password) > 256 || strings.ContainsAny(user.Password, "\x00\r\n") {
 				return errors.New("managed-user authority contains an invalid user")
 			}
+			if _, dup := seenInEndpoint[identity.LegacyKey]; dup {
+				return errors.New("managed-user authority contains a duplicate membership")
+			}
+			seenInEndpoint[identity.LegacyKey] = struct{}{}
 			if err := seenMemberships.add(identity); err != nil {
 				return errors.New("managed-user authority contains a duplicate membership")
+			}
+			if identity.FullID != "" {
+				if prevBase, existed := membershipBase[identity.FullID]; existed && prevBase != base {
+					return errors.New("managed-user authority contains a duplicate membership")
+				}
+				membershipBase[identity.FullID] = base
 			}
 		}
 	}

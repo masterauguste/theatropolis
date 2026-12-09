@@ -194,8 +194,8 @@ func TestSchemaSixteenMigrationOnlyAdvancesUserAuthorityRevision(t *testing.T) {
 	if err := json.Unmarshal(contents, &persisted); err != nil {
 		t.Fatal(err)
 	}
-	if SchemaVersion != 20 {
-		t.Fatalf("test requires current schema v20, got v%d", SchemaVersion)
+	if SchemaVersion != 21 {
+		t.Fatalf("test requires current schema v21, got v%d", SchemaVersion)
 	}
 	if persisted.SchemaVersion != SchemaVersion {
 		t.Fatalf("persisted schema version = %d, want %d", persisted.SchemaVersion, SchemaVersion)
@@ -2141,5 +2141,198 @@ func TestSchemaV19SplitsMultiValueRulesAndRejectsMultiValueWrites(t *testing.T) 
 		if len(l.Rules) != 1 || len(l.Rules[0].Values) != 1 {
 			t.Fatalf("link %s still has non-single-value rules: %+v", l.ID, l.Rules)
 		}
+	}
+}
+
+func TestCompileStrictInboundAndOutboundIPSplit(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "state.json"), testBuild())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := testResolver{"edge-a": "203.0.113.10", "edge-b": "198.51.100.10"}
+
+	user, err := store.CreateUser("Alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entranceA := testTLSEndpoint(ProtocolAnyTLS, 443)
+	entranceA.ListenV4 = "203.0.113.10"
+	entranceA.ListenV6 = "2001:db8::10"
+	node, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name:       "Privacy Node A",
+		RootAgent:  "edge-a",
+		Entrance:   entranceA,
+		OutboundV4: "203.0.113.20",
+		OutboundV6: "2001:db8::20",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A second Proxy Node on the SAME server and SAME port 443 using different IPs does NOT conflict!
+	entranceB := testTLSEndpoint(ProtocolAnyTLS, 443)
+	entranceB.ListenV4 = "203.0.113.20"
+	entranceB.ListenV6 = "2001:db8::20"
+	nodeB, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name:       "Privacy Node B",
+		RootAgent:  "edge-a",
+		Entrance:   entranceB,
+		OutboundV4: "203.0.113.10",
+		OutboundV6: "2001:db8::10",
+	})
+	if err != nil {
+		t.Fatalf("second node on distinct IPs same port failed: %v", err)
+	}
+	// A wildcard "::" listener on the same port DOES conflict with the pinned IP listeners.
+	if _, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name:      "Wildcard Conflict",
+		RootAgent: "edge-a",
+		Entrance:  testTLSEndpoint(ProtocolAnyTLS, 443),
+	}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("wildcard listener on pinned port error = %v, want ErrConflict", err)
+	}
+
+	membership, err := store.AddMembership(node.ID, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.AddMembership(nodeB.ID, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	childEndpoint := testTLSEndpoint(ProtocolAnyTLS, 8443)
+	childEndpoint.ListenV4 = "198.51.100.11"
+	link, _, err := store.AddLink(node.ID, AddLinkInput{
+		ParentHopID:     node.Entrance.HopID,
+		ChildName:       "Relay",
+		ChildAgent:      "edge-b",
+		ChildOutboundV4: "198.51.100.12",
+		SourceAddress:   "203.0.113.20",
+		Endpoint:        childEndpoint,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetLinkFallback(node.ID, link.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkTopologyApplied(store.Snapshot().Revision, []string{"edge-a", "edge-b"}); err != nil {
+		t.Fatal(err)
+	}
+
+	compiled, err := Compile(store.Snapshot(), resolver)
+	if err != nil {
+		t.Fatalf("Compile() error = %v", err)
+	}
+	configA := compiled.Configs["edge-a"]
+	if err := singbox.ValidateManagedConfig(configA); err != nil {
+		t.Fatalf("ValidateManagedConfig(edge-a) error = %v", err)
+	}
+	variant, err := singbox.BuildManagedUserAuthorityVariant(configA)
+	if err != nil {
+		t.Fatalf("BuildManagedUserAuthorityVariant(edge-a) error = %v", err)
+	}
+	if len(variant.Endpoints) != 4 {
+		t.Fatalf("edge-a authority endpoints = %d, want 4 (2 nodes × v4/v6)", len(variant.Endpoints))
+	}
+
+	var parsed struct {
+		Inbounds []struct {
+			Tag        string `json:"tag"`
+			Listen     string `json:"listen"`
+			ListenPort int    `json:"listen_port"`
+		} `json:"inbounds"`
+		Outbounds []struct {
+			Type             string `json:"type"`
+			Tag              string `json:"tag"`
+			Server           string `json:"server"`
+			Inet4BindAddress string `json:"inet4_bind_address"`
+			Inet6BindAddress string `json:"inet6_bind_address"`
+		} `json:"outbounds"`
+		Route struct {
+			Rules []struct {
+				Inbound  []string `json:"inbound"`
+				Outbound string   `json:"outbound"`
+			} `json:"rules"`
+		} `json:"route"`
+		Services []struct {
+			Servers map[string]string `json:"servers"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(configA, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Inbounds) != 4 {
+		t.Fatalf("edge-a inbounds = %+v, want 4", parsed.Inbounds)
+	}
+	var nodeATags []string
+	for _, ib := range parsed.Inbounds {
+		if ib.Listen == "203.0.113.10" || ib.Listen == "2001:db8::10" {
+			nodeATags = append(nodeATags, ib.Tag)
+		}
+	}
+	if len(nodeATags) != 2 {
+		t.Fatalf("node A split tags = %v, want 2", nodeATags)
+	}
+	checkedDirectA, checkedDirectB, checkedRelay := false, false, false
+	for _, ob := range parsed.Outbounds {
+		if ob.Type == "direct" && ob.Inet4BindAddress == "203.0.113.20" && ob.Inet6BindAddress == "2001:db8::20" {
+			checkedDirectA = true
+		}
+		if ob.Type == "direct" && ob.Inet4BindAddress == "203.0.113.10" && ob.Inet6BindAddress == "2001:db8::10" {
+			checkedDirectB = true
+		}
+		if ob.Type == string(ProtocolAnyTLS) {
+			checkedRelay = true
+			if ob.Server != "198.51.100.11" {
+				t.Fatalf("relay outbound server = %q, want child ListenV4 198.51.100.11", ob.Server)
+			}
+			if ob.Inet4BindAddress != "203.0.113.20" || ob.Inet6BindAddress != "" {
+				t.Fatalf("relay outbound bind = (%q, %q), want (203.0.113.20, \"\")", ob.Inet4BindAddress, ob.Inet6BindAddress)
+			}
+		}
+	}
+	if !checkedDirectA || !checkedDirectB || !checkedRelay {
+		t.Fatalf("missing outbounds: directA=%v directB=%v relay=%v", checkedDirectA, checkedDirectB, checkedRelay)
+	}
+
+	// Verify child Hop B compiled its pinned inbound ListenV4 and pinned direct OutboundV4.
+	var parsedB struct {
+		Inbounds []struct {
+			Listen string `json:"listen"`
+		} `json:"inbounds"`
+		Outbounds []struct {
+			Type             string `json:"type"`
+			Tag              string `json:"tag"`
+			Inet4BindAddress string `json:"inet4_bind_address"`
+		} `json:"outbounds"`
+	}
+	if err := json.Unmarshal(compiled.Configs["edge-b"], &parsedB); err != nil {
+		t.Fatal(err)
+	}
+	if len(parsedB.Inbounds) != 1 || parsedB.Inbounds[0].Listen != "198.51.100.11" {
+		t.Fatalf("edge-b inbounds = %+v, want single inbound on 198.51.100.11", parsedB.Inbounds)
+	}
+	foundChildDirect := false
+	for _, ob := range parsedB.Outbounds {
+		if ob.Type == "direct" && ob.Inet4BindAddress == "198.51.100.12" {
+			foundChildDirect = true
+		}
+	}
+	if !foundChildDirect {
+		t.Fatalf("edge-b outbounds missing child direct bind 198.51.100.12: %+v", parsedB.Outbounds)
+	}
+
+	// Traffic reported from both -v4 and -v6 inbounds credits the same Membership.
+	label := AuthenticatedUserLabel(membership.ID)
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	if _, err := store.ApplyTrafficDeltaReport("edge-a", now, []UserTraffic{
+		{InboundPath: "/" + nodeATags[0], Username: label, UplinkBytes: 100, DownlinkBytes: 400},
+		{InboundPath: "/" + nodeATags[1], Username: label, UplinkBytes: 250, DownlinkBytes: 750},
+	}); err != nil {
+		t.Fatalf("ApplyTrafficDeltaReport() error = %v", err)
+	}
+	snap := store.Snapshot()
+	if got := snap.ProxyNodes[0].Memberships[0].UsedBytes; got != 1500 {
+		t.Fatalf("UsedBytes across split v4/v6 inbounds = %d, want 1500", got)
 	}
 }

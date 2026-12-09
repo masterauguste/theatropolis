@@ -659,29 +659,32 @@ func trafficMemberships(state *State, agentID string) (map[string]*Membership, m
 		if err != nil {
 			return nil, nil, err
 		}
-		path := "/tp-in-" + shortDigest(listenerKey)
-		for membershipIndex := range node.Memberships {
-			membership := &node.Memberships[membershipIndex]
-			userName := users[membership.UserID]
-			label := AuthenticatedUserLabel(membership.ID)
-			key := trafficKey(path, label)
-			if targets[key] != nil {
-				return nil, nil, errors.New("ambiguous managed-user traffic identity")
-			}
-			targets[key] = membership
-			aliasKey, ok := trafficAliasKey(path, label)
-			if !ok {
-				return nil, nil, errors.New("invalid managed-user traffic identity")
-			}
-			if existing := aliases[aliasKey]; existing != nil && existing.ID != membership.ID {
-				return nil, nil, errors.New("ambiguous managed-user traffic identity")
-			}
-			aliases[aliasKey] = membership
-			// Accept the pre-stable-membership-suffix label until every existing Agent has
-			// received its first user synchronization after upgrade.
-			legacyKey := trafficKey(path, appliedNode.Name+"-"+userName)
-			if existing := targets[legacyKey]; existing == nil || existing == membership {
-				targets[legacyKey] = membership
+		basePath := "/tp-in-" + shortDigest(listenerKey)
+		candidatePaths := []string{basePath, basePath + "-v4", basePath + "-v6"}
+		for _, path := range candidatePaths {
+			for membershipIndex := range node.Memberships {
+				membership := &node.Memberships[membershipIndex]
+				userName := users[membership.UserID]
+				label := AuthenticatedUserLabel(membership.ID)
+				key := trafficKey(path, label)
+				if targets[key] != nil {
+					return nil, nil, errors.New("ambiguous managed-user traffic identity")
+				}
+				targets[key] = membership
+				aliasKey, ok := trafficAliasKey(path, label)
+				if !ok {
+					return nil, nil, errors.New("invalid managed-user traffic identity")
+				}
+				if existing := aliases[aliasKey]; existing != nil && existing.ID != membership.ID {
+					return nil, nil, errors.New("ambiguous managed-user traffic identity")
+				}
+				aliases[aliasKey] = membership
+				// Accept the pre-stable-membership-suffix label until every existing Agent has
+				// received its first user synchronization after upgrade.
+				legacyKey := trafficKey(path, appliedNode.Name+"-"+userName)
+				if existing := targets[legacyKey]; existing == nil || existing == membership {
+					targets[legacyKey] = membership
+				}
 			}
 		}
 	}

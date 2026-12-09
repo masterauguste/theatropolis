@@ -38,9 +38,10 @@ type linkLatencyProbeResult struct {
 }
 
 type linkLatencyProbeTarget struct {
-	address   string
-	port      uint16
-	probeType controlv1.LinkLatencyProbeType
+	address       string
+	sourceAddress string
+	port          uint16
+	probeType     controlv1.LinkLatencyProbeType
 }
 
 func collectLinkLatency(ctx context.Context, provider linkLatencyTargetProvider, now time.Time) linkLatencyCollectionResult {
@@ -71,13 +72,14 @@ func collectLinkLatencyWithProbe(
 		if port == 0 {
 			port = singbox.PeerLatencyListenPort
 		}
-		pathKey := "tcp\x00" + target.Address
+		pathKey := "tcp\x00" + target.SourceAddress + "\x00" + target.Address
 		physical := byPath[pathKey]
 		if physical == nil {
 			physical = &physicalTarget{linkLatencyProbeTarget: linkLatencyProbeTarget{
-				address:   target.Address,
-				port:      port,
-				probeType: probeType,
+				address:       target.Address,
+				sourceAddress: target.SourceAddress,
+				port:          port,
+				probeType:     probeType,
 			}}
 			byPath[pathKey] = physical
 		}
@@ -134,7 +136,7 @@ func collectLinkLatencyWithProbe(
 		report.Samples = append(report.Samples, &controlv1.LinkLatencySample{
 			OutboundTag:          tags[0],
 			OutboundTags:         tags,
-			TargetId:             linkLatencyTargetID(target.probeType, target.address),
+			TargetId:             linkLatencyTargetID(target.probeType, target.sourceAddress, target.address),
 			ProbeType:            target.probeType,
 			Status:               result.status,
 			DurationMilliseconds: uint64(result.duration.Milliseconds()),
@@ -143,8 +145,12 @@ func collectLinkLatencyWithProbe(
 	return linkLatencyCollectionResult{report: report}
 }
 
-func linkLatencyTargetID(probeType controlv1.LinkLatencyProbeType, address string) string {
-	digest := sha256.Sum256([]byte(probeType.String() + "\x00" + address))
+func linkLatencyTargetID(probeType controlv1.LinkLatencyProbeType, sourceAddress, address string) string {
+	key := probeType.String() + "\x00" + address
+	if sourceAddress != "" {
+		key = probeType.String() + "\x00" + sourceAddress + "\x00" + address
+	}
+	digest := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(digest[:16])
 }
 
@@ -153,6 +159,11 @@ func probeTCPPath(ctx context.Context, target linkLatencyProbeTarget) (controlv1
 	defer cancel()
 	started := time.Now()
 	dialer := net.Dialer{}
+	if target.sourceAddress != "" {
+		if ip := net.ParseIP(target.sourceAddress); ip != nil {
+			dialer.LocalAddr = &net.TCPAddr{IP: ip}
+		}
+	}
 	connection, dialErr := dialer.DialContext(
 		probeContext,
 		"tcp",
@@ -191,10 +202,34 @@ func runLinkLatencyProbe(
 		}
 		return
 	}
+	address = address.Unmap()
+	var sourceAddress string
+	if rawSource := command.GetSourceAddress(); rawSource != "" {
+		parsedSource, err := netip.ParseAddr(rawSource)
+		if err != nil {
+			report.Status = controlv1.LinkLatencyStatus_LINK_LATENCY_STATUS_UNREACHABLE
+			select {
+			case output <- linkLatencyProbeResult{report: report}:
+			case <-ctx.Done():
+			}
+			return
+		}
+		parsedSource = parsedSource.Unmap()
+		if !globallyRoutable(parsedSource) || parsedSource.Is4() != address.Is4() {
+			report.Status = controlv1.LinkLatencyStatus_LINK_LATENCY_STATUS_UNREACHABLE
+			select {
+			case output <- linkLatencyProbeResult{report: report}:
+			case <-ctx.Done():
+			}
+			return
+		}
+		sourceAddress = parsedSource.String()
+	}
 	target := linkLatencyProbeTarget{
-		address:   address.String(),
-		port:      uint16(command.GetPort()),
-		probeType: controlv1.LinkLatencyProbeType_LINK_LATENCY_PROBE_TYPE_TCP,
+		address:       address.String(),
+		sourceAddress: sourceAddress,
+		port:          uint16(command.GetPort()),
+		probeType:     controlv1.LinkLatencyProbeType_LINK_LATENCY_PROBE_TYPE_TCP,
 	}
 	status, duration := probeTCPPath(ctx, target)
 	report.Status = status

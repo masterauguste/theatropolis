@@ -200,6 +200,9 @@ func Open(path string, build BuildInfo) (*Store, error) {
 		}
 		stored.SchemaVersion = 20
 	}
+	if stored.SchemaVersion == 20 {
+		stored.SchemaVersion = 21
+	}
 	if stored.SchemaVersion != SchemaVersion {
 		return nil, fmt.Errorf("%w: unsupported schema version %d", ErrInvalidState, stored.SchemaVersion)
 	}
@@ -583,7 +586,9 @@ func (s *Store) CreateProxyNode(input CreateProxyNodeInput) (ProxyNode, error) {
 		Entrance:                Entrance{HopID: hopID, Endpoint: input.Entrance},
 		Hops: []Hop{{
 			ID: hopID, Name: input.RootAgent, AgentID: input.RootAgent,
-			Final: input.Final, CreatedAt: now, UpdatedAt: now,
+			OutboundV4: normalizeOptionalIP(input.OutboundV4),
+			OutboundV6: normalizeOptionalIP(input.OutboundV6),
+			Final:      input.Final, CreatedAt: now, UpdatedAt: now,
 		}},
 		Links: []Link{}, Memberships: []Membership{}, RuleSets: []CustomRuleSet{},
 		CreatedAt: now, UpdatedAt: now,
@@ -640,6 +645,29 @@ func (s *Store) UpdateEntrance(nodeID string, endpoint Endpoint) error {
 	endpoint = normalizeEndpoint(endpoint)
 	return s.mutateProxyNode(nodeID, func(state *State, node *ProxyNode) error {
 		return applySharedListenerEdit(state, &node.Entrance.Endpoint, endpoint, s.now().UTC())
+	})
+}
+
+// UpdateEntranceWithOutbound atomically updates the entrance listener and the
+// entrance Hop's outbound IP bindings in a single topology revision.
+func (s *Store) UpdateEntranceWithOutbound(nodeID string, endpoint Endpoint, outboundV4, outboundV6 string) error {
+	endpoint = normalizeEndpoint(endpoint)
+	outboundV4 = normalizeOptionalIP(outboundV4)
+	outboundV6 = normalizeOptionalIP(outboundV6)
+	return s.mutateProxyNode(nodeID, func(state *State, node *ProxyNode) error {
+		now := s.now().UTC()
+		if err := applySharedListenerEdit(state, &node.Entrance.Endpoint, endpoint, now); err != nil {
+			return err
+		}
+		for index := range node.Hops {
+			if node.Hops[index].ID == node.Entrance.HopID {
+				node.Hops[index].OutboundV4 = outboundV4
+				node.Hops[index].OutboundV6 = outboundV6
+				node.Hops[index].UpdatedAt = now
+				return nil
+			}
+		}
+		return ErrNotFound
 	})
 }
 
@@ -934,8 +962,17 @@ func (s *Store) addLink(nodeID string, input AddLinkInput, rule *Rule, fallback 
 		return Link{}, Hop{}, Rule{}, err
 	}
 	now := s.now().UTC()
-	child := Hop{ID: hopID, Name: input.ChildAgent, AgentID: input.ChildAgent, Final: input.Final, CreatedAt: now, UpdatedAt: now}
-	link := Link{ID: linkID, ParentHopID: input.ParentHopID, ChildHopID: hopID, Fallback: fallback, Endpoint: input.Endpoint, Credential: credential, CreatedAt: now, UpdatedAt: now}
+	child := Hop{
+		ID: hopID, Name: input.ChildAgent, AgentID: input.ChildAgent,
+		OutboundV4: normalizeOptionalIP(input.ChildOutboundV4),
+		OutboundV6: normalizeOptionalIP(input.ChildOutboundV6),
+		Final:      input.Final, CreatedAt: now, UpdatedAt: now,
+	}
+	link := Link{
+		ID: linkID, ParentHopID: input.ParentHopID, ChildHopID: hopID, Fallback: fallback,
+		SourceAddress: normalizeOptionalIP(input.SourceAddress),
+		Endpoint:      input.Endpoint, Credential: credential, CreatedAt: now, UpdatedAt: now,
+	}
 	createdRule := Rule{}
 	if rule != nil {
 		createdRule = *rule
@@ -985,6 +1022,58 @@ func (s *Store) UpdateLink(nodeID, linkID string, endpoint Endpoint) error {
 	})
 }
 
+// UpdateLinkWithDestinationAgent atomically updates a Link's relay endpoint,
+// optional parent source IP, and optionally moves its child Hop to another
+// Agent while preserving the child's downstream subtree.
+func (s *Store) UpdateLinkWithDestinationAgent(nodeID, linkID, childAgentID, sourceAddress string, endpoint Endpoint) error {
+	childAgentID = strings.TrimSpace(childAgentID)
+	sourceAddress = normalizeOptionalIP(sourceAddress)
+	endpoint = normalizeEndpoint(endpoint)
+	if childAgentID != "" && !validAgentID(childAgentID) {
+		return fmt.Errorf("%w: invalid destination Agent", ErrInvalidState)
+	}
+	return s.mutateProxyNode(nodeID, func(state *State, node *ProxyNode) error {
+		linkIndex := slices.IndexFunc(node.Links, func(link Link) bool { return link.ID == linkID })
+		if linkIndex < 0 {
+			return ErrNotFound
+		}
+		link := &node.Links[linkIndex]
+		childIndex := slices.IndexFunc(node.Hops, func(hop Hop) bool { return hop.ID == link.ChildHopID })
+		if childIndex < 0 {
+			return ErrNotFound
+		}
+		now := s.now().UTC()
+		link.SourceAddress = sourceAddress
+		if childAgentID == "" || childAgentID == node.Hops[childIndex].AgentID {
+			link.UpdatedAt = now
+			return applySharedListenerEdit(state, &link.Endpoint, endpoint, now)
+		}
+		if _, repeated := AncestorAgentIDs(*node, link.ParentHopID)[childAgentID]; repeated {
+			return fmt.Errorf("%w: destination Agent already appears earlier in this branch", ErrConflict)
+		}
+		oldEndpoint := link.Endpoint
+		preserveEndpointSecrets(oldEndpoint, &endpoint)
+		if err := generateEndpointSecrets(&endpoint); err != nil {
+			return err
+		}
+		if credentialShapeChanged(oldEndpoint, endpoint) {
+			credential, err := generateCredential(endpoint)
+			if err != nil {
+				return err
+			}
+			link.Credential = credential
+		}
+		node.Hops[childIndex].Name = childAgentID
+		node.Hops[childIndex].AgentID = childAgentID
+		node.Hops[childIndex].OutboundV4 = ""
+		node.Hops[childIndex].OutboundV6 = ""
+		node.Hops[childIndex].UpdatedAt = now
+		link.Endpoint = endpoint
+		link.UpdatedAt = now
+		return validateListenerLayout(state)
+	})
+}
+
 // MoveHop changes the Agent hosting a Hop while preserving the Hop identity,
 // terminal, incoming Link, and complete downstream subtree.
 func (s *Store) MoveHop(nodeID, hopID, agentID string) error {
@@ -995,6 +1084,15 @@ func (s *Store) MoveHop(nodeID, hopID, agentID string) error {
 	return s.mutateProxyNode(nodeID, func(state *State, node *ProxyNode) error {
 		for index := range node.Hops {
 			if node.Hops[index].ID == hopID {
+				if node.Hops[index].AgentID != agentID {
+					node.Hops[index].OutboundV4 = ""
+					node.Hops[index].OutboundV6 = ""
+					for linkIndex := range node.Links {
+						if node.Links[linkIndex].ParentHopID == hopID {
+							node.Links[linkIndex].SourceAddress = ""
+						}
+					}
+				}
 				node.Hops[index].Name = agentID
 				node.Hops[index].AgentID = agentID
 				node.Hops[index].UpdatedAt = s.now().UTC()
@@ -1003,6 +1101,70 @@ func (s *Store) MoveHop(nodeID, hopID, agentID string) error {
 			}
 		}
 		return ErrNotFound
+	})
+}
+
+// UpdateHopSettings atomically updates a Hop's Agent and outbound IP bindings.
+func (s *Store) UpdateHopSettings(nodeID, hopID, agentID, outboundV4, outboundV6 string) error {
+	return s.UpdateHopNetwork(nodeID, hopID, agentID, "", "", outboundV4, outboundV6, false)
+}
+
+// UpdateHopNetwork atomically updates a Hop's Agent, outbound IP bindings, and
+// (when updateListen is true) its incoming listener's inbound IPv4/IPv6 bindings.
+func (s *Store) UpdateHopNetwork(nodeID, hopID, agentID, listenV4, listenV6, outboundV4, outboundV6 string, updateListen bool) error {
+	agentID = strings.TrimSpace(agentID)
+	if !validAgentID(agentID) {
+		return fmt.Errorf("%w: invalid Hop", ErrInvalidState)
+	}
+	listenV4 = normalizeOptionalIP(listenV4)
+	listenV6 = normalizeOptionalIP(listenV6)
+	outboundV4 = normalizeOptionalIP(outboundV4)
+	outboundV6 = normalizeOptionalIP(outboundV6)
+	return s.mutateProxyNode(nodeID, func(state *State, node *ProxyNode) error {
+		hopIndex := slices.IndexFunc(node.Hops, func(hop Hop) bool { return hop.ID == hopID })
+		if hopIndex < 0 {
+			return ErrNotFound
+		}
+		now := s.now().UTC()
+		moved := node.Hops[hopIndex].AgentID != agentID
+		if moved {
+			for linkIndex := range node.Links {
+				if node.Links[linkIndex].ParentHopID == hopID {
+					node.Links[linkIndex].SourceAddress = ""
+				}
+			}
+		}
+		node.Hops[hopIndex].Name = agentID
+		node.Hops[hopIndex].AgentID = agentID
+		node.Hops[hopIndex].OutboundV4 = outboundV4
+		node.Hops[hopIndex].OutboundV6 = outboundV6
+		node.Hops[hopIndex].UpdatedAt = now
+		if !updateListen {
+			return nil
+		}
+		var targetEndpoint *Endpoint
+		if hopID == node.Entrance.HopID {
+			targetEndpoint = &node.Entrance.Endpoint
+		} else {
+			for linkIndex := range node.Links {
+				if node.Links[linkIndex].ChildHopID == hopID {
+					targetEndpoint = &node.Links[linkIndex].Endpoint
+					break
+				}
+			}
+		}
+		if targetEndpoint == nil || targetEndpoint.Protocol == ProtocolReverseWireGuard {
+			return nil
+		}
+		next := *targetEndpoint
+		next.ListenV4 = listenV4
+		next.ListenV6 = listenV6
+		next = normalizeEndpoint(next)
+		if moved {
+			*targetEndpoint = next
+			return validateListenerLayout(state)
+		}
+		return applySharedListenerEdit(state, targetEndpoint, next, now)
 	})
 }
 
@@ -1060,6 +1222,7 @@ func (s *Store) ReplaceLinkDestination(nodeID, linkID, agentID string, endpoint 
 		rootIndex = slices.IndexFunc(node.Links, func(link Link) bool { return link.ID == linkID })
 		root := &node.Links[rootIndex]
 		root.ChildHopID = created.ID
+		root.SourceAddress = ""
 		root.Endpoint = endpoint
 		root.Credential = credential
 		root.UpdatedAt = now

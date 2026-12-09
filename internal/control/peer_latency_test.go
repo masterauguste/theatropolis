@@ -115,3 +115,89 @@ func TestSweepPeerLatenciesProbesAllEligiblePairsOverTCP20045(t *testing.T) {
 	check("edge-a", "edge-b", false, 0)
 	check("edge-b", "edge-a", false, 0)
 }
+
+func TestSweepPeerLatenciesRecordsLowestPeeringPair(t *testing.T) {
+	poolRegistry, err := pool.Open(filepath.Join(t.TempDir(), "outbound-pool.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := poolRegistry.SetReported("edge-a", []string{"203.0.113.10", "203.0.113.11"}, []string{"2001:db8:1::10"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := poolRegistry.SetReported("edge-b", []string{"198.51.100.20", "198.51.100.21"}, []string{"2001:db8:2::20"}); err != nil {
+		t.Fatal(err)
+	}
+
+	server := newTestServer(deployment.NewMemoryStore(), nil)
+	server.poolRegistry = poolRegistry
+	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	server.Now = func() time.Time { return now }
+
+	register := func(id string) *session {
+		s := newSession(id)
+		s.capabilities[LinkLatencyProbeCapability] = struct{}{}
+		s.capabilities[PeerLatencyListenerCapability] = struct{}{}
+		if err := server.Sessions.Register(s); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { server.Sessions.Unregister(s) })
+		return s
+	}
+	sessA := register("edge-a")
+	sessB := register("edge-b")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	pairRTT := map[string]uint64{
+		"203.0.113.10->198.51.100.20":    92,
+		"203.0.113.10->198.51.100.21":    84,
+		"203.0.113.11->198.51.100.20":    38,
+		"203.0.113.11->198.51.100.21":    77,
+		"2001:db8:1::10->2001:db8:2::20": 45,
+		"198.51.100.20->203.0.113.10":    65,
+		"198.51.100.20->203.0.113.11":    39,
+		"198.51.100.21->203.0.113.10":    88,
+		"198.51.100.21->203.0.113.11":    72,
+		"2001:db8:2::20->2001:db8:1::10": 44,
+	}
+	reply := func(agentID string, s *session) {
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case frame := <-s.commands:
+					probe := frame.GetLinkLatencyProbe()
+					if probe == nil {
+						continue
+					}
+					key := probe.GetSourceAddress() + "->" + probe.GetAddress()
+					rtt, ok := pairRTT[key]
+					if !ok {
+						t.Errorf("unexpected probe pair on %s: %s", agentID, key)
+						rtt = 999
+					}
+					_ = server.handleLinkLatencyProbeReport(agentID, &controlv1.LinkLatencyProbeReport{
+						RequestId:            probe.GetRequestId(),
+						Status:               controlv1.LinkLatencyStatus_LINK_LATENCY_STATUS_REACHABLE,
+						DurationMilliseconds: rtt,
+					})
+				}
+			}
+		}()
+	}
+	reply("edge-a", sessA)
+	reply("edge-b", sessB)
+
+	server.SweepPeerLatencies(ctx)
+
+	ab, ok := server.PeerLatency("edge-a", "edge-b")
+	if !ok || !ab.Connected || ab.Duration != 38*time.Millisecond {
+		t.Fatalf("PeerLatency(edge-a -> edge-b) = %+v, %v; want connected 38ms", ab, ok)
+	}
+	ba, ok := server.PeerLatency("edge-b", "edge-a")
+	if !ok || !ba.Connected || ba.Duration != 39*time.Millisecond {
+		t.Fatalf("PeerLatency(edge-b -> edge-a) = %+v, %v; want connected 39ms", ba, ok)
+	}
+}

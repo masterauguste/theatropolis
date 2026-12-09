@@ -143,6 +143,8 @@ export interface AgentDetailView {
   IPv6: string;
   OverrideV4?: string;
   OverrideV6?: string;
+  InterfaceV4?: string[] | null;
+  InterfaceV6?: string[] | null;
   EntranceAllocated: string;
   EntranceUsed: string;
   EntranceUnlimited: number;
@@ -315,6 +317,8 @@ export interface AgentOptionView {
   LatencyDetail: string;
   LatencyStatus: string;
   LatencyLinkIDs: string;
+  InterfaceV4?: string[] | null;
+  InterfaceV6?: string[] | null;
 }
 
 export interface EndpointView {
@@ -325,6 +329,9 @@ export interface EndpointView {
   Protocol: string;
   ProtocolLabel: string;
   Listen: string;
+  ListenV4?: string;
+  ListenV6?: string;
+  SourceAddress?: string;
   ListenPort: number;
   Family: string;
   Method: string;
@@ -350,6 +357,8 @@ export interface ListenerOptionView {
   Protocol: string;
   ProtocolLabel: string;
   Listen: string;
+  ListenV4?: string;
+  ListenV6?: string;
   ListenPort: number;
   Method: string;
   MuxPadding: boolean;
@@ -438,7 +447,24 @@ export interface ProxyTreeLinkView {
   Latency: LinkLatencyView;
   HistoryURL: string;
   ProbeURL: string;
+  PeeringProbeURL?: string;
   DestinationAgentOptions: AgentOptionView[] | null;
+}
+
+export interface PeeringProbePairView {
+  source: string;
+  target: string;
+  target_local: boolean;
+  family: "ipv4" | "ipv6" | string;
+  status: string;
+  label: string;
+  duration_ms: number;
+}
+
+export interface PeeringProbeResponseView {
+  parent_online: boolean;
+  reverse_only: boolean;
+  pairs: PeeringProbePairView[];
 }
 
 export interface ProxyTreeBranchView {
@@ -464,6 +490,10 @@ export interface ProxyTreeHopView {
   ID: string;
   Name: string;
   AgentID: string;
+  InterfaceV4?: string[] | null;
+  InterfaceV6?: string[] | null;
+  OutboundV4?: string;
+  OutboundV6?: string;
   URL: string;
   IsEntrance: boolean;
   Deleted: boolean;

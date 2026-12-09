@@ -581,3 +581,55 @@ func managedUserTestConfig(users string) []byte {
 		"services":[{"type":"ssm-api","tag":"tp-managed-users","listen":"127.0.0.1","listen_port":19090,"servers":{"/tp-in-0123456789abcdef":"tp-in-0123456789abcdef"}}]
 	}`)
 }
+
+func TestDualSocketSiblingListenersManagedAuthority(t *testing.T) {
+	t.Parallel()
+	rolling := testRollingMembershipLabel(testFullMembershipID)
+	dualConfig := []byte(`{
+		"inbounds":[
+			{"type":"anytls","tag":"tp-in-0123456789abcdef-v4","listen":"203.0.113.10","listen_port":443,"users":[{"name":"` + rolling + `","password":"secret"}]},
+			{"type":"anytls","tag":"tp-in-0123456789abcdef-v6","listen":"2001:db8::10","listen_port":443,"users":[{"name":"` + rolling + `","password":"secret"}]}
+		],
+		"outbounds":[{"type":"direct","tag":"tp-direct","inet4_bind_address":"203.0.113.20","inet6_bind_address":"2001:db8::20"}],
+		"route":{"rules":[],"final":"tp-direct"},
+		"services":[{"type":"ssm-api","tag":"tp-managed-users","listen":"127.0.0.1","listen_port":19090,"servers":{
+			"/tp-in-0123456789abcdef-v4":"tp-in-0123456789abcdef-v4",
+			"/tp-in-0123456789abcdef-v6":"tp-in-0123456789abcdef-v6"
+		}}]
+	}`)
+	variant, err := BuildManagedUserAuthorityVariant(dualConfig)
+	if err != nil {
+		t.Fatalf("BuildManagedUserAuthorityVariant(dualConfig) error = %v", err)
+	}
+	if len(variant.Endpoints) != 2 {
+		t.Fatalf("variant endpoints = %d, want 2", len(variant.Endpoints))
+	}
+	filtered, err := retainAuthorizedMemberships(dualConfig, dualConfig)
+	if err != nil {
+		t.Fatalf("retainAuthorizedMemberships(dualConfig) error = %v", err)
+	}
+	parsed, err := parseManagedUserConfig(filtered)
+	if err != nil {
+		t.Fatalf("parseManagedUserConfig(filtered) error = %v", err)
+	}
+	if len(parsed.Endpoints) != 2 || len(parsed.Endpoints[0].Users) != 1 || len(parsed.Endpoints[1].Users) != 1 {
+		t.Fatalf("parsed filtered endpoints = %#v", parsed.Endpoints)
+	}
+
+	// Unrelated listeners still cannot share the same membership identity.
+	unrelatedConfig := []byte(`{
+		"inbounds":[
+			{"type":"anytls","tag":"tp-in-1111111111111111","listen":"203.0.113.10","listen_port":443,"users":[{"name":"` + rolling + `","password":"secret"}]},
+			{"type":"anytls","tag":"tp-in-2222222222222222","listen":"203.0.113.10","listen_port":444,"users":[{"name":"` + rolling + `","password":"secret"}]}
+		],
+		"outbounds":[{"type":"direct","tag":"tp-direct"}],
+		"route":{"rules":[],"final":"tp-direct"},
+		"services":[{"type":"ssm-api","tag":"tp-managed-users","listen":"127.0.0.1","listen_port":19090,"servers":{
+			"/tp-in-1111111111111111":"tp-in-1111111111111111",
+			"/tp-in-2222222222222222":"tp-in-2222222222222222"
+		}}]
+	}`)
+	if _, err := BuildManagedUserAuthorityVariant(unrelatedConfig); err == nil {
+		t.Fatal("BuildManagedUserAuthorityVariant(unrelatedConfig) succeeded, want duplicate membership error")
+	}
+}

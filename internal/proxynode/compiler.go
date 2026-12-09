@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"sort"
 	"strings"
 
@@ -65,8 +66,13 @@ type ingressCandidate struct {
 	endpoint       Endpoint
 	users          []renderUser
 	link           *Link
-	inboundTag     string
+	inboundTags    []string
 	routeByInbound bool
+}
+
+type listenerBinding struct {
+	tag    string
+	listen string
 }
 
 type listenerGroup struct {
@@ -75,6 +81,7 @@ type listenerGroup struct {
 	socket     string
 	endpoint   Endpoint
 	tag        string
+	bindings   []listenerBinding
 	candidates []*ingressCandidate
 }
 
@@ -84,6 +91,7 @@ type agentRender struct {
 	agentID              string
 	groups               []*listenerGroup
 	outbounds            []map[string]any
+	directOutbounds      map[string]bool
 	rules                []map[string]any
 	ruleSets             map[string]map[string]any
 	certificateProviders []map[string]any
@@ -275,43 +283,87 @@ func ensureAgentRender(rendered map[string]*agentRender, agentID string) *agentR
 				{"type": "direct", "tag": "tp-direct"},
 				{"type": "block", "tag": "tp-reject"},
 			},
-			ruleSets: make(map[string]map[string]any),
+			directOutbounds: map[string]bool{"tp-direct": true},
+			ruleSets:        make(map[string]map[string]any),
 		}
 	}
 	return rendered[agentID]
 }
 
+func directOutboundTagForHop(render *agentRender, hop *Hop) string {
+	if hop == nil || (hop.OutboundV4 == "" && hop.OutboundV6 == "") {
+		return "tp-direct"
+	}
+	tag := "tp-direct-" + shortDigest(hop.OutboundV4+"|"+hop.OutboundV6)
+	if !render.directOutbounds[tag] {
+		outbound := map[string]any{"type": "direct", "tag": tag}
+		if hop.OutboundV4 != "" {
+			outbound["inet4_bind_address"] = hop.OutboundV4
+		}
+		if hop.OutboundV6 != "" {
+			outbound["inet6_bind_address"] = hop.OutboundV6
+		}
+		render.outbounds = append(render.outbounds, outbound)
+		render.directOutbounds[tag] = true
+	}
+	return tag
+}
+
+func resolveListenerBindings(baseTag string, endpoint Endpoint) []listenerBinding {
+	addrs := EndpointListenAddresses(endpoint)
+	if len(addrs) <= 1 {
+		listen := endpoint.Listen
+		if len(addrs) == 1 {
+			listen = addrs[0]
+		}
+		return []listenerBinding{{tag: baseTag, listen: listen}}
+	}
+	result := make([]listenerBinding, 0, len(addrs))
+	for _, addr := range addrs {
+		parsed, err := netip.ParseAddr(addr)
+		suffix := "-v6"
+		if err == nil && parsed.Unmap().Is4() {
+			suffix = "-v4"
+		}
+		result = append(result, listenerBinding{tag: baseTag + suffix, listen: addr})
+	}
+	return result
+}
+
 func groupListeners(byAgent map[string]*agentRender, candidates []*ingressCandidate) error {
 	groups := make(map[string]*listenerGroup)
-	sockets := make(map[string]string)
+	portClaims := make(map[string][]claimedListener)
 	for _, candidate := range candidates {
 		key, socket, err := listenerKeys(candidate.hop.AgentID, candidate.endpoint)
 		if err != nil {
 			return err
 		}
-		claims, err := listenerSocketClaims(candidate.hop.AgentID, candidate.endpoint)
-		if candidate.endpoint.Protocol == ProtocolReverseWireGuard {
-			privateSocket := candidate.endpoint
-			privateSocket.Protocol = ProtocolAnyTLS // SOCKS claims TCP; public WG claims UDP on the parent.
-			claims, err = listenerSocketClaims(candidate.hop.AgentID, privateSocket)
+		checkEndpoint := candidate.endpoint
+		if checkEndpoint.Protocol == ProtocolReverseWireGuard {
+			checkEndpoint.Protocol = ProtocolAnyTLS // SOCKS claims TCP; public WG claims UDP on the parent.
 		}
+		claims, err := listenerPortClaims(candidate.hop.AgentID, checkEndpoint)
 		if err != nil {
 			return err
 		}
 		for _, claim := range claims {
-			if existing, exists := sockets[claim]; exists && existing != key {
-				return fmt.Errorf("Agent %q has incompatible logical inbounds on %s (%s)", candidate.hop.AgentID, socket, claim)
+			for _, existing := range portClaims[claim] {
+				if existing.key != key && endpointAddressesOverlap(existing.endpoint, checkEndpoint) {
+					return fmt.Errorf("Agent %q has incompatible logical inbounds on %s (%s)", candidate.hop.AgentID, socket, claim)
+				}
 			}
-			sockets[claim] = key
+			portClaims[claim] = append(portClaims[claim], claimedListener{key: key, endpoint: checkEndpoint})
 		}
 		group := groups[key]
 		if group == nil {
+			baseTag := "tp-in-" + shortDigest(key)
 			group = &listenerGroup{
 				agentID:  candidate.hop.AgentID,
 				key:      key,
 				socket:   socket,
 				endpoint: candidate.endpoint,
-				tag:      "tp-in-" + shortDigest(key),
+				tag:      baseTag,
+				bindings: resolveListenerBindings(baseTag, candidate.endpoint),
 			}
 			groups[key] = group
 			byAgent[candidate.hop.AgentID].groups = append(byAgent[candidate.hop.AgentID].groups, group)
@@ -325,7 +377,11 @@ func groupListeners(byAgent map[string]*agentRender, candidates []*ingressCandid
 				}
 			}
 		}
-		candidate.inboundTag = group.tag
+		tags := make([]string, len(group.bindings))
+		for index, binding := range group.bindings {
+			tags[index] = binding.tag
+		}
+		candidate.inboundTags = tags
 		group.candidates = append(group.candidates, candidate)
 	}
 	for _, render := range byAgent {
@@ -342,11 +398,11 @@ func groupListeners(byAgent map[string]*agentRender, candidates []*ingressCandid
 func renderAgentConfig(render *agentRender) ([]byte, error) {
 	inbounds := make([]map[string]any, 0, len(render.groups))
 	for _, group := range render.groups {
-		inbound, provider, err := renderListener(group)
+		groupInbounds, provider, err := renderListenerBindings(group)
 		if err != nil {
 			return nil, err
 		}
-		inbounds = append(inbounds, inbound)
+		inbounds = append(inbounds, groupInbounds...)
 		if provider != nil {
 			render.certificateProviders = append(render.certificateProviders, provider)
 		}
@@ -387,7 +443,9 @@ func renderAgentConfig(render *agentRender) ([]byte, error) {
 			if group.endpoint.Protocol == ProtocolReverseWireGuard {
 				continue
 			}
-			servers["/"+group.tag] = group.tag
+			for _, binding := range group.bindings {
+				servers["/"+binding.tag] = binding.tag
+			}
 		}
 		if len(servers) > 0 {
 			config["services"] = []map[string]any{{
@@ -407,7 +465,27 @@ func renderAgentConfig(render *agentRender) ([]byte, error) {
 	return append(encoded, '\n'), nil
 }
 
-func renderListener(group *listenerGroup) (map[string]any, map[string]any, error) {
+func renderListenerBindings(group *listenerGroup) ([]map[string]any, map[string]any, error) {
+	bindings := group.bindings
+	if len(bindings) == 0 {
+		bindings = []listenerBinding{{tag: group.tag, listen: group.endpoint.Listen}}
+	}
+	inbounds := make([]map[string]any, 0, len(bindings))
+	var provider map[string]any
+	for _, binding := range bindings {
+		inbound, certProvider, err := renderListener(group, binding)
+		if err != nil {
+			return nil, nil, err
+		}
+		inbounds = append(inbounds, inbound)
+		if provider == nil && certProvider != nil {
+			provider = certProvider
+		}
+	}
+	return inbounds, provider, nil
+}
+
+func renderListener(group *listenerGroup, binding listenerBinding) (map[string]any, map[string]any, error) {
 	users := make([]map[string]any, 0)
 	for _, candidate := range group.candidates {
 		for _, user := range candidate.users {
@@ -418,8 +496,8 @@ func renderListener(group *listenerGroup) (map[string]any, map[string]any, error
 	endpoint := group.endpoint
 	inbound := map[string]any{
 		"type":        endpoint.Protocol,
-		"tag":         group.tag,
-		"listen":      endpoint.Listen,
+		"tag":         binding.tag,
+		"listen":      binding.listen,
 		"listen_port": endpoint.ListenPort,
 		"users":       users,
 	}
@@ -541,7 +619,7 @@ func renderHopRules(render *agentRender, candidate *ingressCandidate) error {
 		if len(allLabels) == 0 && !candidate.routeByInbound {
 			continue
 		}
-		rendered := map[string]any{"inbound": []string{candidate.inboundTag}}
+		rendered := map[string]any{"inbound": append([]string(nil), candidate.inboundTags...)}
 		if !candidate.routeByInbound {
 			rendered["auth_user"] = allLabels
 		}
@@ -559,7 +637,7 @@ func renderHopRules(render *agentRender, candidate *ingressCandidate) error {
 	for _, link := range links {
 		if link.Fallback && (len(allLabels) > 0 || candidate.routeByInbound) {
 			fallback := map[string]any{
-				"inbound": []string{candidate.inboundTag},
+				"inbound": append([]string(nil), candidate.inboundTags...),
 				"action":  "route", "outbound": linkOutboundTag(link.ID),
 			}
 			if !candidate.routeByInbound {
@@ -570,11 +648,11 @@ func renderHopRules(render *agentRender, candidate *ingressCandidate) error {
 		}
 	}
 	if len(allLabels) > 0 || candidate.routeByInbound {
-		final := map[string]any{"inbound": []string{candidate.inboundTag}}
+		final := map[string]any{"inbound": append([]string(nil), candidate.inboundTags...)}
 		if !candidate.routeByInbound {
 			final["auth_user"] = allLabels
 		}
-		applyTarget(final, candidate.hop.Final)
+		applyTarget(final, candidate.hop.Final, directOutboundTagForHop(render, candidate.hop))
 		render.rules = append(render.rules, final)
 	}
 	return nil
@@ -678,7 +756,7 @@ func compiledRouteMetadataNeeds(rule map[string]any) routeMetadataNeeds {
 	return needs
 }
 
-func applyTarget(rule map[string]any, target Target) {
+func applyTarget(rule map[string]any, target Target, directTag string) {
 	if target.Type == TargetReject {
 		rule["action"] = "reject"
 		return
@@ -687,8 +765,28 @@ func applyTarget(rule map[string]any, target Target) {
 	if target.Type == TargetLink {
 		rule["outbound"] = linkOutboundTag(target.LinkID)
 	} else {
-		rule["outbound"] = "tp-direct"
+		if directTag == "" {
+			directTag = "tp-direct"
+		}
+		rule["outbound"] = directTag
 	}
+}
+
+func resolveEndpointDialAddress(endpoint Endpoint, agentID string, family pool.Family, resolver AddressResolver) (string, bool) {
+	if endpoint.ListenV4 != "" || endpoint.ListenV6 != "" {
+		switch family {
+		case pool.FamilyIPv4:
+			return endpoint.ListenV4, endpoint.ListenV4 != ""
+		case pool.FamilyIPv6:
+			return endpoint.ListenV6, endpoint.ListenV6 != ""
+		default:
+			if endpoint.ListenV4 != "" {
+				return endpoint.ListenV4, true
+			}
+			return endpoint.ListenV6, endpoint.ListenV6 != ""
+		}
+	}
+	return resolver.AgentAddressForFamily(agentID, family)
 }
 
 func renderLinkOutbound(node ProxyNode, link Link, child Hop, resolver AddressResolver) (map[string]any, error) {
@@ -696,7 +794,7 @@ func renderLinkOutbound(node ProxyNode, link Link, child Hop, resolver AddressRe
 	if err != nil {
 		return nil, err
 	}
-	address, ok := resolver.AgentAddressForFamily(child.AgentID, family)
+	address, ok := resolveEndpointDialAddress(link.Endpoint, child.AgentID, family, resolver)
 	if !ok {
 		return nil, &AgentAddressUnavailableError{
 			ProxyNodeID: node.ID, ProxyNodeName: node.Name,
@@ -707,6 +805,15 @@ func renderLinkOutbound(node ProxyNode, link Link, child Hop, resolver AddressRe
 	outbound := map[string]any{
 		"type": endpoint.Protocol, "tag": linkOutboundTag(link.ID),
 		"server": address, "server_port": endpoint.ListenPort,
+	}
+	if link.SourceAddress != "" {
+		if parsed, parseErr := netip.ParseAddr(link.SourceAddress); parseErr == nil {
+			if parsed.Unmap().Is4() {
+				outbound["inet4_bind_address"] = parsed.Unmap().String()
+			} else {
+				outbound["inet6_bind_address"] = parsed.Unmap().String()
+			}
+		}
 	}
 	switch endpoint.Protocol {
 	case ProtocolShadowsocks:

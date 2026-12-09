@@ -1,11 +1,15 @@
-import React, { useEffect, useMemo, useState } from "react";
-import type { EndpointView, ListenerOptionView } from "../api/types";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchJSON } from "../api/client";
+import type { EndpointView, ListenerOptionView, PeeringProbePairView, PeeringProbeResponseView } from "../api/types";
 import { useApp } from "../context/AppContext";
-import { SelectBox } from "./SelectBox";
+import { SelectBox, type SelectOption } from "./SelectBox";
 
 export interface EndpointDraft {
   protocol: string;
   listen: string;
+  listen_v4: string;
+  listen_v6: string;
+  source_address: string;
   listen_port: string;
   family: string;
   method: string;
@@ -28,6 +32,9 @@ export function endpointToDraft(ep?: EndpointView | null): EndpointDraft {
   return {
     protocol: ep?.Protocol || "anytls",
     listen: ep?.Listen || "::",
+    listen_v4: ep?.ListenV4 || "",
+    listen_v6: ep?.ListenV6 || "",
+    source_address: ep?.SourceAddress || "",
     listen_port: ep?.ListenPort ? String(ep.ListenPort) : "443",
     family: ep?.Family || "auto",
     method: ep?.Method || "2022-blake3-aes-128-gcm",
@@ -47,10 +54,12 @@ export function endpointToDraft(ep?: EndpointView | null): EndpointDraft {
   };
 }
 
-export function endpointDraftToFields(d: EndpointDraft): Record<string, string> {
-  return {
+export function endpointDraftToFields(d: EndpointDraft, includeSource = false): Record<string, string> {
+  const fields: Record<string, string> = {
     protocol: d.protocol,
     listen: d.listen,
+    listen_v4: d.listen_v4,
+    listen_v6: d.listen_v6,
     listen_port: d.listen_port,
     family: d.family,
     method: d.method,
@@ -68,10 +77,14 @@ export function endpointDraftToFields(d: EndpointDraft): Record<string, string> 
     down_mbps: d.down_mbps,
     obfs_type: d.obfs_type,
   };
+  if (includeSource) {
+    fields.source_address = d.source_address;
+  }
+  return fields;
 }
 
 function compatibilityFields(protocol: string): string[] {
-  const fields = ["protocol", "listen", "port"];
+  const fields = ["protocol", "listen", "listenV4", "listenV6", "port"];
   if (protocol === "reverse_wireguard") return fields;
   if (protocol === "shadowsocks") {
     return [...fields, "method", "muxPadding", "muxBrutal", "muxBrutalUp", "muxBrutalDown"];
@@ -81,14 +94,48 @@ function compatibilityFields(protocol: string): string[] {
   return fields;
 }
 
-function listenerClaims(agent: string, protocol: string, listen: string, port: number): string[] {
-  const networks =
-    protocol === "shadowsocks"
-      ? ["TCP", "UDP"]
-      : protocol === "hysteria2" || protocol === "reverse_wireguard"
-        ? ["UDP"]
-        : ["TCP"];
-  return networks.map((network) => `${agent}/${network}/${listen}:${port}`);
+function boundAddresses(listen: string, listenV4: string, listenV6: string): string[] {
+  const v4 = listenV4.trim();
+  const v6 = listenV6.trim();
+  if (v4 || v6) {
+    const out: string[] = [];
+    if (v4) out.push(v4);
+    if (v6) out.push(v6);
+    return out;
+  }
+  return [listen.trim() || "::"];
+}
+
+function isIPv4Literal(addr: string): boolean {
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(addr);
+}
+
+function addressesOverlap(a: string, b: string): boolean {
+  if (a === b || a === "::" || b === "::") return true;
+  if (a === "0.0.0.0" && isIPv4Literal(b)) return true;
+  if (b === "0.0.0.0" && isIPv4Literal(a)) return true;
+  return false;
+}
+
+function listenerNetworks(protocol: string): string[] {
+  return protocol === "shadowsocks"
+    ? ["TCP", "UDP"]
+    : protocol === "hysteria2" || protocol === "reverse_wireguard"
+      ? ["UDP"]
+      : ["TCP"];
+}
+
+function listenersOverlap(
+  a: { protocol: string; listen: string; listenV4: string; listenV6: string; port: number },
+  b: { protocol: string; listen: string; listenV4: string; listenV6: string; port: number },
+): boolean {
+  if (a.port !== b.port) return false;
+  const netsA = listenerNetworks(a.protocol);
+  const netsB = listenerNetworks(b.protocol);
+  if (!netsA.some((n) => netsB.includes(n))) return false;
+  const addrsA = boundAddresses(a.listen, a.listenV4, a.listenV6);
+  const addrsB = boundAddresses(b.listen, b.listenV4, b.listenV6);
+  return addrsA.some((x) => addrsB.some((y) => addressesOverlap(x, y)));
 }
 
 export function suggestFreePort(
@@ -98,14 +145,22 @@ export function suggestFreePort(
   catalog: readonly ListenerOptionView[],
   currentListenerId = "",
   currentPort = 0,
+  listenV4 = "",
+  listenV6 = "",
 ): number {
   const others = catalog.filter((preset) => preset.AgentID === ownerAgent && preset.ID !== currentListenerId);
   const isAvailable = (port: number): boolean => {
     if (port < 1024 || port > 65535 || port === 80 || port === 20045 || port === currentPort) return false;
-    const claims = new Set(listenerClaims(ownerAgent, protocol, listen || "::", port));
+    const cand = { protocol, listen: listen || "::", listenV4, listenV6, port };
     return !others.some(
       (preset) =>
-        listenerClaims(ownerAgent, preset.Protocol, preset.Listen, preset.ListenPort).some((c) => claims.has(c)) ||
+        listenersOverlap(cand, {
+          protocol: preset.Protocol,
+          listen: preset.Listen,
+          listenV4: preset.ListenV4 || "",
+          listenV6: preset.ListenV6 || "",
+          port: preset.ListenPort,
+        }) ||
         (port === preset.ListenPort &&
           (protocol === "reverse_wireguard" || preset.Protocol === "reverse_wireguard") &&
           protocol !== "anytls" &&
@@ -127,9 +182,13 @@ export function suggestFreePort(
 
 function normalizeCandidate(d: EndpointDraft) {
   const tlsMode = d.tls_mode;
+  const listenV4 = d.listen_v4.trim();
+  const listenV6 = d.listen_v6.trim();
   return {
     protocol: d.protocol,
-    listen: d.listen.trim(),
+    listen: listenV4 || listenV6 ? "::" : d.listen.trim(),
+    listenV4,
+    listenV6,
     port: Number(d.listen_port || 0),
     method: d.method,
     muxPadding: d.mux_padding === "1",
@@ -151,6 +210,8 @@ function listenerToNormalized(item: ListenerOptionView) {
   return {
     protocol: item.Protocol,
     listen: item.Listen,
+    listenV4: item.ListenV4 || "",
+    listenV6: item.ListenV6 || "",
     port: item.ListenPort,
     method: item.Method,
     muxPadding: item.MuxPadding,
@@ -170,6 +231,8 @@ function listenerToNormalized(item: ListenerOptionView) {
 
 const FIELD_LABELS: Record<string, string> = {
   protocol: "protocol",
+  listenV4: "Inbound IPv4",
+  listenV6: "Inbound IPv6",
   method: "Shadowsocks method",
   muxPadding: "multiplex padding",
   muxBrutal: "TCP Brutal",
@@ -194,8 +257,14 @@ interface ListenerEditorProps {
   reverseOnlyDestination?: boolean;
   currentListenerId?: string;
   catalog: ListenerOptionView[];
+  interfaceV4?: string[] | null;
+  interfaceV6?: string[] | null;
+  parentInterfaceV4?: string[] | null;
+  parentInterfaceV6?: string[] | null;
+  peeringProbeUrl?: string;
   showFamilyAndMux?: boolean;
   onConflictChange?: (conflict: string) => void;
+  onPeeringBestLatency?: (agentId: string, status: string, detail: string) => void;
 }
 
 export const ListenerEditor: React.FC<ListenerEditorProps> = ({
@@ -207,11 +276,21 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
   reverseOnlyDestination = false,
   currentListenerId = "",
   catalog,
+  interfaceV4,
+  interfaceV6,
+  parentInterfaceV4,
+  parentInterfaceV6,
+  peeringProbeUrl,
   showFamilyAndMux = true,
   onConflictChange,
+  onPeeringBestLatency,
 }) => {
-  const { t, locale } = useApp();
+  const { t, locale, session } = useApp();
   const isReverse = allowReverse ? reverseOnlyDestination : value.protocol === "reverse_wireguard";
+  const detectedV4 = interfaceV4 || [];
+  const detectedV6 = interfaceV6 || [];
+  const parentV4 = parentInterfaceV4 || [];
+  const parentV6 = parentInterfaceV6 || [];
 
   // Automatically enforce reverse_wireguard when destination is reverse-only.
   useEffect(() => {
@@ -221,6 +300,9 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
         ...value,
         protocol: "reverse_wireguard",
         listen: "::",
+        listen_v4: "",
+        listen_v6: "",
+        source_address: "",
         listen_port: Number(value.listen_port) < 1024 ? "51820" : value.listen_port,
       });
     } else if (!reverseOnlyDestination && value.protocol === "reverse_wireguard") {
@@ -266,6 +348,8 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
       ...value,
       protocol: preset.Protocol,
       listen: preset.Listen,
+      listen_v4: preset.ListenV4 || "",
+      listen_v6: preset.ListenV6 || "",
       listen_port: String(preset.ListenPort),
       method: preset.Method || value.method,
       mux_padding: preset.MuxPadding ? "1" : "0",
@@ -319,7 +403,6 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
         conflict: msg,
       };
     }
-    const claims = new Set(listenerClaims(ownerAgent, candidate.protocol, candidate.listen, candidate.port));
     const others = catalog.filter((preset) => preset.AgentID === ownerAgent && preset.ID !== currentListenerId);
     const fields = compatibilityFields(candidate.protocol);
 
@@ -344,7 +427,7 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
 
     const conflict = others.find(
       (preset) =>
-        listenerClaims(ownerAgent, preset.Protocol, preset.Listen, preset.ListenPort).some((c) => claims.has(c)) ||
+        listenersOverlap(candidate, listenerToNormalized(preset)) ||
         (candidate.port === preset.ListenPort &&
           (candidate.protocol === "reverse_wireguard" || preset.Protocol === "reverse_wireguard") &&
           candidate.protocol !== "anytls" &&
@@ -431,11 +514,265 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
   const showHy2 = value.protocol === "hysteria2";
   const showRevWG = value.protocol === "reverse_wireguard";
 
+  const showEntryInboundIPPickers =
+    !showFamilyAndMux &&
+    !selectedPreset &&
+    !showRevWG &&
+    (detectedV4.length > 0 || detectedV6.length > 0 || Boolean(value.listen_v4 || value.listen_v6));
+
+  const renderEntryInboundIPPickers = () => (
+    <InboundIPFields
+      listenV4={value.listen_v4}
+      listenV6={value.listen_v6}
+      onChangeV4={(listen_v4) =>
+        onChange({ ...value, listen_v4, listen: listen_v4 || value.listen_v6 ? "::" : value.listen })
+      }
+      onChangeV6={(listen_v6) =>
+        onChange({ ...value, listen_v6, listen: value.listen_v4 || listen_v6 ? "::" : value.listen })
+      }
+      interfaceV4={detectedV4}
+      interfaceV6={detectedV6}
+    />
+  );
+
+  // Live on-demand peering latency probes across all (parentIP -> childIP) pairs.
+  const [peeringPairs, setPeeringPairs] = useState<PeeringProbePairView[] | null>(null);
+  const [peeringLoading, setPeeringLoading] = useState(false);
+  const peeringAbortRef = useRef<AbortController | null>(null);
+  const onPeeringBestLatencyRef = useRef(onPeeringBestLatency);
+  onPeeringBestLatencyRef.current = onPeeringBestLatency;
+
+  const runPeeringProbe = useCallback(async () => {
+    if (!showFamilyAndMux || showRevWG || !peeringProbeUrl || !agentId) {
+      setPeeringPairs(null);
+      setPeeringLoading(false);
+      return;
+    }
+    peeringAbortRef.current?.abort();
+    const controller = new AbortController();
+    peeringAbortRef.current = controller;
+    setPeeringLoading(true);
+    try {
+      const body = new URLSearchParams({
+        csrf_token: session.csrfToken || "",
+        agent_id: agentId,
+      });
+      const res = await fetchJSON<PeeringProbeResponseView>(peeringProbeUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+        body,
+        signal: controller.signal,
+      });
+      const nextPairs = res.pairs || [];
+      setPeeringPairs(nextPairs);
+      const best = nextPairs[0];
+      const notifyBest = onPeeringBestLatencyRef.current;
+      if (best && notifyBest) {
+        if (best.status === "reachable" || best.status === "reference") {
+          notifyBest(agentId, best.status, `${best.label} · TCP`);
+        } else if (best.status === "unreachable") {
+          notifyBest(agentId, "unreachable", "Unavailable");
+        }
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setPeeringPairs(null);
+    } finally {
+      if (!controller.signal.aborted) {
+        setPeeringLoading(false);
+      }
+    }
+  }, [showFamilyAndMux, showRevWG, peeringProbeUrl, agentId, session.csrfToken]);
+
+  useEffect(() => {
+    setPeeringPairs(null);
+    if (!showFamilyAndMux || showRevWG || !peeringProbeUrl || !agentId) {
+      setPeeringLoading(false);
+      return;
+    }
+    const timer = window.setTimeout(() => void runPeeringProbe(), 150);
+    return () => {
+      window.clearTimeout(timer);
+      peeringAbortRef.current?.abort();
+    };
+  }, [runPeeringProbe, showFamilyAndMux, showRevWG, peeringProbeUrl, agentId]);
+
+  const staticPeeringPairs = useMemo<PeeringProbePairView[]>(() => {
+    const list: PeeringProbePairView[] = [];
+    const build = (family: "ipv4" | "ipv6", pList: string[], cList: string[]) => {
+      if (cList.length === 0) return;
+      const srcs = pList.length > 0 ? pList : [""];
+      for (const src of srcs) {
+        for (const dst of cList) {
+          list.push({
+            source: src,
+            target: dst,
+            target_local: true,
+            family,
+            status: "pending",
+            label: "",
+            duration_ms: -1,
+          });
+        }
+      }
+    };
+    build("ipv4", parentV4, detectedV4);
+    build("ipv6", parentV6, detectedV6);
+    return list;
+  }, [parentV4, parentV6, detectedV4, detectedV6]);
+
+  const effectivePeeringPairs = useMemo(() => {
+    const base = peeringPairs !== null ? peeringPairs : staticPeeringPairs;
+    if (!selectedPreset) return base;
+    if (selectedPreset.ListenV4 && !selectedPreset.ListenV6) {
+      return base.filter((p) => p.family === "ipv4" && p.target === selectedPreset.ListenV4);
+    }
+    if (selectedPreset.ListenV6 && !selectedPreset.ListenV4) {
+      return base.filter((p) => p.family === "ipv6" && p.target === selectedPreset.ListenV6);
+    }
+    if (selectedPreset.ListenV4 && selectedPreset.ListenV6) {
+      return base.filter(
+        (p) =>
+          (p.family === "ipv4" && p.target === selectedPreset.ListenV4) ||
+          (p.family === "ipv6" && p.target === selectedPreset.ListenV6),
+      );
+    }
+    return base;
+  }, [peeringPairs, staticPeeringPairs, selectedPreset]);
+
+  const encodePeerValue = (family: string, source: string, target: string, targetLocal: boolean) =>
+    `peer|${family}|${source}|${targetLocal ? target : ""}`;
+
+  const relayIpValue = (() => {
+    if (!showRevWG) {
+      const target = value.listen_v4 || value.listen_v6 || "";
+      const source = value.source_address || "";
+      if (target || source) {
+        const fam = value.listen_v4 ? "ipv4" : value.listen_v6 ? "ipv6" : value.family === "ipv6" ? "ipv6" : "ipv4";
+        return encodePeerValue(fam, source, target, Boolean(target));
+      }
+    }
+    if (value.family === "ipv4") return "family:ipv4";
+    if (value.family === "ipv6") return "family:ipv6";
+    return "";
+  })();
+
+  const relayIpOptions = useMemo<SelectOption[]>(() => {
+    const opts: SelectOption[] = [{ value: "", label: t("Automatic") }];
+    if (!showRevWG && effectivePeeringPairs.length > 0) {
+      const seenValues = new Set<string>([""]);
+      for (const pair of effectivePeeringPairs) {
+        const val = encodePeerValue(pair.family, pair.source, pair.target, pair.target_local);
+        if (seenValues.has(val)) continue;
+        seenValues.add(val);
+        const famLabel = pair.family === "ipv6" ? "IPv6" : "IPv4";
+        const srcLabel = pair.source || t("OS default");
+        const latencyLabel = pair.label && pair.label !== "—" ? `${t(pair.label)} · ${famLabel}` : famLabel;
+        opts.push({
+          value: val,
+          label: `${srcLabel} → ${pair.target}`,
+          detail: latencyLabel,
+          status: pair.status !== "pending" ? pair.status : undefined,
+        });
+      }
+      if (relayIpValue && !seenValues.has(relayIpValue)) {
+        if (relayIpValue.startsWith("peer|")) {
+          const [, fam, src, dst] = relayIpValue.split("|");
+          opts.push({
+            value: relayIpValue,
+            label: `${src || t("OS default")} → ${dst || (fam === "ipv6" ? "IPv6" : "IPv4")}`,
+            detail: t("Unavailable"),
+          });
+        } else if (relayIpValue === "family:ipv4") {
+          opts.push({ value: "family:ipv4", label: "IPv4", detail: t("Automatic") });
+        } else if (relayIpValue === "family:ipv6") {
+          opts.push({ value: "family:ipv6", label: "IPv6", detail: t("Automatic") });
+        }
+      }
+      return opts;
+    }
+    opts.push({ value: "family:ipv4", label: "IPv4" });
+    opts.push({ value: "family:ipv6", label: "IPv6" });
+    return opts;
+  }, [showRevWG, effectivePeeringPairs, relayIpValue, t]);
+
+  const handleRelayIpChange = (next: string) => {
+    if (next.startsWith("peer|")) {
+      const [, fam, src, dst] = next.split("|");
+      if (selectedPreset) {
+        onChange({
+          ...value,
+          source_address: src || "",
+          family: fam === "ipv6" ? "ipv6" : "ipv4",
+        });
+      } else {
+        onChange({
+          ...value,
+          listen: "::",
+          listen_v4: fam === "ipv4" ? dst || "" : "",
+          listen_v6: fam === "ipv6" ? dst || "" : "",
+          source_address: src || "",
+          family: fam === "ipv6" ? "ipv6" : "ipv4",
+        });
+      }
+    } else if (next === "family:ipv4") {
+      onChange({ ...value, listen_v4: "", listen_v6: "", source_address: "", family: "ipv4" });
+    } else if (next === "family:ipv6") {
+      onChange({ ...value, listen_v4: "", listen_v6: "", source_address: "", family: "ipv6" });
+    } else {
+      onChange({ ...value, listen: "::", listen_v4: "", listen_v6: "", source_address: "", family: "auto" });
+    }
+  };
+
+  const showRelayIpField = showFamilyAndMux;
+
+  const renderHysteria2Options = () => (
+    <div className="builder-fields">
+      <label className="field">
+        <span>
+          {t("Upload Mbps")} <span className="field__optional">{t("Optional")}</span>
+        </span>
+        <input
+          type="number"
+          min={0}
+          max={1000000}
+          value={value.up_mbps}
+          onChange={(e) => onChange({ ...value, up_mbps: e.target.value })}
+        />
+      </label>
+      <label className="field">
+        <span>
+          {t("Download Mbps")} <span className="field__optional">{t("Optional")}</span>
+        </span>
+        <input
+          type="number"
+          min={0}
+          max={1000000}
+          value={value.down_mbps}
+          onChange={(e) => onChange({ ...value, down_mbps: e.target.value })}
+        />
+      </label>
+      <label className="field">
+        <span>{t("Obfuscation")}</span>
+        <SelectBox
+          searchable={false}
+          value={value.obfs_type}
+          onChange={(obfs_type) => onChange({ ...value, obfs_type })}
+          options={[
+            { value: "", label: t("Disabled") },
+            { value: "salamander", label: "Salamander" },
+            { value: "gecko", label: "Gecko" },
+          ]}
+        />
+      </label>
+    </div>
+  );
+
+  const hasAdvancedContent = Boolean(showFamilyAndMux && (showSS || (!selectedPreset && showHy2)));
   const hasCustomAdvanced = Boolean(
-    (value.listen && value.listen !== "::") ||
-      (showFamilyAndMux && value.family && value.family !== "auto") ||
-      (showFamilyAndMux && showSS && value.mux_enabled === "1") ||
-      (showHy2 && (value.up_mbps || value.down_mbps || value.obfs_type)),
+    hasAdvancedContent &&
+      ((showSS && value.mux_enabled === "1") ||
+        (!selectedPreset && showHy2 && (value.up_mbps || value.down_mbps || value.obfs_type))),
   );
   const [advancedOpen, setAdvancedOpen] = useState(hasCustomAdvanced);
 
@@ -444,16 +781,8 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
   }, [hasCustomAdvanced]);
 
   const advancedSummaryParts: string[] = [];
-  if (!selectedPreset) {
-    advancedSummaryParts.push(value.listen || "::");
-  }
-  if (showFamilyAndMux) {
-    advancedSummaryParts.push(
-      value.family === "ipv4" ? "IPv4" : value.family === "ipv6" ? "IPv6" : t("Automatic"),
-    );
-    if (showSS && value.mux_enabled === "1") {
-      advancedSummaryParts.push("smux");
-    }
+  if (showFamilyAndMux && showSS && value.mux_enabled === "1") {
+    advancedSummaryParts.push("smux");
   }
   if (!selectedPreset && showHy2) {
     if (value.obfs_type) advancedSummaryParts.push(value.obfs_type);
@@ -462,7 +791,7 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
     }
   }
 
-  const showAdvancedSection = !selectedPreset || showFamilyAndMux;
+  const showAdvancedSection = hasAdvancedContent;
 
   return (
     <>
@@ -496,7 +825,11 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
         {selectedPreset && (
           <div className="proxy-listener-summary">
             <strong>
-              {selectedPreset.ProtocolLabel} {t("on")} {selectedPreset.Listen}:{selectedPreset.ListenPort}
+              {selectedPreset.ProtocolLabel} {t("on")}{" "}
+              {selectedPreset.ListenV4 || selectedPreset.ListenV6
+                ? boundAddresses(selectedPreset.Listen, selectedPreset.ListenV4 || "", selectedPreset.ListenV6 || "").join(" + ")
+                : selectedPreset.Listen}
+              :{selectedPreset.ListenPort}
             </strong>
             <span>
               {selectedPreset.Protocol === "reverse_wireguard"
@@ -509,6 +842,30 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
                 ? `由 ${selectedPreset.ReferenceCount} 个逻辑引用共享`
                 : `shared by ${selectedPreset.ReferenceCount} logical reference${selectedPreset.ReferenceCount === 1 ? "" : "s"}`}
             </span>
+          </div>
+        )}
+
+        {selectedPreset && showRelayIpField && (
+          <div className="field">
+            <div className="field__label-row">
+              <span>{t("Relay peering")}</span>
+              {!showRevWG && peeringProbeUrl && agentId && (
+                <button
+                  type="button"
+                  className="button-link"
+                  disabled={peeringLoading}
+                  onClick={() => void runPeeringProbe()}
+                >
+                  {peeringLoading ? t("Measuring…") : t("Probe Again")}
+                </button>
+              )}
+            </div>
+            <SelectBox
+              searchable={relayIpOptions.length > 6}
+              value={relayIpValue}
+              onChange={handleRelayIpChange}
+              options={relayIpOptions}
+            />
           </div>
         )}
 
@@ -547,6 +904,8 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
                         catalog,
                         currentListenerId,
                         Number(value.listen_port || 0),
+                        value.listen_v4,
+                        value.listen_v6,
                       );
                       onChange({ ...value, listen_port: String(nextPort) });
                     }}
@@ -557,6 +916,37 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
                 <small>{t("Ports 80 (ACME) and 20045 (latency probe) are reserved.")}</small>
               </label>
             </div>
+
+            {showEntryInboundIPPickers && renderEntryInboundIPPickers()}
+
+            {showRelayIpField && (
+              <div className="field">
+                <div className="field__label-row">
+                  <span>{t("Relay peering")}</span>
+                  {!showRevWG && peeringProbeUrl && agentId && (
+                    <button
+                      type="button"
+                      className="button-link"
+                      disabled={peeringLoading}
+                      onClick={() => void runPeeringProbe()}
+                    >
+                      {peeringLoading ? t("Measuring…") : t("Probe Again")}
+                    </button>
+                  )}
+                </div>
+                <SelectBox
+                  searchable={relayIpOptions.length > 6}
+                  value={relayIpValue}
+                  onChange={handleRelayIpChange}
+                  options={relayIpOptions}
+                />
+                <small>
+                  {showRevWG
+                    ? t("Address family used by the child Server to dial the parent WireGuard port.")
+                    : t("Peering paths between parent and destination IPs, sorted from lowest to highest latency.")}
+                </small>
+              </div>
+            )}
 
             {showRevWG && (
               <p className="help-text">
@@ -620,6 +1010,8 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
                 )}
               </div>
             )}
+
+            {!showFamilyAndMux && showHy2 && renderHysteria2Options()}
           </div>
         )}
       </div>
@@ -637,54 +1029,6 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
             )}
           </summary>
           <div className="listener-advanced__body stack">
-            {!selectedPreset && (
-              <div className="builder-fields">
-                <label className="field">
-                  <span>{t("Listen address")}</span>
-                  <input
-                    value={value.listen}
-                    readOnly={showRevWG}
-                    onChange={(e) => onChange({ ...value, listen: e.target.value })}
-                    placeholder="::"
-                    required
-                  />
-                </label>
-                {showFamilyAndMux && (
-                  <label className="field">
-                    <span>{t("Relay address family")}</span>
-                    <SelectBox
-                      searchable={false}
-                      value={value.family}
-                      onChange={(family) => onChange({ ...value, family })}
-                      options={[
-                        { value: "auto", label: t("Automatic") },
-                        { value: "ipv4", label: "IPv4" },
-                        { value: "ipv6", label: "IPv6" },
-                      ]}
-                    />
-                  </label>
-                )}
-              </div>
-            )}
-
-            {selectedPreset && showFamilyAndMux && (
-              <div className="builder-fields">
-                <label className="field">
-                  <span>{t("Relay address family")}</span>
-                  <SelectBox
-                    searchable={false}
-                    value={value.family}
-                    onChange={(family) => onChange({ ...value, family })}
-                    options={[
-                      { value: "auto", label: t("Automatic") },
-                      { value: "ipv4", label: "IPv4" },
-                      { value: "ipv6", label: "IPv6" },
-                    ]}
-                  />
-                </label>
-              </div>
-            )}
-
             {showFamilyAndMux && showSS && (
               <label className="field">
                 <span>{t("Link multiplex")}</span>
@@ -700,50 +1044,153 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
               </label>
             )}
 
-            {!selectedPreset && showHy2 && (
-              <div className="builder-fields">
-                <label className="field">
-                  <span>
-                    {t("Upload Mbps")} <span className="field__optional">{t("Optional")}</span>
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={1000000}
-                    value={value.up_mbps}
-                    onChange={(e) => onChange({ ...value, up_mbps: e.target.value })}
-                  />
-                </label>
-                <label className="field">
-                  <span>
-                    {t("Download Mbps")} <span className="field__optional">{t("Optional")}</span>
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={1000000}
-                    value={value.down_mbps}
-                    onChange={(e) => onChange({ ...value, down_mbps: e.target.value })}
-                  />
-                </label>
-                <label className="field">
-                  <span>{t("Obfuscation")}</span>
-                  <SelectBox
-                    searchable={false}
-                    value={value.obfs_type}
-                    onChange={(obfs_type) => onChange({ ...value, obfs_type })}
-                    options={[
-                      { value: "", label: t("Disabled") },
-                      { value: "salamander", label: "Salamander" },
-                      { value: "gecko", label: "Gecko" },
-                    ]}
-                  />
-                </label>
-              </div>
-            )}
+            {!selectedPreset && showHy2 && renderHysteria2Options()}
           </div>
         </details>
       )}
     </>
+  );
+};
+
+interface InboundIPFieldsProps {
+  listenV4: string;
+  listenV6: string;
+  onChangeV4: (next: string) => void;
+  onChangeV6: (next: string) => void;
+  interfaceV4?: string[] | null;
+  interfaceV6?: string[] | null;
+  disabled?: boolean;
+}
+
+export const InboundIPFields: React.FC<InboundIPFieldsProps> = ({
+  listenV4,
+  listenV6,
+  onChangeV4,
+  onChangeV6,
+  interfaceV4,
+  interfaceV6,
+  disabled = false,
+}) => {
+  const { t } = useApp();
+  const detectedV4 = interfaceV4 || [];
+  const detectedV6 = interfaceV6 || [];
+  const showV4 = detectedV4.length > 0 || Boolean(listenV4);
+  const showV6 = detectedV6.length > 0 || Boolean(listenV6);
+  if (!showV4 && !showV6) return null;
+  const hasPinned = Boolean(listenV4 || listenV6);
+
+  return (
+    <div className="builder-fields">
+      {showV4 && (
+        <label className="field">
+          <span>{t("Inbound IPv4")}</span>
+          <SelectBox
+            searchable={false}
+            disabled={disabled}
+            value={listenV4}
+            onChange={onChangeV4}
+            options={[
+              {
+                value: "",
+                label: hasPinned && !listenV4 ? t("Disabled (not bound)") : t("All interfaces (::)"),
+              },
+              ...detectedV4.map((ip) => ({ value: ip, label: ip })),
+              ...(listenV4 && !detectedV4.includes(listenV4)
+                ? [{ value: listenV4, label: listenV4, detail: t("Unavailable") }]
+                : []),
+            ]}
+          />
+        </label>
+      )}
+      {showV6 && (
+        <label className="field">
+          <span>{t("Inbound IPv6")}</span>
+          <SelectBox
+            searchable={false}
+            disabled={disabled}
+            value={listenV6}
+            onChange={onChangeV6}
+            options={[
+              {
+                value: "",
+                label: hasPinned && !listenV6 ? t("Disabled (not bound)") : t("All interfaces (::)"),
+              },
+              ...detectedV6.map((ip) => ({ value: ip, label: ip })),
+              ...(listenV6 && !detectedV6.includes(listenV6)
+                ? [{ value: listenV6, label: listenV6, detail: t("Unavailable") }]
+                : []),
+            ]}
+          />
+        </label>
+      )}
+    </div>
+  );
+};
+
+interface OutboundIPFieldsProps {
+  outboundV4: string;
+  outboundV6: string;
+  onChangeV4: (next: string) => void;
+  onChangeV6: (next: string) => void;
+  interfaceV4?: string[] | null;
+  interfaceV6?: string[] | null;
+  disabled?: boolean;
+}
+
+export const OutboundIPFields: React.FC<OutboundIPFieldsProps> = ({
+  outboundV4,
+  outboundV6,
+  onChangeV4,
+  onChangeV6,
+  interfaceV4,
+  interfaceV6,
+  disabled = false,
+}) => {
+  const { t } = useApp();
+  const detectedV4 = interfaceV4 || [];
+  const detectedV6 = interfaceV6 || [];
+  const showV4 = detectedV4.length > 0 || Boolean(outboundV4);
+  const showV6 = detectedV6.length > 0 || Boolean(outboundV6);
+  if (!showV4 && !showV6) return null;
+
+  return (
+    <div className="builder-fields">
+      {showV4 && (
+        <label className="field">
+          <span>{t("Outbound IPv4")}</span>
+          <SelectBox
+            searchable={false}
+            disabled={disabled}
+            value={outboundV4}
+            onChange={onChangeV4}
+            options={[
+              { value: "", label: t("Automatic"), detail: t("OS default") },
+              ...detectedV4.map((ip) => ({ value: ip, label: ip })),
+              ...(outboundV4 && !detectedV4.includes(outboundV4)
+                ? [{ value: outboundV4, label: outboundV4, detail: t("Unavailable") }]
+                : []),
+            ]}
+          />
+        </label>
+      )}
+      {showV6 && (
+        <label className="field">
+          <span>{t("Outbound IPv6")}</span>
+          <SelectBox
+            searchable={false}
+            disabled={disabled}
+            value={outboundV6}
+            onChange={onChangeV6}
+            options={[
+              { value: "", label: t("Automatic"), detail: t("OS default") },
+              ...detectedV6.map((ip) => ({ value: ip, label: ip })),
+              ...(outboundV6 && !detectedV6.includes(outboundV6)
+                ? [{ value: outboundV6, label: outboundV6, detail: t("Unavailable") }]
+                : []),
+            ]}
+          />
+        </label>
+      )}
+    </div>
   );
 };

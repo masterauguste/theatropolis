@@ -406,7 +406,7 @@ func (h *Handler) endUserPortal(response http.ResponseWriter, request *http.Requ
 				}
 			}
 			if hasRoot && h.controller != nil && h.controller.PoolRegistry() != nil {
-				addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode)
+				addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode, node.Entrance.Endpoint)
 				for _, entry := range addresses {
 					nodeView.Addresses = append(nodeView.Addresses, entry.address)
 					if membershipVisibleInSubscription(membership.DisabledReason) {

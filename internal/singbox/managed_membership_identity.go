@@ -136,11 +136,17 @@ func newManagedMembershipIdentityIndex() managedMembershipIdentityIndex {
 }
 
 func (index managedMembershipIdentityIndex) add(identity managedMembershipIdentity) error {
-	if _, exists := index.byLegacy[identity.LegacyKey]; exists {
+	if existing, exists := index.byLegacy[identity.LegacyKey]; exists {
+		if identity.FullID != "" && existing == identity {
+			return nil
+		}
 		return errAmbiguousManagedMembershipIdentity
 	}
 	if identity.FullID != "" {
-		if _, exists := index.byFull[identity.FullID]; exists {
+		if existing, exists := index.byFull[identity.FullID]; exists {
+			if existing == identity {
+				return nil
+			}
 			return errAmbiguousManagedMembershipIdentity
 		}
 		index.byFull[identity.FullID] = identity

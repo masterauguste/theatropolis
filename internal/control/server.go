@@ -143,12 +143,13 @@ type LinkLatencyObservation struct {
 }
 
 type LinkLatencyProbeTarget struct {
-	Address    string
-	Port       uint16
-	ProbeType  string
-	ServerName string
-	ObfsType   string
-	ObfsSecret string
+	Address       string
+	SourceAddress string
+	Port          uint16
+	ProbeType     string
+	ServerName    string
+	ObfsType      string
+	ObfsSecret    string
 }
 
 func NewServer(

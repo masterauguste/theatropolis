@@ -162,6 +162,19 @@ func (s *Server) RequestLinkLatencyProbe(ctx context.Context, agentID string, ta
 		len(target.ServerName) > 253 || len(target.ObfsType) > 32 || len(target.ObfsSecret) > 1024 {
 		return LinkLatencyState{}, ErrLinkLatencyProbeInvalid
 	}
+	parsed = parsed.Unmap()
+	sourceAddr := strings.TrimSpace(target.SourceAddress)
+	if sourceAddr != "" {
+		parsedSource, sourceErr := netip.ParseAddr(sourceAddr)
+		if sourceErr != nil {
+			return LinkLatencyState{}, ErrLinkLatencyProbeInvalid
+		}
+		parsedSource = parsedSource.Unmap()
+		if !globallyRoutable(parsedSource) || parsedSource.Is4() != parsed.Is4() {
+			return LinkLatencyState{}, ErrLinkLatencyProbeInvalid
+		}
+		sourceAddr = parsedSource.String()
+	}
 	if !s.Sessions.IsOnline(agentID) {
 		return LinkLatencyState{}, ErrAgentOffline
 	}
@@ -188,7 +201,7 @@ func (s *Server) RequestLinkLatencyProbe(ctx context.Context, agentID string, ta
 	}()
 	if err := s.Sessions.Send(ctx, agentID, &controlv1.MasterFrame{
 		Payload: &controlv1.MasterFrame_LinkLatencyProbe{LinkLatencyProbe: &controlv1.LinkLatencyProbeCommand{
-			RequestId: requestID, Address: parsed.String(), Port: uint32(target.Port), ProbeType: probeType,
+			RequestId: requestID, Address: parsed.String(), SourceAddress: sourceAddr, Port: uint32(target.Port), ProbeType: probeType,
 			ServerName: strings.TrimSpace(target.ServerName), ObfsType: strings.TrimSpace(target.ObfsType), ObfsSecret: target.ObfsSecret,
 		}},
 	}); err != nil {

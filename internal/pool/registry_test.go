@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1203,5 +1204,21 @@ func TestRemoveAgentClearsNewFields(t *testing.T) {
 	reloaded := reopenTestRegistry(t, path)
 	if _, _, ok := reloaded.AddressSourceForFamily("edge-1", FamilyAuto); ok {
 		t.Fatal("reloaded AddressSourceForFamily() ok = true after removal")
+	}
+}
+
+func TestInterfaceAddressesReturnsCopy(t *testing.T) {
+	registry, _ := openTestRegistry(t)
+	if _, err := registry.SetReported(
+		"edge-multi",
+		[]string{"203.0.113.10", "203.0.113.20"},
+		[]string{"2001:db8::10", "2001:db8::20"},
+	); err != nil {
+		t.Fatalf("SetReported() error = %v", err)
+	}
+	ifV4, ifV6 := registry.InterfaceAddresses("edge-multi")
+	if !slices.Equal(ifV4, []string{"203.0.113.10", "203.0.113.20"}) ||
+		!slices.Equal(ifV6, []string{"2001:db8::10", "2001:db8::20"}) {
+		t.Fatalf("InterfaceAddresses() = (%v, %v)", ifV4, ifV6)
 	}
 }

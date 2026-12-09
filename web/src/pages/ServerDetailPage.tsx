@@ -484,40 +484,45 @@ export const ServerDetailPage: React.FC = () => {
               </div>
             )}
 
-            {activeTab === "network" && (
+            {activeTab === "network" && (() => {
+              const interfaceV4 = agent.InterfaceV4 || [];
+              const interfaceV6 = agent.InterfaceV6 || [];
+              const detectedRows: { family: "IPv4" | "IPv6"; ip: string }[] = [];
+              if (interfaceV4.length > 0) {
+                for (const ip of interfaceV4) detectedRows.push({ family: "IPv4", ip });
+              } else if (agent.IPv4) {
+                detectedRows.push({ family: "IPv4", ip: agent.IPv4 });
+              }
+              if (interfaceV6.length > 0) {
+                for (const ip of interfaceV6) detectedRows.push({ family: "IPv6", ip });
+              } else if (agent.IPv6) {
+                detectedRows.push({ family: "IPv6", ip: agent.IPv6 });
+              }
+              return (
               <div className="split-panels">
                 <section className="panel stack">
                   <div className="panel__header">
                     <div>
                       <h2>{t("Server addresses")}</h2>
                       <p className="muted">
-                        {t("Active public addresses used for relays and client subscriptions.")}
+                        {t("Detected public IP addresses on this server's network interfaces.")}
                       </p>
                     </div>
                   </div>
                   <div className="server-ip-cards">
-                    <div className="server-ip-row">
-                      <span className="protocol-badge">IPv4</span>
-                      {agent.IPv4 ? (
-                        <>
-                          <code>{agent.IPv4}</code>
-                          <CopyButton value={agent.IPv4} />
-                        </>
-                      ) : (
-                        <span className="muted">{t("Unavailable")}</span>
-                      )}
-                    </div>
-                    <div className="server-ip-row">
-                      <span className="protocol-badge">IPv6</span>
-                      {agent.IPv6 ? (
-                        <>
-                          <code>{agent.IPv6}</code>
-                          <CopyButton value={agent.IPv6} />
-                        </>
-                      ) : (
-                        <span className="muted">{t("Unavailable")}</span>
-                      )}
-                    </div>
+                    {detectedRows.length > 0 ? (
+                      detectedRows.map((row) => (
+                        <div key={`${row.family}-${row.ip}`} className="server-ip-row">
+                          <span className="protocol-badge">{row.family}</span>
+                          <code>{row.ip}</code>
+                          <CopyButton value={row.ip} />
+                        </div>
+                      ))
+                    ) : (
+                      <div className="server-ip-row">
+                        <span className="muted">{t("No public IP addresses detected yet.")}</span>
+                      </div>
+                    )}
                   </div>
 
                   <form
@@ -662,7 +667,8 @@ export const ServerDetailPage: React.FC = () => {
                   </section>
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {activeTab === "software" && (
               <div className="stack">

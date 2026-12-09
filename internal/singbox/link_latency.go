@@ -18,10 +18,11 @@ var (
 // LinkLatencyTarget is one generated relay outbound needed for a parent-Agent
 // TCP path probe on PeerLatencyListenPort.
 type LinkLatencyTarget struct {
-	OutboundTag string
-	Address     string
-	Port        uint16
-	Transport   string
+	OutboundTag   string
+	Address       string
+	SourceAddress string
+	Port          uint16
+	Transport     string
 }
 
 // LinkLatencyTargets returns generated relay outbounds from the currently
@@ -41,10 +42,12 @@ func (m *Manager) LinkLatencyTargets() ([]LinkLatencyTarget, error) {
 func ParseLinkLatencyTargets(config []byte) ([]LinkLatencyTarget, error) {
 	var document struct {
 		Outbounds []struct {
-			Type       string `json:"type"`
-			Tag        string `json:"tag"`
-			Server     string `json:"server"`
-			ServerPort int    `json:"server_port"`
+			Type             string `json:"type"`
+			Tag              string `json:"tag"`
+			Server           string `json:"server"`
+			ServerPort       int    `json:"server_port"`
+			Inet4BindAddress string `json:"inet4_bind_address"`
+			Inet6BindAddress string `json:"inet6_bind_address"`
 		} `json:"outbounds"`
 	}
 	if err := json.Unmarshal(config, &document); err != nil {
@@ -70,15 +73,31 @@ func ParseLinkLatencyTargets(config []byte) ([]LinkLatencyTarget, error) {
 			linkLatencyCGNAT.Contains(parsedAddress) || linkLatencyReserved240.Contains(parsedAddress) {
 			continue
 		}
+		parsedAddress = parsedAddress.Unmap()
+		var sourceAddress string
+		rawBind := strings.TrimSpace(outbound.Inet4BindAddress)
+		if parsedAddress.Is6() {
+			rawBind = strings.TrimSpace(outbound.Inet6BindAddress)
+		}
+		if rawBind != "" {
+			if parsedBind, bindErr := netip.ParseAddr(rawBind); bindErr == nil {
+				parsedBind = parsedBind.Unmap()
+				if parsedBind.Is4() == parsedAddress.Is4() && parsedBind.IsGlobalUnicast() && !parsedBind.IsPrivate() &&
+					!linkLatencyCGNAT.Contains(parsedBind) && !linkLatencyReserved240.Contains(parsedBind) {
+					sourceAddress = parsedBind.String()
+				}
+			}
+		}
 		if _, duplicate := seen[tag]; duplicate {
 			continue
 		}
 		seen[tag] = struct{}{}
 		targets = append(targets, LinkLatencyTarget{
-			OutboundTag: tag,
-			Address:     address,
-			Port:        PeerLatencyListenPort,
-			Transport:   "tcp",
+			OutboundTag:   tag,
+			Address:       address,
+			SourceAddress: sourceAddress,
+			Port:          PeerLatencyListenPort,
+			Transport:     "tcp",
 		})
 	}
 	return targets, nil

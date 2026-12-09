@@ -2220,6 +2220,10 @@ dialog.proxy-inspector {
   gap: 1rem;
 }
 
+.proxy-inspector__editor-grid--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .proxy-inspector__editor-card {
   overflow: hidden;
   background: var(--surface);
@@ -6058,6 +6062,32 @@ body.is-pointer-dragging * {
   font-size: 0.86rem;
 }
 
+.server-ip-roles {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.server-ip-role {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.server-ip-role--in {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.server-ip-role--out {
+  background: var(--positive-soft);
+  color: var(--positive);
+}
+
 .server-software-toolbar {
   display: flex;
   justify-content: flex-end;
@@ -6073,6 +6103,13 @@ body.is-pointer-dragging * {
 .input-with-action input {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.field__label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .input-with-action .button {

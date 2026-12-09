@@ -7,6 +7,7 @@ import {
   endpointDraftToFields,
   endpointToDraft,
   ListenerEditor,
+  OutboundIPFields,
   type EndpointDraft,
 } from "../components/ListenerEditor";
 import { SelectBox } from "../components/SelectBox";
@@ -21,6 +22,8 @@ export const NewProxyNodePage: React.FC = () => {
   const [name, setName] = useState("");
   const [agentId, setAgentId] = useState("");
   const [endpoint, setEndpoint] = useState<EndpointDraft>(() => endpointToDraft());
+  const [outboundV4, setOutboundV4] = useState("");
+  const [outboundV6, setOutboundV6] = useState("");
   const [listenerConflict, setListenerConflict] = useState("");
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -48,6 +51,8 @@ export const NewProxyNodePage: React.FC = () => {
         name: name.trim(),
         agent_id: agentId,
         terminal: "direct",
+        outbound_v4: outboundV4,
+        outbound_v6: outboundV6,
         ...endpointDraftToFields(endpoint),
       });
       if (res.redirect) {
@@ -62,6 +67,7 @@ export const NewProxyNodePage: React.FC = () => {
     }
   };
 
+  const selectedAgent = (data?.AgentOptions || []).find((a) => a.ID === agentId);
   const agentOptions = (data?.AgentOptions || []).map((a) => ({
     value: a.ID,
     label: `${a.Name}${!a.Online ? ` — ${t("offline")}` : ""}`,
@@ -106,7 +112,12 @@ export const NewProxyNodePage: React.FC = () => {
                 <span>{t("Entrance Agent")}</span>
                 <SelectBox
                   value={agentId}
-                  onChange={setAgentId}
+                  onChange={(next) => {
+                    setAgentId(next);
+                    setOutboundV4("");
+                    setOutboundV6("");
+                    setEndpoint((prev) => ({ ...prev, listen_v4: "", listen_v6: "" }));
+                  }}
                   placeholder={t("Select an enrolled Agent")}
                   options={[{ value: "", label: t("Select an enrolled Agent"), disabled: true }, ...agentOptions]}
                 />
@@ -121,8 +132,27 @@ export const NewProxyNodePage: React.FC = () => {
               allowReverse={false}
               showFamilyAndMux={false}
               catalog={data.ListenerOptions || []}
+              interfaceV4={selectedAgent?.InterfaceV4}
+              interfaceV6={selectedAgent?.InterfaceV6}
               onConflictChange={setListenerConflict}
             />
+
+            {(selectedAgent?.InterfaceV4?.length || selectedAgent?.InterfaceV6?.length) ? (
+              <>
+                <h2>{t("Direct outbound addresses")}</h2>
+                <p className="muted">
+                  {t("Used only for Direct internet exits from this server.")}
+                </p>
+                <OutboundIPFields
+                  outboundV4={outboundV4}
+                  outboundV6={outboundV6}
+                  onChangeV4={setOutboundV4}
+                  onChangeV6={setOutboundV6}
+                  interfaceV4={selectedAgent?.InterfaceV4}
+                  interfaceV6={selectedAgent?.InterfaceV6}
+                />
+              </>
+            ) : null}
 
             <div className="configuration-form__actions">
               <Link className="button button--secondary" to="/proxy-nodes">

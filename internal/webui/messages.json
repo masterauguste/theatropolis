@@ -1,44 +1,4 @@
 {
-  "Connectivity mode": {
-    "en": "Connectivity mode",
-    "zh-CN": "连接模式"
-  },
-  "Publicly reachable": {
-    "en": "Publicly reachable",
-    "zh-CN": "公网可达"
-  },
-  "CGNAT / Reverse-only": {
-    "en": "CGNAT / Reverse-only",
-    "zh-CN": "CGNAT / 仅反向连接"
-  },
-  "Reverse-only Servers cannot be entrances. Their parent must accept inbound WireGuard UDP.": {
-    "en": "Reverse-only Servers cannot be entrances. Their parent must accept inbound WireGuard UDP.",
-    "zh-CN": "仅反向连接的服务器不能作为入口；其上游服务器必须允许入站 WireGuard UDP。"
-  },
-  "Retire existing desired and applied Hops before changing connectivity mode.": {
-    "en": "Retire existing desired and applied Hops before changing connectivity mode.",
-    "zh-CN": "更改连接模式前，请先移除该服务器的待应用与已应用跳点，并完成部署。"
-  },
-  "Save Connectivity": {
-    "en": "Save Connectivity",
-    "zh-CN": "保存连接模式"
-  },
-  "Reverse WireGuard + SOCKS5": {
-    "en": "Reverse WireGuard + SOCKS5",
-    "zh-CN": "反向 WireGuard + SOCKS5"
-  },
-  "Parent WireGuard UDP port": {
-    "en": "Parent WireGuard UDP port",
-    "zh-CN": "上游 WireGuard UDP 端口"
-  },
-  "WireGuard listens on the parent Server's UDP port. SOCKS5 stays private on the child. UDP traffic uses UDP-over-TCP.": {
-    "en": "WireGuard listens on the parent Server's UDP port. SOCKS5 stays private on the child. UDP traffic uses UDP-over-TCP.",
-    "zh-CN": "WireGuard 在上游服务器的 UDP 端口监听。子服务器的 SOCKS5 仅供隧道内部访问；UDP 流量使用 UDP-over-TCP。"
-  },
-  "Reverse tunnel is verified after both endpoints are deployed.": {
-    "en": "Reverse tunnel is verified after both endpoints are deployed.",
-    "zh-CN": "双端部署完成后验证反向隧道。"
-  },
   " credential will stop working immediately. Other Node credentials and subscription links will not change.": {
     "en": " credential will stop working immediately. Other Node credentials and subscription links will not change.",
     "zh-CN": " 的凭据会立即失效；其他节点的凭据和订阅链接不受影响。"
@@ -54,6 +14,10 @@
   "%s entrance on %s": {
     "en": "%s entrance on %s",
     "zh-CN": "%s 入口 · 服务器：%s"
+  },
+  "%s will be signed out everywhere. The current password will stop working and a new invitation will be created.": {
+    "en": "%s will be signed out everywhere. The current password will stop working and a new invitation will be created.",
+    "zh-CN": "%s 将在所有设备上退出登录。当前密码将立即失效，并生成新的邀请链接。"
   },
   "1 hour": {
     "en": "1 hour",
@@ -87,13 +51,13 @@
     "en": "Enter a valid certificate domain for ACME and point its DNS record to the selected Server.",
     "zh-CN": "请输入有效的 ACME 证书域名，并将其 DNS 记录指向所选服务器。"
   },
-  "ALL — fallback": {
-    "en": "ALL — fallback",
-    "zh-CN": "ALL — 兜底分支"
-  },
   "ALL": {
     "en": "ALL",
     "zh-CN": "全部"
+  },
+  "ALL — fallback": {
+    "en": "ALL — fallback",
+    "zh-CN": "ALL — 兜底分支"
   },
   "Access Maintenance": {
     "en": "Access Maintenance",
@@ -122,6 +86,10 @@
   "Account access": {
     "en": "Account access",
     "zh-CN": "账户登录"
+  },
+  "Account setup failed.": {
+    "en": "Account setup failed.",
+    "zh-CN": "账户设置失败。"
   },
   "Account setup is busy. Try again in a moment.": {
     "en": "Account setup is busy. Try again in a moment.",
@@ -163,6 +131,14 @@
     "en": "Active",
     "zh-CN": "正常"
   },
+  "Active options": {
+    "en": "Active options",
+    "zh-CN": "已启用选项"
+  },
+  "Active public addresses used for relays and client subscriptions.": {
+    "en": "Active public addresses used for relays and client subscriptions.",
+    "zh-CN": "用于中继连接与客户端订阅的当前公网地址。"
+  },
   "Add Node": {
     "en": "Add Node",
     "zh-CN": "添加节点"
@@ -170,6 +146,10 @@
   "Add Rule": {
     "en": "Add Rule",
     "zh-CN": "添加规则"
+  },
+  "Add a match rule": {
+    "en": "Add a match rule",
+    "zh-CN": "请添加匹配规则"
   },
   "Add a role to %s": {
     "en": "Add a role to %s",
@@ -187,9 +167,17 @@
     "en": "Add compensation",
     "zh-CN": "添加补偿"
   },
+  "Add group": {
+    "en": "Add group",
+    "zh-CN": "添加代理组"
+  },
   "Add or replace": {
     "en": "Add or replace",
     "zh-CN": "添加或替换"
+  },
+  "Add proxy group": {
+    "en": "Add proxy group",
+    "zh-CN": "添加代理组"
   },
   "Add rule": {
     "en": "Add rule",
@@ -207,6 +195,14 @@
     "en": "Add your first server",
     "zh-CN": "添加第一台服务器"
   },
+  "Additional policy options": {
+    "en": "Additional policy options",
+    "zh-CN": "附加策略选项"
+  },
+  "Address": {
+    "en": "Address",
+    "zh-CN": "地址"
+  },
   "Address Families": {
     "en": "Address Families",
     "zh-CN": "地址类型"
@@ -215,9 +211,25 @@
     "en": "Address family",
     "zh-CN": "地址族"
   },
+  "Address family used by the child Server to dial the parent WireGuard port.": {
+    "en": "Address family used by the child Server to dial the parent WireGuard port.",
+    "zh-CN": "子节点连接父节点 WireGuard 端口时使用的地址族。"
+  },
   "Address overrides": {
     "en": "Address overrides",
     "zh-CN": "地址覆盖"
+  },
+  "Address overrides saved.": {
+    "en": "Address overrides saved.",
+    "zh-CN": "已保存地址覆盖。"
+  },
+  "Admin Console": {
+    "en": "Admin Console",
+    "zh-CN": "管理后台"
+  },
+  "Administrator": {
+    "en": "Administrator",
+    "zh-CN": "管理员"
   },
   "Administrator Access": {
     "en": "Administrator Access",
@@ -226,6 +238,10 @@
   "Administrator Proxy Access": {
     "en": "Administrator Proxy Access",
     "zh-CN": "管理员代理权限"
+  },
+  "Administrator Proxy Access is disabled.": {
+    "en": "Administrator Proxy Access is disabled.",
+    "zh-CN": "管理员代理权限未开启。"
   },
   "Administrator Subscription": {
     "en": "Administrator Subscription",
@@ -243,9 +259,9 @@
     "en": "Administrator proxy access enabled.",
     "zh-CN": "管理员代理权限已启用。"
   },
-  "Administrator": {
-    "en": "Administrator",
-    "zh-CN": "管理员"
+  "Advanced options": {
+    "en": "Advanced options",
+    "zh-CN": "高级选项"
   },
   "Affected subscriptions": {
     "en": "Affected subscriptions",
@@ -254,6 +270,10 @@
   "After installation, return to Servers and refresh to see its authenticated connection state.": {
     "en": "After installation, return to Servers and refresh to see its authenticated connection state.",
     "zh-CN": "安装后返回“服务器”并刷新，即可查看其认证连接状态。"
+  },
+  "Agent": {
+    "en": "Agent",
+    "zh-CN": "服务器"
   },
   "Agent diagnostic": {
     "en": "Agent diagnostic",
@@ -267,21 +287,49 @@
     "en": "Agent software",
     "zh-CN": "Agent 程序"
   },
+  "Agent update requested.": {
+    "en": "Agent update requested.",
+    "zh-CN": "已请求更新节点端。"
+  },
+  "Agent updates queued.": {
+    "en": "Agent updates queued.",
+    "zh-CN": "已将节点端更新加入队列。"
+  },
   "Agent version": {
     "en": "Agent version",
     "zh-CN": "Agent 版本"
-  },
-  "Agent": {
-    "en": "Agent",
-    "zh-CN": "服务器"
   },
   "All Proxy Nodes · Unlimited": {
     "en": "All Proxy Nodes · Unlimited",
     "zh-CN": "所有代理节点 · 不限流量"
   },
+  "All Traffic": {
+    "en": "All Traffic",
+    "zh-CN": "全部流量"
+  },
+  "All available nodes": {
+    "en": "All available nodes",
+    "zh-CN": "全部可用节点"
+  },
+  "All available nodes expands per user to only the proxies that account has access to.": {
+    "en": "All available nodes expands per user to only the proxies that account has access to.",
+    "zh-CN": "“全部可用节点”会按账号实际权限展开为该用户可访问的代理。"
+  },
+  "All available proxies": {
+    "en": "All available proxies",
+    "zh-CN": "所有可用代理"
+  },
+  "All interfaces (::)": {
+    "en": "All interfaces (::)",
+    "zh-CN": "所有网卡 (::)"
+  },
   "All three format links will stop working immediately.": {
     "en": "All three format links will stop working immediately.",
     "zh-CN": "三种格式的链接都会立即失效。"
+  },
+  "All unmatched traffic": {
+    "en": "All unmatched traffic",
+    "zh-CN": "所有未匹配的流量"
   },
   "Allowance": {
     "en": "Allowance",
@@ -291,21 +339,25 @@
     "en": "Applied",
     "zh-CN": "已应用"
   },
-  "Applying topology change…": {
-    "en": "Applying topology change…",
-    "zh-CN": "正在应用拓扑…"
+  "Applies to all traffic that does not match any rule above. This rule always stays last.": {
+    "en": "Applies to all traffic that does not match any rule above. This rule always stays last.",
+    "zh-CN": "匹配以上规则均未命中的所有流量。此规则始终固定在最后。"
   },
   "Applying": {
     "en": "Applying",
     "zh-CN": "正在应用"
   },
-  "Archive ready. Check your browser downloads.": {
-    "en": "Archive ready. Check your browser downloads.",
-    "zh-CN": "归档文件已准备好，请查看浏览器的下载列表。"
+  "Applying topology change…": {
+    "en": "Applying topology change…",
+    "zh-CN": "正在应用拓扑…"
   },
   "Archive": {
     "en": "Archive",
     "zh-CN": "迁移包"
+  },
+  "Archive ready. Check your browser downloads.": {
+    "en": "Archive ready. Check your browser downloads.",
+    "zh-CN": "归档文件已准备好，请查看浏览器的下载列表。"
   },
   "Assign a Node": {
     "en": "Assign a Node",
@@ -335,21 +387,37 @@
     "en": "Auto",
     "zh-CN": "自动"
   },
-  "Automatic IP addresses": {
-    "en": "Automatic IP addresses",
-    "zh-CN": "自动使用 IP 地址"
-  },
   "Automatic": {
     "en": "Automatic",
     "zh-CN": "自动"
   },
-  "Available Proxy Nodes": {
-    "en": "Available Proxy Nodes",
-    "zh-CN": "可用代理节点"
+  "Automatic IP addresses": {
+    "en": "Automatic IP addresses",
+    "zh-CN": "自动使用 IP 地址"
+  },
+  "Automatic latency test": {
+    "en": "Automatic latency test",
+    "zh-CN": "自动延迟测试"
+  },
+  "Automatic latency test groups are currently disabled.": {
+    "en": "Automatic latency test groups are currently disabled.",
+    "zh-CN": "自动延迟测速组当前已禁用。"
+  },
+  "Automatically include new proxies": {
+    "en": "Automatically include new proxies",
+    "zh-CN": "自动包含新增代理"
+  },
+  "Automatically tests latency across every proxy each user has access to.": {
+    "en": "Automatically tests latency across every proxy each user has access to.",
+    "zh-CN": "自动对每位用户有权限访问的所有代理进行延迟测速。"
   },
   "Available": {
     "en": "Available",
     "zh-CN": "可用"
+  },
+  "Available Proxy Nodes": {
+    "en": "Available Proxy Nodes",
+    "zh-CN": "可用代理节点"
   },
   "Average": {
     "en": "Average",
@@ -359,17 +427,49 @@
     "en": "Awaiting installation",
     "zh-CN": "等待安装"
   },
+  "Back to Relay": {
+    "en": "Back to Relay",
+    "zh-CN": "返回中继设置"
+  },
   "Bandwidth": {
     "en": "Bandwidth",
     "zh-CN": "带宽"
+  },
+  "Block matching traffic": {
+    "en": "Block matching traffic",
+    "zh-CN": "阻止匹配的流量"
   },
   "Branch": {
     "en": "Branch",
     "zh-CN": "分支"
   },
+  "Branch deleted.": {
+    "en": "Branch deleted.",
+    "zh-CN": "已删除分支。"
+  },
+  "Branch duplicated.": {
+    "en": "Branch duplicated.",
+    "zh-CN": "已复制分支。"
+  },
+  "Branch order updated.": {
+    "en": "Branch order updated.",
+    "zh-CN": "已更新分支顺序。"
+  },
+  "Branch sections": {
+    "en": "Branch sections",
+    "zh-CN": "分支分区"
+  },
   "Breadcrumb": {
     "en": "Breadcrumb",
     "zh-CN": "面包屑导航"
+  },
+  "Built-in": {
+    "en": "Built-in",
+    "zh-CN": "内置"
+  },
+  "CGNAT / Reverse-only": {
+    "en": "CGNAT / Reverse-only",
+    "zh-CN": "CGNAT / 仅反向连接"
   },
   "Caddy owns public port 80 and relays Agent challenges internally.": {
     "en": "Caddy owns public port 80 and relays Agent challenges internally.",
@@ -395,6 +495,10 @@
     "en": "Change sing-box version",
     "zh-CN": "更改 sing-box 版本"
   },
+  "Changes saved.": {
+    "en": "Changes saved.",
+    "zh-CN": "更改已保存。"
+  },
   "Changes saved. Another form has unsaved input; refresh when you are ready.": {
     "en": "Changes saved. Another form has unsaved input; refresh when you are ready.",
     "zh-CN": "更改已保存。另一个表单还有未保存的输入，请处理好后再刷新。"
@@ -402,10 +506,6 @@
   "Changes saved. Refresh to see the latest state.": {
     "en": "Changes saved. Refresh to see the latest state.",
     "zh-CN": "更改已保存，请刷新页面查看最新状态。"
-  },
-  "Changes saved.": {
-    "en": "Changes saved.",
-    "zh-CN": "更改已保存。"
   },
   "Check again": {
     "en": "Check again",
@@ -435,9 +535,17 @@
     "en": "Choose a Node",
     "zh-CN": "选择节点"
   },
+  "Choose a replacement for every rule, group member, and final policy that references this group.": {
+    "en": "Choose a replacement for every rule, group member, and final policy that references this group.",
+    "zh-CN": "请选择替代策略，用于所有引用此组的规则、组成员和最终策略。"
+  },
   "Choose an exact signed Theatropolis managed-user sing-box build.": {
     "en": "Choose an exact signed Theatropolis managed-user sing-box build.",
     "zh-CN": "请选择准确且已签名的 Theatropolis 托管用户 sing-box 构建。"
+  },
+  "Choose and order the options shown in this group. The first option is selected by default. All available nodes expands to every proxy each user has access to.": {
+    "en": "Choose and order the options shown in this group. The first option is selected by default. All available nodes expands to every proxy each user has access to.",
+    "zh-CN": "选择并排列该策略组中的选项，排在第一位的选项将作为默认选择。“全部可用节点”会展开为每位用户有权限访问的所有代理。"
   },
   "Choose another server or delete its branch to remove this stale reference. The old server cannot be cleaned remotely.": {
     "en": "Choose another server or delete its branch to remove this stale reference. The old server cannot be cleaned remotely.",
@@ -487,6 +595,10 @@
     "en": "Clear user search",
     "zh-CN": "清除用户搜索"
   },
+  "Close": {
+    "en": "Close",
+    "zh-CN": "关闭"
+  },
   "Close Destination Migration": {
     "en": "Close Destination Migration",
     "zh-CN": "关闭接收操作"
@@ -514,10 +626,6 @@
   "Close server settings": {
     "en": "Close server settings",
     "zh-CN": "关闭服务器设置"
-  },
-  "Close": {
-    "en": "Close",
-    "zh-CN": "关闭"
   },
   "Command lifetime": {
     "en": "Command lifetime",
@@ -555,29 +663,37 @@
     "en": "Configure manually",
     "zh-CN": "手动配置"
   },
+  "Configured": {
+    "en": "Configured",
+    "zh-CN": "已配置"
+  },
   "Configured sets": {
     "en": "Configured sets",
     "zh-CN": "已配置规则集"
   },
-  "Configured": {
-    "en": "Configured",
-    "zh-CN": "已配置"
+  "Confirm": {
+    "en": "Confirm",
+    "zh-CN": "确认"
   },
   "Confirm Passphrase": {
     "en": "Confirm Passphrase",
     "zh-CN": "确认加密口令"
   },
+  "Confirm delete": {
+    "en": "Confirm delete",
+    "zh-CN": "确认删除"
+  },
   "Confirm password": {
     "en": "Confirm password",
     "zh-CN": "确认密码"
   },
+  "Confirm revoke": {
+    "en": "Confirm revoke",
+    "zh-CN": "确认撤销"
+  },
   "Confirm that you want to clear the error log.": {
     "en": "Confirm that you want to clear the error log.",
     "zh-CN": "请确认要清空错误日志。"
-  },
-  "Confirm": {
-    "en": "Confirm",
-    "zh-CN": "确认"
   },
   "Confirmation": {
     "en": "Confirmation",
@@ -586,6 +702,10 @@
   "Connected": {
     "en": "Connected",
     "zh-CN": "已连接"
+  },
+  "Connection": {
+    "en": "Connection",
+    "zh-CN": "连接"
   },
   "Connection lost. Your input has been kept, but the request may have reached the Master. Check the current state before submitting again.": {
     "en": "Connection lost. Your input has been kept, but the request may have reached the Master. Check the current state before submitting again.",
@@ -599,9 +719,13 @@
     "en": "Connection target",
     "zh-CN": "连接目标"
   },
-  "Connection": {
-    "en": "Connection",
-    "zh-CN": "连接"
+  "Connectivity mode": {
+    "en": "Connectivity mode",
+    "zh-CN": "连接模式"
+  },
+  "Connectivity mode saved.": {
+    "en": "Connectivity mode saved.",
+    "zh-CN": "已保存连接模式。"
   },
   "Control connection": {
     "en": "Control connection",
@@ -611,6 +735,18 @@
     "en": "Copied",
     "zh-CN": "已复制"
   },
+  "Copies the main PROXY group (all available proxies, Direct, and Reject). You can edit or delete it later.": {
+    "en": "Copies the main PROXY group (all available proxies, Direct, and Reject). You can edit or delete it later.",
+    "zh-CN": "默认复制主 PROXY 组（包含所有可用代理、直连和拒绝），创建后可随时编辑或删除。"
+  },
+  "Copy": {
+    "en": "Copy",
+    "zh-CN": "复制"
+  },
+  "Copy URI": {
+    "en": "Copy URI",
+    "zh-CN": "复制节点链接"
+  },
   "Copy command": {
     "en": "Copy command",
     "zh-CN": "复制命令"
@@ -619,9 +755,65 @@
     "en": "Copy failed",
     "zh-CN": "复制失败"
   },
-  "Copy": {
-    "en": "Copy",
-    "zh-CN": "复制"
+  "Copy of PROXY": {
+    "en": "Copy of PROXY",
+    "zh-CN": "复制 PROXY 组"
+  },
+  "Copy this URI to import only this node directly without using a subscription link.": {
+    "en": "Copy this URI to import only this node directly without using a subscription link.",
+    "zh-CN": "复制此链接即可单独导入该节点，无需使用订阅链接。"
+  },
+  "Could not create Proxy Node.": {
+    "en": "Could not create Proxy Node.",
+    "zh-CN": "无法创建代理节点。"
+  },
+  "Could not create server enrollment.": {
+    "en": "Could not create server enrollment.",
+    "zh-CN": "无法创建服务器注册命令。"
+  },
+  "Could not create user.": {
+    "en": "Could not create user.",
+    "zh-CN": "无法创建用户。"
+  },
+  "Could not delete pool entry.": {
+    "en": "Could not delete pool entry.",
+    "zh-CN": "无法删除出站池条目。"
+  },
+  "Could not delete proxy group.": {
+    "en": "Could not delete proxy group.",
+    "zh-CN": "无法删除策略组。"
+  },
+  "Could not delete rule.": {
+    "en": "Could not delete rule.",
+    "zh-CN": "无法删除规则。"
+  },
+  "Could not rename server.": {
+    "en": "Could not rename server.",
+    "zh-CN": "无法重命名服务器。"
+  },
+  "Could not save address overrides.": {
+    "en": "Could not save address overrides.",
+    "zh-CN": "无法保存地址覆盖。"
+  },
+  "Could not save final policy.": {
+    "en": "Could not save final policy.",
+    "zh-CN": "无法保存最终策略。"
+  },
+  "Could not save pool entry.": {
+    "en": "Could not save pool entry.",
+    "zh-CN": "无法保存出站池条目。"
+  },
+  "Could not save proxy group.": {
+    "en": "Could not save proxy group.",
+    "zh-CN": "无法保存策略组。"
+  },
+  "Could not save rule.": {
+    "en": "Could not save rule.",
+    "zh-CN": "无法保存规则。"
+  },
+  "Could not update rule.": {
+    "en": "Could not update rule.",
+    "zh-CN": "无法更新规则。"
   },
   "Create Account": {
     "en": "Create Account",
@@ -651,6 +843,10 @@
     "en": "Create install command",
     "zh-CN": "创建安装命令"
   },
+  "Create new proxy group": {
+    "en": "Create new proxy group",
+    "zh-CN": "新建代理组"
+  },
   "Create replacement command": {
     "en": "Create replacement command",
     "zh-CN": "创建替换命令"
@@ -667,6 +863,10 @@
     "en": "Create your first Proxy Node",
     "zh-CN": "创建第一个代理节点"
   },
+  "Creates a manual group with PROXY (follows the user's current PROXY selection), every proxy each user has access to, Direct, and Reject. You can edit or delete it later.": {
+    "en": "Creates a manual group with PROXY (follows the user's current PROXY selection), every proxy each user has access to, Direct, and Reject. You can edit or delete it later.",
+    "zh-CN": "创建一个手动选择组，包含 PROXY（跟随用户当前在 PROXY 中选择的节点）、每位用户有权限访问的所有代理、直连与拒绝。后续可随时编辑或删除。"
+  },
   "Credential": {
     "en": "Credential",
     "zh-CN": "凭据"
@@ -679,17 +879,21 @@
     "en": "Current version",
     "zh-CN": "当前版本"
   },
+  "Custom IP address…": {
+    "en": "Custom IP address…",
+    "zh-CN": "自定义 IP 地址…"
+  },
   "Custom Rule Set": {
     "en": "Custom Rule Set",
+    "zh-CN": "自定义规则集"
+  },
+  "Custom Rule Sets": {
+    "en": "Custom Rule Sets",
     "zh-CN": "自定义规则集"
   },
   "Custom Rule Sets are no longer supported. Choose Geosite, GeoIP, or another match type. Existing rules remain active until you change or delete them.": {
     "en": "Custom Rule Sets are no longer supported. Choose Geosite, GeoIP, or another match type. Existing rules remain active until you change or delete them.",
     "zh-CN": "目前不再支持编辑自定义规则集。请选择 Geosite、GeoIP 或其他匹配类型。已有规则会继续生效，直到您修改或删除它们。"
-  },
-  "Custom Rule Sets": {
-    "en": "Custom Rule Sets",
-    "zh-CN": "自定义规则集"
   },
   "Custom domains": {
     "en": "Custom domains",
@@ -698,6 +902,10 @@
   "Custom rule-set tags": {
     "en": "Custom rule-set tags",
     "zh-CN": "自定义规则集标签"
+  },
+  "Cutover failed.": {
+    "en": "Cutover failed.",
+    "zh-CN": "切换主控端失败。"
   },
   "Daily Traffic": {
     "en": "Daily Traffic",
@@ -711,9 +919,25 @@
     "en": "Days",
     "zh-CN": "天"
   },
+  "Default": {
+    "en": "Default",
+    "zh-CN": "默认"
+  },
   "Default route": {
     "en": "Default route",
     "zh-CN": "默认路由"
+  },
+  "Define global policy groups for all users. Choose and order PROXY, All available nodes, Direct, Reject, or other groups.": {
+    "en": "Define global policy groups for all users. Choose and order PROXY, All available nodes, Direct, Reject, or other groups.",
+    "zh-CN": "为所有用户定义全局策略组模板。可自由选择并排列 PROXY、全部可用节点、直连、拒绝或其他策略组。"
+  },
+  "Define global policy groups for all users. Each group automatically includes every proxy that a user has access to.": {
+    "en": "Define global policy groups for all users. Each group automatically includes every proxy that a user has access to.",
+    "zh-CN": "为所有用户定义全局策略组模板。每个策略组都会自动包含该用户有权限访问的全部代理。"
+  },
+  "Delete": {
+    "en": "Delete",
+    "zh-CN": "删除"
   },
   "Delete Branch": {
     "en": "Delete Branch",
@@ -735,6 +959,14 @@
     "en": "Delete branch",
     "zh-CN": "删除分支"
   },
+  "Delete group": {
+    "en": "Delete group",
+    "zh-CN": "删除代理组"
+  },
+  "Delete proxy group?": {
+    "en": "Delete proxy group?",
+    "zh-CN": "删除代理组？"
+  },
   "Delete rule": {
     "en": "Delete rule",
     "zh-CN": "删除规则"
@@ -751,10 +983,6 @@
     "en": "Delete user",
     "zh-CN": "删除用户"
   },
-  "Delete": {
-    "en": "Delete",
-    "zh-CN": "删除"
-  },
   "Delivery failed": {
     "en": "Delivery failed",
     "zh-CN": "交付失败"
@@ -762,6 +990,10 @@
   "Deploying": {
     "en": "Deploying",
     "zh-CN": "正在部署"
+  },
+  "Destination": {
+    "en": "Destination",
+    "zh-CN": "目标"
   },
   "Destination Master": {
     "en": "Destination Master",
@@ -771,17 +1003,29 @@
     "en": "Destination port",
     "zh-CN": "目标端口"
   },
-  "Destination": {
-    "en": "Destination",
-    "zh-CN": "目标"
+  "Destination replaced.": {
+    "en": "Destination replaced.",
+    "zh-CN": "已替换目标服务器。"
+  },
+  "Destination server": {
+    "en": "Destination server",
+    "zh-CN": "目标服务器"
   },
   "Details": {
     "en": "Details",
     "zh-CN": "详情"
   },
+  "Detected public IP addresses on this server's network interfaces.": {
+    "en": "Detected public IP addresses on this server's network interfaces.",
+    "zh-CN": "在此服务器网络接口上检测到的公网 IP 地址。"
+  },
   "Direct": {
     "en": "Direct",
     "zh-CN": "直连"
+  },
+  "Direct outbound addresses": {
+    "en": "Direct outbound addresses",
+    "zh-CN": "直连出站地址"
   },
   "Disable Access": {
     "en": "Disable Access",
@@ -795,13 +1039,25 @@
     "en": "Disabled",
     "zh-CN": "已禁用"
   },
+  "Disabled (not bound)": {
+    "en": "Disabled (not bound)",
+    "zh-CN": "不监听（未绑定）"
+  },
   "Disconnect and invalidate this identity": {
     "en": "Disconnect and invalidate this identity",
     "zh-CN": "断开连接并使此身份失效"
   },
+  "Dismiss": {
+    "en": "Dismiss",
+    "zh-CN": "关闭"
+  },
   "Dismiss notification": {
     "en": "Dismiss notification",
     "zh-CN": "关闭通知"
+  },
+  "Domain": {
+    "en": "Domain",
+    "zh-CN": "域名"
   },
   "Domain expressions": {
     "en": "Domain expressions",
@@ -827,10 +1083,6 @@
     "en": "Domain suffixes",
     "zh-CN": "域名后缀"
   },
-  "Domain": {
-    "en": "Domain",
-    "zh-CN": "域名"
-  },
   "Domain-regex rules are not exported to Surge. Use Domain or Domain suffix when the rule must work in all clients.": {
     "en": "Domain-regex rules are not exported to Surge. Use Domain or Domain suffix when the rule must work in all clients.",
     "zh-CN": "域名正则规则不会导出到 Surge。如需在所有客户端生效，请使用“域名”或“域名后缀”规则。"
@@ -851,6 +1103,18 @@
     "en": "Downstream",
     "zh-CN": "下游"
   },
+  "Drag options between Active and Inactive, or drag within Active to reorder. The first active option is selected by default. All available nodes expands to every proxy each user has access to.": {
+    "en": "Drag options between Active and Inactive, or drag within Active to reorder. The first active option is selected by default. All available nodes expands to every proxy each user has access to.",
+    "zh-CN": "在已启用和未启用之间拖放选项，或在已启用列表内拖动排序。排在第一位的已启用选项将作为默认选择。“全部可用节点”会展开为每位用户有权限访问的所有代理。"
+  },
+  "Drag options here to disable": {
+    "en": "Drag options here to disable",
+    "zh-CN": "将选项拖放到此处以停用"
+  },
+  "Drag options here to enable": {
+    "en": "Drag options here to enable",
+    "zh-CN": "将选项拖放到此处以启用"
+  },
   "Drag to change priority": {
     "en": "Drag to change priority",
     "zh-CN": "拖动以更改优先级"
@@ -863,33 +1127,61 @@
     "en": "Duration",
     "zh-CN": "时长"
   },
-  "Edit Relay": {
-    "en": "Edit Relay",
-    "zh-CN": "编辑中继"
+  "Each user only receives proxies they can access. Unavailable proxy targets and empty custom groups reject traffic.": {
+    "en": "Each user only receives proxies they can access. Unavailable proxy targets and empty custom groups reject traffic.",
+    "zh-CN": "每位用户只能获得其有权访问的代理。不可用的代理目标和空的自定义组将拒绝流量。"
   },
-  "Edit rule": {
-    "en": "Edit rule",
-    "zh-CN": "编辑规则"
+  "Each user's accessible proxies": {
+    "en": "Each user's accessible proxies",
+    "zh-CN": "每位用户有权限访问的全部代理"
+  },
+  "Each user's proxies": {
+    "en": "Each user's proxies",
+    "zh-CN": "用户可用代理"
+  },
+  "Each user's subscription automatically populates every group with only the proxies that account has access to.": {
+    "en": "Each user's subscription automatically populates every group with only the proxies that account has access to.",
+    "zh-CN": "每位用户的订阅都会自动按该账号实际拥有的代理权限填充所有策略组。"
   },
   "Edit": {
     "en": "Edit",
     "zh-CN": "编辑"
   },
+  "Edit FINAL policy": {
+    "en": "Edit FINAL policy",
+    "zh-CN": "编辑 FINAL 策略"
+  },
+  "Edit Relay": {
+    "en": "Edit Relay",
+    "zh-CN": "编辑中继"
+  },
+  "Edit proxy group": {
+    "en": "Edit proxy group",
+    "zh-CN": "编辑代理组"
+  },
+  "Edit rule": {
+    "en": "Edit rule",
+    "zh-CN": "编辑规则"
+  },
   "Enable Access": {
     "en": "Enable Access",
     "zh-CN": "启用权限"
+  },
+  "Enable Administrator Proxy Access in Settings to view your personal subscriptions and nodes here.": {
+    "en": "Enable Administrator Proxy Access in Settings to view your personal subscriptions and nodes here.",
+    "zh-CN": "在“设置”中开启“管理员代理权限”后，即可在此查看您的个人订阅和节点信息。"
   },
   "Enable Proxy Access?": {
     "en": "Enable Proxy Access?",
     "zh-CN": "启用管理员代理权限？"
   },
-  "Enabled (smux)": {
-    "en": "Enabled (smux)",
-    "zh-CN": "已启用（smux）"
-  },
   "Enabled": {
     "en": "Enabled",
     "zh-CN": "已启用"
+  },
+  "Enabled (smux)": {
+    "en": "Enabled (smux)",
+    "zh-CN": "已启用（smux）"
   },
   "End user": {
     "en": "End user",
@@ -903,6 +1195,10 @@
     "en": "Enrolled",
     "zh-CN": "已注册"
   },
+  "Enrollment": {
+    "en": "Enrollment",
+    "zh-CN": "注册"
+  },
   "Enrollment lifetime": {
     "en": "Enrollment lifetime",
     "zh-CN": "注册有效期"
@@ -911,13 +1207,13 @@
     "en": "Enrollment ready",
     "zh-CN": "注册已就绪"
   },
-  "Enrollment": {
-    "en": "Enrollment",
-    "zh-CN": "注册"
-  },
   "Enter DNS hostnames without a scheme, port, path, wildcard, or IP address.": {
     "en": "Enter DNS hostnames without a scheme, port, path, wildcard, or IP address.",
     "zh-CN": "请输入纯 DNS 域名，不要包含协议、端口、路径、通配符或 IP 地址。"
+  },
+  "Enter a single value per branch.": {
+    "en": "Enter a single value per branch.",
+    "zh-CN": "每条分支仅填写一个匹配值。"
   },
   "Enter a supported proxy URI or one complete outbound JSON object with a non-empty \"type\".": {
     "en": "Enter a supported proxy URI or one complete outbound JSON object with a non-empty \"type\".",
@@ -930,6 +1226,10 @@
   "Enter your operator username and password.": {
     "en": "Enter your operator username and password.",
     "zh-CN": "请输入管理员用户名和密码。"
+  },
+  "Entrance": {
+    "en": "Entrance",
+    "zh-CN": "入口"
   },
   "Entrance Agent": {
     "en": "Entrance Agent",
@@ -959,6 +1259,10 @@
     "en": "Entrance is not available until topology is applied.",
     "zh-CN": "拓扑应用前，入口暂不可用。"
   },
+  "Entrance listener saved.": {
+    "en": "Entrance listener saved.",
+    "zh-CN": "已保存入口监听器。"
+  },
   "Entrance protocol": {
     "en": "Entrance protocol",
     "zh-CN": "入口协议"
@@ -971,13 +1275,13 @@
     "en": "Entrance server",
     "zh-CN": "入口服务器"
   },
+  "Entrance server updated.": {
+    "en": "Entrance server updated.",
+    "zh-CN": "已更新入口服务器。"
+  },
   "Entrance settings for": {
     "en": "Entrance settings for",
     "zh-CN": "入口设置："
-  },
-  "Entrance": {
-    "en": "Entrance",
-    "zh-CN": "入口"
   },
   "Entry name": {
     "en": "Entry name",
@@ -990,6 +1294,10 @@
   "Every Proxy Node credential for %s will stop working immediately. The subscription link will not change.": {
     "en": "Every Proxy Node credential for %s will stop working immediately. The subscription link will not change.",
     "zh-CN": "%s 在所有代理节点上的凭据将立即失效，订阅链接保持不变。"
+  },
+  "Every proxy each user has access to is automatically included. Optionally add PROXY (follows the user's current PROXY selection), Direct, Reject, or other groups below. The first option is selected by default.": {
+    "en": "Every proxy each user has access to is automatically included. Optionally add PROXY (follows the user's current PROXY selection), Direct, Reject, or other groups below. The first option is selected by default.",
+    "zh-CN": "每位用户有权限访问的所有代理均会自动包含在内。可在下方选择性添加 PROXY（跟随用户当前在 PROXY 中选择的节点）、直连、拒绝或其他策略组。排在第一位的选项将作为默认选择。"
   },
   "Every routing rule needs at least one match value.": {
     "en": "Every routing rule needs at least one match value.",
@@ -1019,9 +1327,17 @@
     "en": "Expires",
     "zh-CN": "到期时间："
   },
+  "Export failed.": {
+    "en": "Export failed.",
+    "zh-CN": "导出失败。"
+  },
   "Exporting…": {
     "en": "Exporting…",
     "zh-CN": "正在导出…"
+  },
+  "Extend": {
+    "en": "Extend",
+    "zh-CN": "延长"
   },
   "Extend By": {
     "en": "Extend By",
@@ -1039,10 +1355,6 @@
     "en": "Extend subscription",
     "zh-CN": "延长订阅"
   },
-  "Extend": {
-    "en": "Extend",
-    "zh-CN": "延长"
-  },
   "FINAL (Unmatched Rules)": {
     "en": "FINAL (Unmatched Rules)",
     "zh-CN": "FINAL（未匹配规则）"
@@ -1054,6 +1366,10 @@
   "Fallback": {
     "en": "Fallback",
     "zh-CN": "回退"
+  },
+  "Fallback rule": {
+    "en": "Fallback rule",
+    "zh-CN": "兜底规则"
   },
   "Filter GeoIP rule sets…": {
     "en": "Filter GeoIP rule sets…",
@@ -1079,6 +1395,10 @@
     "en": "Filter protocols or type a value…",
     "zh-CN": "筛选协议或输入值…"
   },
+  "Final policy": {
+    "en": "Final policy",
+    "zh-CN": "最终策略"
+  },
   "Finite Quota Allocated": {
     "en": "Finite Quota Allocated",
     "zh-CN": "已分配有限配额"
@@ -1086,6 +1406,18 @@
   "Finite Quota Used": {
     "en": "Finite Quota Used",
     "zh-CN": "已使用有限配额"
+  },
+  "First match wins. Drag the handle or use its arrow keys to reorder.": {
+    "en": "First match wins. Drag the handle or use its arrow keys to reorder.",
+    "zh-CN": "按顺序匹配第一条命中的规则。拖动手柄或在手柄上使用方向键排序。"
+  },
+  "Fleet": {
+    "en": "Fleet",
+    "zh-CN": "服务器组"
+  },
+  "Fleet Updates": {
+    "en": "Fleet Updates",
+    "zh-CN": "批量更新"
   },
   "Fleet maintenance": {
     "en": "Fleet maintenance",
@@ -1099,9 +1431,9 @@
     "en": "Fleet summary",
     "zh-CN": "服务器概览"
   },
-  "Fleet": {
-    "en": "Fleet",
-    "zh-CN": "服务器组"
+  "Follow PROXY selection": {
+    "en": "Follow PROXY selection",
+    "zh-CN": "跟随 PROXY 选择"
   },
   "Force removal is only available while the Server is enrolled and offline. Wait for the Agent to disconnect, then try again.": {
     "en": "Force removal is only available while the Server is enrolled and offline. Wait for the Agent to disconnect, then try again.",
@@ -1127,6 +1459,10 @@
     "en": "Global identities",
     "zh-CN": "用户管理"
   },
+  "Global proxy groups always include every proxy a user has access to.": {
+    "en": "Global proxy groups always include every proxy a user has access to.",
+    "zh-CN": "全局代理组始终包含用户有权限访问的所有代理。"
+  },
   "Global settings": {
     "en": "Global settings",
     "zh-CN": "系统设置"
@@ -1143,17 +1479,21 @@
     "en": "Grant access",
     "zh-CN": "添加权限"
   },
+  "Group name": {
+    "en": "Group name",
+    "zh-CN": "代理组名称"
+  },
   "HTTPS SRS URL": {
     "en": "HTTPS SRS URL",
     "zh-CN": "HTTPS SRS URL"
   },
-  "Hide password": {
-    "en": "Hide password",
-    "zh-CN": "隐藏密码"
-  },
   "Hide": {
     "en": "Hide",
     "zh-CN": "隐藏"
+  },
+  "Hide password": {
+    "en": "Hide password",
+    "zh-CN": "隐藏密码"
   },
   "History range": {
     "en": "History range",
@@ -1166,6 +1506,14 @@
   "Hop": {
     "en": "Hop",
     "zh-CN": "节点"
+  },
+  "Hop moved.": {
+    "en": "Hop moved.",
+    "zh-CN": "已移动跳点。"
+  },
+  "Hop settings saved.": {
+    "en": "Hop settings saved.",
+    "zh-CN": "节点设置已保存。"
   },
   "Hops": {
     "en": "Hops",
@@ -1203,13 +1551,13 @@
     "en": "IP / CIDR",
     "zh-CN": "IP / CIDR"
   },
-  "IP addresses or CIDRs": {
-    "en": "IP addresses or CIDRs",
-    "zh-CN": "IP 地址或 CIDR"
-  },
   "IP addresses": {
     "en": "IP addresses",
     "zh-CN": "IP 地址"
+  },
+  "IP addresses or CIDRs": {
+    "en": "IP addresses or CIDRs",
+    "zh-CN": "IP 地址或 CIDR"
   },
   "IPv4 Only": {
     "en": "IPv4 Only",
@@ -1251,29 +1599,69 @@
     "en": "Inactive",
     "zh-CN": "未启用"
   },
+  "Inactive Link": {
+    "en": "Inactive Link",
+    "zh-CN": "未激活链接"
+  },
+  "Inactive options": {
+    "en": "Inactive options",
+    "zh-CN": "未启用选项"
+  },
   "Inbound": {
     "en": "Inbound",
     "zh-CN": "入站"
+  },
+  "Inbound IPv4": {
+    "en": "Inbound IPv4",
+    "zh-CN": "入站 IPv4"
+  },
+  "Inbound IPv6": {
+    "en": "Inbound IPv6",
+    "zh-CN": "入站 IPv6"
+  },
+  "Inbound addresses": {
+    "en": "Inbound addresses",
+    "zh-CN": "入站地址"
   },
   "Included": {
     "en": "Included",
     "zh-CN": "已包含"
   },
+  "Includes each user's available proxies, Direct, and Reject.": {
+    "en": "Includes each user's available proxies, Direct, and Reject.",
+    "zh-CN": "包含每位用户的可用代理、直连和拒绝。"
+  },
+  "Includes every proxy each user has access to, plus Direct and Reject.": {
+    "en": "Includes every proxy each user has access to, plus Direct and Reject.",
+    "zh-CN": "包含每位用户有权限访问的所有代理，以及直连和拒绝。"
+  },
+  "Individual Proxy Nodes cannot be selected in the global subscription template.": {
+    "en": "Individual Proxy Nodes cannot be selected in the global subscription template.",
+    "zh-CN": "不能在全局订阅模板中选择单个代理节点。"
+  },
+  "Individual Proxy Nodes cannot be targeted in the global subscription template.": {
+    "en": "Individual Proxy Nodes cannot be targeted in the global subscription template.",
+    "zh-CN": "不能在全局订阅模板中指定单个代理节点作为路由目标。"
+  },
   "Infrastructure": {
     "en": "Infrastructure",
     "zh-CN": "服务器管理"
-  },
-  "Install selected sing-box version": {
-    "en": "Install selected sing-box version",
-    "zh-CN": "安装所选 sing-box 版本"
   },
   "Install": {
     "en": "Install",
     "zh-CN": "安装"
   },
+  "Install selected sing-box version": {
+    "en": "Install selected sing-box version",
+    "zh-CN": "安装所选 sing-box 版本"
+  },
   "Installing the update. Waiting for the master to restart…": {
     "en": "Installing the update. Waiting for the master to restart…",
     "zh-CN": "正在安装更新，等待主控端重启…"
+  },
+  "Invalid proxy group settings.": {
+    "en": "Invalid proxy group settings.",
+    "zh-CN": "代理组设置无效。"
   },
   "Invitation ready": {
     "en": "Invitation ready",
@@ -1302,6 +1690,10 @@
   "Latency": {
     "en": "Latency",
     "zh-CN": "延迟"
+  },
+  "Latency history unavailable": {
+    "en": "Latency history unavailable",
+    "zh-CN": "暂无延迟历史数据"
   },
   "Latest available": {
     "en": "Latest available",
@@ -1335,9 +1727,17 @@
     "en": "Letters, numbers, dots, underscores, and hyphens. Start with a letter or number.",
     "zh-CN": "可使用字母、数字、点、下划线和连字符，并以字母或数字开头。"
   },
+  "Link": {
+    "en": "Link",
+    "zh-CN": "链路"
+  },
   "Link Monitor": {
     "en": "Link Monitor",
     "zh-CN": "链路监控"
+  },
+  "Link latency": {
+    "en": "Link latency",
+    "zh-CN": "链路延迟"
   },
   "Link latency and loss history": {
     "en": "Link latency and loss history",
@@ -1355,10 +1755,6 @@
     "en": "Link multiplex",
     "zh-CN": "链路多路复用"
   },
-  "Link": {
-    "en": "Link",
-    "zh-CN": "链路"
-  },
   "Links": {
     "en": "Links",
     "zh-CN": "链路"
@@ -1370,6 +1766,10 @@
   "Listen port": {
     "en": "Listen port",
     "zh-CN": "监听端口"
+  },
+  "Listener": {
+    "en": "Listener",
+    "zh-CN": "监听器"
   },
   "Listener and protocol": {
     "en": "Listener and protocol",
@@ -1386,10 +1786,6 @@
   "Listener ready": {
     "en": "Listener ready",
     "zh-CN": "监听器可用"
-  },
-  "Listener": {
-    "en": "Listener",
-    "zh-CN": "监听器"
   },
   "Live QUIC Probe": {
     "en": "Live QUIC Probe",
@@ -1439,6 +1835,10 @@
     "en": "Lowercase letters, numbers, dots, underscores, and hyphens.",
     "zh-CN": "可使用小写字母、数字、点、下划线和连字符。"
   },
+  "Main proxy selector": {
+    "en": "Main proxy selector",
+    "zh-CN": "主代理选择组"
+  },
   "Management name": {
     "en": "Management name",
     "zh-CN": "管理名称"
@@ -1446,6 +1846,14 @@
   "Manual entries": {
     "en": "Manual entries",
     "zh-CN": "手动条目"
+  },
+  "Manual selection": {
+    "en": "Manual selection",
+    "zh-CN": "手动选择"
+  },
+  "Master": {
+    "en": "Master",
+    "zh-CN": "主控端"
   },
   "Master Migration": {
     "en": "Master Migration",
@@ -1467,9 +1875,13 @@
     "en": "Master update",
     "zh-CN": "主控端更新"
   },
-  "Master": {
-    "en": "Master",
-    "zh-CN": "主控端"
+  "Master update failed.": {
+    "en": "Master update failed.",
+    "zh-CN": "主控端更新失败。"
+  },
+  "Match": {
+    "en": "Match",
+    "zh-CN": "匹配"
   },
   "Match type": {
     "en": "Match type",
@@ -1479,13 +1891,17 @@
     "en": "Match values",
     "zh-CN": "匹配值"
   },
-  "Match": {
-    "en": "Match",
-    "zh-CN": "匹配"
+  "Matches private and local network IP addresses (RFC 1918, loopback, link-local, and IPv6 ULA).": {
+    "en": "Matches private and local network IP addresses (RFC 1918, loopback, link-local, and IPv6 ULA).",
+    "zh-CN": "匹配私有与本地局域网 IP 地址（RFC 1918、本地回环、链路本地及 IPv6 ULA）。"
   },
   "Measuring…": {
     "en": "Measuring…",
     "zh-CN": "正在检测…"
+  },
+  "Members": {
+    "en": "Members",
+    "zh-CN": "成员"
   },
   "Method": {
     "en": "Method",
@@ -1507,13 +1923,13 @@
     "en": "Monthly quota",
     "zh-CN": "每月配额"
   },
-  "Monthly traffic quota": {
-    "en": "Monthly traffic quota",
-    "zh-CN": "每月流量配额"
-  },
   "Monthly traffic": {
     "en": "Monthly traffic",
     "zh-CN": "每月流量"
+  },
+  "Monthly traffic quota": {
+    "en": "Monthly traffic quota",
+    "zh-CN": "每月流量配额"
   },
   "Move From This Master": {
     "en": "Move From This Master",
@@ -1535,9 +1951,17 @@
     "en": "Move Rule up",
     "zh-CN": "上移规则"
   },
+  "Move down": {
+    "en": "Move down",
+    "zh-CN": "下移"
+  },
   "Move this identity and its profile to another server": {
     "en": "Move this identity and its profile to another server",
     "zh-CN": "将此身份及其配置迁移到另一台服务器"
+  },
+  "Move up": {
+    "en": "Move up",
+    "zh-CN": "上移"
   },
   "Multiplex": {
     "en": "Multiplex",
@@ -1563,9 +1987,17 @@
     "en": "Network",
     "zh-CN": "网络"
   },
+  "Network & Domains": {
+    "en": "Network & Domains",
+    "zh-CN": "网络与域名"
+  },
   "Networks": {
     "en": "Networks",
     "zh-CN": "网络"
+  },
+  "New": {
+    "en": "New",
+    "zh-CN": "新建"
   },
   "New Branch from": {
     "en": "New Branch from",
@@ -1587,13 +2019,17 @@
     "en": "New logical service",
     "zh-CN": "新建逻辑服务"
   },
-  "New": {
-    "en": "New",
-    "zh-CN": "新建"
+  "New proxy group name": {
+    "en": "New proxy group name",
+    "zh-CN": "新代理组名称"
   },
   "Next": {
     "en": "Next",
     "zh-CN": "下一页"
+  },
+  "No": {
+    "en": "No",
+    "zh-CN": "否"
   },
   "No Node Access": {
     "en": "No Node Access",
@@ -1602,6 +2038,10 @@
   "No Nodes available.": {
     "en": "No Nodes available.",
     "zh-CN": "没有可用节点。"
+  },
+  "No Proxy Nodes are assigned to this account yet.": {
+    "en": "No Proxy Nodes are assigned to this account yet.",
+    "zh-CN": "此账号暂未分配任何代理节点。"
   },
   "No Proxy Nodes exist yet": {
     "en": "No Proxy Nodes exist yet",
@@ -1647,6 +2087,18 @@
     "en": "No history yet",
     "zh-CN": "暂无历史数据"
   },
+  "No import URI is currently available for this node.": {
+    "en": "No import URI is currently available for this node.",
+    "zh-CN": "该节点当前暂无可用的导入链接。"
+  },
+  "No interface IPv4 detected": {
+    "en": "No interface IPv4 detected",
+    "zh-CN": "未检测到接口 IPv4"
+  },
+  "No interface IPv6 detected": {
+    "en": "No interface IPv6 detected",
+    "zh-CN": "未检测到接口 IPv6"
+  },
   "No manual entries yet.": {
     "en": "No manual entries yet.",
     "zh-CN": "尚无手动条目。"
@@ -1658,6 +2110,18 @@
   "No node access": {
     "en": "No node access",
     "zh-CN": "无节点访问权限"
+  },
+  "No nodes match your filter.": {
+    "en": "No nodes match your filter.",
+    "zh-CN": "没有匹配筛选条件的节点。"
+  },
+  "No public IP addresses detected yet.": {
+    "en": "No public IP addresses detected yet.",
+    "zh-CN": "尚未检测到公网 IP 地址。"
+  },
+  "No public interface IPs detected on this server.": {
+    "en": "No public interface IPs detected on this server.",
+    "zh-CN": "此服务器未检测到公网网卡 IP。"
   },
   "No response": {
     "en": "No response",
@@ -1699,10 +2163,6 @@
     "en": "No versions available",
     "zh-CN": "没有可用版本"
   },
-  "No": {
-    "en": "No",
-    "zh-CN": "否"
-  },
   "Node Access": {
     "en": "Node Access",
     "zh-CN": "节点权限"
@@ -1735,6 +2195,10 @@
     "en": "Not registered",
     "zh-CN": "未注册"
   },
+  "OS default": {
+    "en": "OS default",
+    "zh-CN": "系统默认"
+  },
   "Obfuscation": {
     "en": "Obfuscation",
     "zh-CN": "混淆"
@@ -1742,6 +2206,10 @@
   "Off": {
     "en": "Off",
     "zh-CN": "已关闭"
+  },
+  "Offline": {
+    "en": "Offline",
+    "zh-CN": "离线"
   },
   "Offline or expired": {
     "en": "Offline or expired",
@@ -1751,17 +2219,25 @@
     "en": "Offline, incompatible, busy, and already-matching Agents are skipped.",
     "zh-CN": "离线、不兼容、忙碌或版本已匹配的代理端会被跳过。"
   },
-  "Offline": {
-    "en": "Offline",
-    "zh-CN": "离线"
-  },
   "Old configuration is still running.": {
     "en": "Old configuration is still running.",
     "zh-CN": "旧配置仍在运行。"
   },
+  "One value per line": {
+    "en": "One value per line",
+    "zh-CN": "每行输入一个值"
+  },
+  "One value per line or comma-separated": {
+    "en": "One value per line or comma-separated",
+    "zh-CN": "每行一个值或用逗号分隔"
+  },
   "Online": {
     "en": "Online",
     "zh-CN": "在线"
+  },
+  "Only selected members": {
+    "en": "Only selected members",
+    "zh-CN": "仅所选成员"
   },
   "Only when this machine is permanently gone: forget this Server without delivering a retirement profile. Remaining Proxy Node references turn into deleted-Server entries that you redirect or delete afterwards, and pending changes that wait for this Server finish locally. If the machine ever comes back, its Agent stays locked out and must be reinstalled.": {
     "en": "Only when this machine is permanently gone: forget this Server without delivering a retirement profile. Remaining Proxy Node references turn into deleted-Server entries that you redirect or delete afterwards, and pending changes that wait for this Server finish locally. If the machine ever comes back, its Agent stays locked out and must be reinstalled.",
@@ -1779,9 +2255,17 @@
     "en": "Open Proxy Nodes",
     "zh-CN": "打开代理节点"
   },
+  "Open Settings": {
+    "en": "Open Settings",
+    "zh-CN": "前往设置"
+  },
   "Open User": {
     "en": "Open User",
     "zh-CN": "查看用户"
+  },
+  "Open server and software actions": {
+    "en": "Open server and software actions",
+    "zh-CN": "打开服务器与软件操作"
   },
   "Open user": {
     "en": "Open user",
@@ -1799,13 +2283,17 @@
     "en": "Option",
     "zh-CN": "选项"
   },
+  "Optional": {
+    "en": "Optional",
+    "zh-CN": "可选"
+  },
   "Optional — the server key alone accepts one user. Keys are base64 PSKs sized to the method.": {
     "en": "Optional — the server key alone accepts one user. Keys are base64 PSKs sized to the method.",
     "zh-CN": "可选。仅使用服务器密钥可接受一个用户；密钥是长度与方法匹配的 Base64 PSK。"
   },
-  "Optional": {
-    "en": "Optional",
-    "zh-CN": "可选"
+  "Organize proxies once, then choose a group or individual proxy for any rule.": {
+    "en": "Organize proxies once, then choose a group or individual proxy for any rule.",
+    "zh-CN": "统一管理代理组，为每条规则选择代理组或单个代理。"
   },
   "Outage ended (UTC+8)": {
     "en": "Outage ended (UTC+8)",
@@ -1815,25 +2303,61 @@
     "en": "Outage started (UTC+8)",
     "zh-CN": "故障开始时间（UTC+8）"
   },
+  "Outbound": {
+    "en": "Outbound",
+    "zh-CN": "出站"
+  },
+  "Outbound IPv4": {
+    "en": "Outbound IPv4",
+    "zh-CN": "出站 IPv4"
+  },
+  "Outbound IPv6": {
+    "en": "Outbound IPv6",
+    "zh-CN": "出站 IPv6"
+  },
   "Outbound JSON": {
     "en": "Outbound JSON",
     "zh-CN": "出口 JSON"
+  },
+  "Outbound addresses": {
+    "en": "Outbound addresses",
+    "zh-CN": "出站地址"
   },
   "Outbound pool": {
     "en": "Outbound pool",
     "zh-CN": "出口池"
   },
+  "Overview": {
+    "en": "Overview",
+    "zh-CN": "概览"
+  },
+  "PROXY": {
+    "en": "PROXY",
+    "zh-CN": "PROXY"
+  },
+  "PROXY · All available proxies": {
+    "en": "PROXY · All available proxies",
+    "zh-CN": "PROXY · 所有可用代理"
+  },
+  "PROXY, user's proxies, Direct, Reject": {
+    "en": "PROXY, user's proxies, Direct, Reject",
+    "zh-CN": "PROXY、用户可用代理、直连、拒绝"
+  },
+  "Parent WireGuard UDP port": {
+    "en": "Parent WireGuard UDP port",
+    "zh-CN": "上游 WireGuard UDP 端口"
+  },
   "Passphrase": {
     "en": "Passphrase",
     "zh-CN": "加密口令"
   },
-  "Password or access key": {
-    "en": "Password or access key",
-    "zh-CN": "密码或访问密钥"
-  },
   "Password": {
     "en": "Password",
     "zh-CN": "密码"
+  },
+  "Password or access key": {
+    "en": "Password or access key",
+    "zh-CN": "密码或访问密钥"
   },
   "Patched stable and release-candidate builds with live managed-user APIs are loaded from the dedicated public build repository. Any published managed build can be installed, including downgrades.": {
     "en": "Patched stable and release-candidate builds with live managed-user APIs are loaded from the dedicated public build repository. Any published managed build can be installed, including downgrades.",
@@ -1842,6 +2366,14 @@
   "Path probe unavailable": {
     "en": "Path probe unavailable",
     "zh-CN": "无法进行链路检测"
+  },
+  "Peering paths between parent and destination IPs, sorted from lowest to highest latency.": {
+    "en": "Peering paths between parent and destination IPs, sorted from lowest to highest latency.",
+    "zh-CN": "父节点与目标服务器 IP 之间的互联路径，按延迟从低到高排序。"
+  },
+  "Pending": {
+    "en": "Pending",
+    "zh-CN": "待处理"
   },
   "Pending Apply": {
     "en": "Pending Apply",
@@ -1855,17 +2387,37 @@
     "en": "Pending Retirement",
     "zh-CN": "等待移除"
   },
-  "Pending": {
-    "en": "Pending",
-    "zh-CN": "待处理"
-  },
   "Physical listener": {
     "en": "Physical listener",
     "zh-CN": "物理监听器"
   },
+  "Pick an unused port on this Server": {
+    "en": "Pick an unused port on this Server",
+    "zh-CN": "在此服务器上随机选择未占用端口"
+  },
+  "Pin direct and relayed outgoing traffic to specific server interface IPs instead of the OS default.": {
+    "en": "Pin direct and relayed outgoing traffic to specific server interface IPs instead of the OS default.",
+    "zh-CN": "将直连和中继出站流量绑定到指定的服务器网卡 IP，而不使用系统默认地址。"
+  },
+  "Policy options": {
+    "en": "Policy options",
+    "zh-CN": "策略选项"
+  },
   "Pool": {
     "en": "Pool",
     "zh-CN": "出口池"
+  },
+  "Pool entry deleted.": {
+    "en": "Pool entry deleted.",
+    "zh-CN": "已删除节点池条目。"
+  },
+  "Pool entry saved.": {
+    "en": "Pool entry saved.",
+    "zh-CN": "已保存节点池条目。"
+  },
+  "Port": {
+    "en": "Port",
+    "zh-CN": "端口"
   },
   "Port 20045 is reserved for inter-server TCP latency probes.": {
     "en": "Port 20045 is reserved for inter-server TCP latency probes.",
@@ -1879,17 +2431,17 @@
     "en": "Port 80 remains reserved for ACME.",
     "zh-CN": "端口 80 保留给 ACME。"
   },
+  "Portal": {
+    "en": "Portal",
+    "zh-CN": "用户门户"
+  },
+  "Portal navigation": {
+    "en": "Portal navigation",
+    "zh-CN": "门户导航"
+  },
   "Ports 80 (ACME) and 20045 (latency probe) are reserved.": {
     "en": "Ports 80 (ACME) and 20045 (latency probe) are reserved.",
     "zh-CN": "端口 80（ACME）和 20045（延迟探测）为保留端口。"
-  },
-  "Reserved port": {
-    "en": "Reserved port",
-    "zh-CN": "保留端口"
-  },
-  "Port": {
-    "en": "Port",
-    "zh-CN": "端口"
   },
   "Preferred hostname when this server's AnyTLS or Hysteria2 inbounds are used as outbounds. IPv4 and IPv6 remain available.": {
     "en": "Preferred hostname when this server's AnyTLS or Hysteria2 inbounds are used as outbounds. IPv4 and IPv6 remain available.",
@@ -1910,6 +2462,10 @@
   "Primary navigation": {
     "en": "Primary navigation",
     "zh-CN": "主导航"
+  },
+  "Private / LAN": {
+    "en": "Private / LAN",
+    "zh-CN": "私有 / 局域网 IP"
   },
   "Private-key path": {
     "en": "Private-key path",
@@ -1934,6 +2490,14 @@
   "Protocols": {
     "en": "Protocols",
     "zh-CN": "协议"
+  },
+  "Proxy": {
+    "en": "Proxy",
+    "zh-CN": "代理"
+  },
+  "Proxy Node": {
+    "en": "Proxy Node",
+    "zh-CN": "代理节点"
   },
   "Proxy Node Assignments": {
     "en": "Proxy Node Assignments",
@@ -1971,10 +2535,6 @@
     "en": "Proxy Node status",
     "zh-CN": "代理节点状态"
   },
-  "Proxy Node": {
-    "en": "Proxy Node",
-    "zh-CN": "代理节点"
-  },
   "Proxy Nodes": {
     "en": "Proxy Nodes",
     "zh-CN": "代理节点"
@@ -1983,13 +2543,29 @@
     "en": "Proxy URI or outbound JSON",
     "zh-CN": "代理 URI 或出口 JSON"
   },
+  "Proxy group": {
+    "en": "Proxy group",
+    "zh-CN": "代理组"
+  },
+  "Proxy group created.": {
+    "en": "Proxy group created.",
+    "zh-CN": "已创建代理组。"
+  },
+  "Proxy group saved.": {
+    "en": "Proxy group saved.",
+    "zh-CN": "已保存代理组。"
+  },
+  "Proxy groups": {
+    "en": "Proxy groups",
+    "zh-CN": "代理组"
+  },
   "Proxy runtime": {
     "en": "Proxy runtime",
     "zh-CN": "代理运行时"
   },
-  "Proxy": {
-    "en": "Proxy",
-    "zh-CN": "代理"
+  "Publicly reachable": {
+    "en": "Publicly reachable",
+    "zh-CN": "公网可达"
   },
   "QUIC Latency": {
     "en": "QUIC Latency",
@@ -2019,6 +2595,14 @@
     "en": "Quota reached",
     "zh-CN": "已达到配额"
   },
+  "RFC 1918, loopback & link-local": {
+    "en": "RFC 1918, loopback & link-local",
+    "zh-CN": "RFC 1918、回环与链路本地地址"
+  },
+  "Random": {
+    "en": "Random",
+    "zh-CN": "随机端口"
+  },
   "Reachability depends on runtime DNS or Rule Set data": {
     "en": "Reachability depends on runtime DNS or Rule Set data",
     "zh-CN": "可达性取决于运行时 DNS 或规则集数据"
@@ -2035,6 +2619,10 @@
     "en": "Receive On This Master",
     "zh-CN": "在当前主控端接收"
   },
+  "Refresh": {
+    "en": "Refresh",
+    "zh-CN": "刷新"
+  },
   "Refresh page": {
     "en": "Refresh page",
     "zh-CN": "刷新页面"
@@ -2042,10 +2630,6 @@
   "Refresh server status": {
     "en": "Refresh server status",
     "zh-CN": "刷新服务器状态"
-  },
-  "Refresh": {
-    "en": "Refresh",
-    "zh-CN": "刷新"
   },
   "Registered": {
     "en": "Registered",
@@ -2055,13 +2639,21 @@
     "en": "Registration link expires",
     "zh-CN": "注册链接到期时间："
   },
+  "Reject": {
+    "en": "Reject",
+    "zh-CN": "拒绝"
+  },
   "Reject branch": {
     "en": "Reject branch",
     "zh-CN": "拒绝分支"
   },
-  "Reject": {
-    "en": "Reject",
-    "zh-CN": "拒绝"
+  "Relay": {
+    "en": "Relay",
+    "zh-CN": "中继"
+  },
+  "Relay & Destination": {
+    "en": "Relay & Destination",
+    "zh-CN": "中继与目标"
   },
   "Relay Branch": {
     "en": "Relay Branch",
@@ -2070,6 +2662,10 @@
   "Relay Hop": {
     "en": "Relay Hop",
     "zh-CN": "中继节点"
+  },
+  "Relay IP": {
+    "en": "Relay IP",
+    "zh-CN": "中继 IP"
   },
   "Relay Offline": {
     "en": "Relay Offline",
@@ -2087,9 +2683,13 @@
     "en": "Relay map",
     "zh-CN": "路由拓扑"
   },
-  "Relay": {
-    "en": "Relay",
-    "zh-CN": "中继"
+  "Relay peering": {
+    "en": "Relay peering",
+    "zh-CN": "中继互联路径"
+  },
+  "Relay settings saved.": {
+    "en": "Relay settings saved.",
+    "zh-CN": "已保存中继设置。"
   },
   "Release Candidate": {
     "en": "Release Candidate",
@@ -2098,6 +2698,10 @@
   "Remark": {
     "en": "Remark",
     "zh-CN": "备注"
+  },
+  "Rename": {
+    "en": "Rename",
+    "zh-CN": "保存名称"
   },
   "Rename Proxy Node": {
     "en": "Rename Proxy Node",
@@ -2111,13 +2715,13 @@
     "en": "Rename or delete this Proxy Node",
     "zh-CN": "重命名或删除此代理节点"
   },
-  "Rename": {
-    "en": "Rename",
-    "zh-CN": "保存名称"
-  },
   "Reorder Rule": {
     "en": "Reorder Rule",
     "zh-CN": "调整规则顺序"
+  },
+  "Replace & Remove": {
+    "en": "Replace & Remove",
+    "zh-CN": "替换与移除"
   },
   "Replace Agent": {
     "en": "Replace Agent",
@@ -2127,6 +2731,10 @@
     "en": "Replace Destination",
     "zh-CN": "替换目标"
   },
+  "Replace references with": {
+    "en": "Replace references with",
+    "zh-CN": "替换引用为"
+  },
   "Replacing the destination deletes": {
     "en": "Replacing the destination deletes",
     "zh-CN": "替换目标会删除"
@@ -2135,13 +2743,25 @@
     "en": "Reported running",
     "zh-CN": "报告为运行中"
   },
-  "Reset %s credential?": {
-    "en": "Reset %s credential?",
-    "zh-CN": "重置 %s 的凭据？"
+  "Request failed.": {
+    "en": "Request failed.",
+    "zh-CN": "请求失败。"
+  },
+  "Requesting…": {
+    "en": "Requesting…",
+    "zh-CN": "正在请求…"
+  },
+  "Reserved port": {
+    "en": "Reserved port",
+    "zh-CN": "保留端口"
   },
   "Reset ": {
     "en": "Reset ",
     "zh-CN": "重置 "
+  },
+  "Reset %s credential?": {
+    "en": "Reset %s credential?",
+    "zh-CN": "重置 %s 的凭据？"
   },
   "Reset Credential": {
     "en": "Reset Credential",
@@ -2171,13 +2791,13 @@
     "en": "Reset Traffic",
     "zh-CN": "重置流量"
   },
-  "Reset all credentials for %s?": {
-    "en": "Reset all credentials for %s?",
-    "zh-CN": "重置 %s 的所有凭据？"
-  },
   "Reset all credentials": {
     "en": "Reset all credentials",
     "zh-CN": "重置全部凭据"
+  },
+  "Reset all credentials for %s?": {
+    "en": "Reset all credentials for %s?",
+    "zh-CN": "重置 %s 的所有凭据？"
   },
   "Reset all credentials?": {
     "en": "Reset all credentials?",
@@ -2219,9 +2839,17 @@
     "en": "Restarting Master",
     "zh-CN": "正在重启主控端"
   },
+  "Restarting Master…": {
+    "en": "Restarting Master…",
+    "zh-CN": "正在重启主控端…"
+  },
   "Restore And Restart": {
     "en": "Restore And Restart",
     "zh-CN": "恢复并重启"
+  },
+  "Restore failed.": {
+    "en": "Restore failed.",
+    "zh-CN": "恢复失败。"
   },
   "Restoring Master": {
     "en": "Restoring Master",
@@ -2230,6 +2858,10 @@
   "Restoring…": {
     "en": "Restoring…",
     "zh-CN": "正在恢复…"
+  },
+  "Retire existing desired and applied Hops before changing connectivity mode.": {
+    "en": "Retire existing desired and applied Hops before changing connectivity mode.",
+    "zh-CN": "更改连接模式前，请先移除该服务器的待应用与已应用跳点，并完成部署。"
   },
   "Retry": {
     "en": "Retry",
@@ -2246,6 +2878,18 @@
   "Return to settings": {
     "en": "Return to settings",
     "zh-CN": "返回设置"
+  },
+  "Reverse WireGuard + SOCKS5": {
+    "en": "Reverse WireGuard + SOCKS5",
+    "zh-CN": "反向 WireGuard + SOCKS5"
+  },
+  "Reverse tunnel is verified after both endpoints are deployed.": {
+    "en": "Reverse tunnel is verified after both endpoints are deployed.",
+    "zh-CN": "双端部署完成后验证反向隧道。"
+  },
+  "Reverse-only Servers cannot be entrances. Their parent must accept inbound WireGuard UDP.": {
+    "en": "Reverse-only Servers cannot be entrances. Their parent must accept inbound WireGuard UDP.",
+    "zh-CN": "仅反向连接的服务器不能作为入口；其上游服务器必须允许入站 WireGuard UDP。"
   },
   "Review Proxy Nodes": {
     "en": "Review Proxy Nodes",
@@ -2275,17 +2919,21 @@
     "en": "Role allowance",
     "zh-CN": "配额与有效期"
   },
-  "Route ALL": {
-    "en": "Route ALL",
-    "zh-CN": "路由全部流量"
-  },
   "Route": {
     "en": "Route",
     "zh-CN": "路由"
   },
+  "Route ALL": {
+    "en": "Route ALL",
+    "zh-CN": "路由全部流量"
+  },
   "Routes to": {
     "en": "Routes to",
     "zh-CN": "路由至"
+  },
+  "Routing": {
+    "en": "Routing",
+    "zh-CN": "路由规则"
   },
   "Routing Rule": {
     "en": "Routing Rule",
@@ -2295,6 +2943,10 @@
     "en": "Routing mode",
     "zh-CN": "路由模式"
   },
+  "Routing mode saved.": {
+    "en": "Routing mode saved.",
+    "zh-CN": "已保存路由模式。"
+  },
   "Routing resources": {
     "en": "Routing resources",
     "zh-CN": "路由资源"
@@ -2302,6 +2954,10 @@
   "Routing trees": {
     "en": "Routing trees",
     "zh-CN": "路由拓扑"
+  },
+  "Rule": {
+    "en": "Rule",
+    "zh-CN": "规则"
   },
   "Rule Set": {
     "en": "Rule Set",
@@ -2311,9 +2967,17 @@
     "en": "Rule Sets",
     "zh-CN": "规则集"
   },
+  "Rule added.": {
+    "en": "Rule added.",
+    "zh-CN": "已添加规则。"
+  },
   "Rule branch": {
     "en": "Rule branch",
     "zh-CN": "规则分支"
+  },
+  "Rule deleted.": {
+    "en": "Rule deleted.",
+    "zh-CN": "已删除规则。"
   },
   "Rule moved to position {position}.": {
     "en": "Rule moved to position {position}.",
@@ -2323,6 +2987,10 @@
     "en": "Rule order could not be saved. Previous order restored.",
     "zh-CN": "规则顺序保存失败，已恢复原顺序。"
   },
+  "Rule saved.": {
+    "en": "Rule saved.",
+    "zh-CN": "已保存规则。"
+  },
   "Rule set catalog unavailable.": {
     "en": "Rule set catalog unavailable.",
     "zh-CN": "无法加载规则集目录。"
@@ -2330,10 +2998,6 @@
   "Rule set is unavailable": {
     "en": "The rule set could not be downloaded. Check the Master's upstream connection and try again later.",
     "zh-CN": "未能下载规则集。请检查主控端的上游网络连接，稍后重试。"
-  },
-  "Rule": {
-    "en": "Rule",
-    "zh-CN": "规则"
   },
   "Rules": {
     "en": "Rules",
@@ -2363,9 +3027,17 @@
     "en": "Runtime-dependent path",
     "zh-CN": "依赖运行时数据的路径"
   },
+  "Save": {
+    "en": "Save",
+    "zh-CN": "保存"
+  },
   "Save Allowance": {
     "en": "Save Allowance",
     "zh-CN": "保存流量额度"
+  },
+  "Save Connectivity": {
+    "en": "Save Connectivity",
+    "zh-CN": "保存连接模式"
   },
   "Save Entrance": {
     "en": "Save Entrance",
@@ -2374,6 +3046,14 @@
   "Save Exit": {
     "en": "Save Exit",
     "zh-CN": "保存默认出口"
+  },
+  "Save Hop": {
+    "en": "Save Hop",
+    "zh-CN": "保存节点"
+  },
+  "Save IP settings": {
+    "en": "Save IP settings",
+    "zh-CN": "保存 IP 设置"
   },
   "Save Name": {
     "en": "Save Name",
@@ -2403,6 +3083,10 @@
     "en": "Save entrance",
     "zh-CN": "保存入口设置"
   },
+  "Save group": {
+    "en": "Save group",
+    "zh-CN": "保存代理组"
+  },
   "Save pool entry": {
     "en": "Save pool entry",
     "zh-CN": "保存池条目"
@@ -2411,17 +3095,13 @@
     "en": "Save server settings",
     "zh-CN": "保存服务器设置"
   },
-  "Save": {
-    "en": "Save",
-    "zh-CN": "保存"
+  "Saved changes are not yet active.": {
+    "en": "Saved changes are not yet active.",
+    "zh-CN": "变更已保存，但尚未生效。"
   },
   "Saved changes are not yet active. The relay map shows the saved topology.": {
     "en": "Saved changes are not yet active. The relay map shows the saved topology.",
     "zh-CN": "变更已保存，但尚未生效。路由拓扑显示的是已保存的版本。"
-  },
-  "Saved changes are not yet active.": {
-    "en": "Saved changes are not yet active.",
-    "zh-CN": "变更已保存，但尚未生效。"
   },
   "Saved pool destination": {
     "en": "Saved pool destination",
@@ -2430,6 +3110,10 @@
   "Saved topology differs from the running configuration. It remains pending across Master restarts; check the affected Servers and deployment details.": {
     "en": "Saved topology differs from the running configuration. It remains pending across Master restarts; check the affected Servers and deployment details.",
     "zh-CN": "已保存的拓扑与当前运行配置不同。主控端重启后仍会保留待应用状态，请检查受影响的服务器及部署详情。"
+  },
+  "Saved.": {
+    "en": "Saved.",
+    "zh-CN": "已保存。"
   },
   "Saving will update this physical listener atomically.": {
     "en": "Saving will update this physical listener atomically.",
@@ -2447,6 +3131,14 @@
     "en": "Scheduling…",
     "zh-CN": "正在安排…"
   },
+  "Search": {
+    "en": "Search",
+    "zh-CN": "搜索"
+  },
+  "Search Nodes, protocols, or Agents": {
+    "en": "Search Nodes, protocols, or Agents",
+    "zh-CN": "搜索节点、协议或服务器"
+  },
   "Search affected users": {
     "en": "Search affected users",
     "zh-CN": "搜索受影响的用户"
@@ -2463,13 +3155,21 @@
     "en": "Search by management name or username",
     "zh-CN": "按管理名称或登录用户名搜索"
   },
+  "Search members": {
+    "en": "Search members",
+    "zh-CN": "搜索成员"
+  },
+  "Search nodes by name, protocol, or address": {
+    "en": "Search nodes by name, protocol, or address",
+    "zh-CN": "按节点名称、协议或地址搜索"
+  },
+  "Search rules": {
+    "en": "Search rules",
+    "zh-CN": "搜索规则"
+  },
   "Search users": {
     "en": "Search users",
     "zh-CN": "搜索用户"
-  },
-  "Search": {
-    "en": "Search",
-    "zh-CN": "搜索"
   },
   "Secure enrollment": {
     "en": "Secure enrollment",
@@ -2503,13 +3203,41 @@
     "en": "Select an option",
     "zh-CN": "请选择"
   },
+  "Select at least one option for the proxy group.": {
+    "en": "Select at least one option for the proxy group.",
+    "zh-CN": "请至少为策略组选择一个选项。"
+  },
+  "Select destination": {
+    "en": "Select destination",
+    "zh-CN": "选择目标"
+  },
+  "Select proxies and groups": {
+    "en": "Select proxies and groups",
+    "zh-CN": "选择代理和代理组"
+  },
+  "Selected members come first. In manual groups, the first available member is the initial choice. A Node without a family includes both addresses.": {
+    "en": "Selected members come first. In manual groups, the first available member is the initial choice. A Node without a family includes both addresses.",
+    "zh-CN": "所选成员优先排列。手动组默认选择第一个可用成员。不指定地址类型的节点包含双栈地址。"
+  },
+  "Selection mode": {
+    "en": "Selection mode",
+    "zh-CN": "选择模式"
+  },
   "Self-signed by Agent": {
     "en": "Self-signed by Agent",
     "zh-CN": "由代理端自签名"
   },
+  "Server": {
+    "en": "Server",
+    "zh-CN": "服务器"
+  },
   "Server ID": {
     "en": "Server ID",
     "zh-CN": "服务器 ID"
+  },
+  "Server IP settings saved.": {
+    "en": "Server IP settings saved.",
+    "zh-CN": "服务器 IP 设置已保存。"
   },
   "Server Name": {
     "en": "Server Name",
@@ -2539,13 +3267,17 @@
     "en": "Server management",
     "zh-CN": "服务器管理"
   },
+  "Server renamed.": {
+    "en": "Server renamed.",
+    "zh-CN": "已重命名服务器。"
+  },
+  "Server sections": {
+    "en": "Server sections",
+    "zh-CN": "服务器分区"
+  },
   "Server settings": {
     "en": "Server settings",
     "zh-CN": "服务器设置"
-  },
-  "Server": {
-    "en": "Server",
-    "zh-CN": "服务器"
   },
   "Servers": {
     "en": "Servers",
@@ -2571,6 +3303,10 @@
     "en": "Shared listener",
     "zh-CN": "共享监听器"
   },
+  "Show": {
+    "en": "Show",
+    "zh-CN": "显示"
+  },
   "Show passphrase": {
     "en": "Show passphrase",
     "zh-CN": "显示加密口令"
@@ -2578,10 +3314,6 @@
   "Show password": {
     "en": "Show password",
     "zh-CN": "显示密码"
-  },
-  "Show": {
-    "en": "Show",
-    "zh-CN": "显示"
   },
   "Showing the newest 50 entries.": {
     "en": "Showing the newest 50 entries.",
@@ -2591,6 +3323,14 @@
     "en": "Shown once.",
     "zh-CN": "仅显示一次。"
   },
+  "Sign in": {
+    "en": "Sign in",
+    "zh-CN": "登录"
+  },
+  "Sign in failed.": {
+    "en": "Sign in failed.",
+    "zh-CN": "登录失败。"
+  },
   "Sign in in another tab": {
     "en": "Sign in in another tab",
     "zh-CN": "在新标签页登录"
@@ -2599,21 +3339,37 @@
     "en": "Sign in to continue",
     "zh-CN": "登录以继续"
   },
-  "Sign in": {
-    "en": "Sign in",
-    "zh-CN": "登录"
-  },
   "Sign out": {
     "en": "Sign out",
     "zh-CN": "退出登录"
+  },
+  "Signing in…": {
+    "en": "Signing in…",
+    "zh-CN": "正在登录…"
+  },
+  "Single match value": {
+    "en": "Single match value",
+    "zh-CN": "单个匹配值"
   },
   "Single use": {
     "en": "Single use",
     "zh-CN": "仅限一次"
   },
+  "Single-Node URI": {
+    "en": "Single-Node URI",
+    "zh-CN": "单节点导入链接"
+  },
   "Skip to content": {
     "en": "Skip to content",
     "zh-CN": "跳至内容"
+  },
+  "Software & Updates": {
+    "en": "Software & Updates",
+    "zh-CN": "软件与更新"
+  },
+  "Some pool entries were skipped:": {
+    "en": "Some pool entries were skipped:",
+    "zh-CN": "部分节点池条目已跳过："
   },
   "Source IP/CIDR": {
     "en": "Source IP/CIDR",
@@ -2627,6 +3383,10 @@
     "en": "Source port",
     "zh-CN": "源端口"
   },
+  "Specific IP on the destination server that listens for and receives this Link.": {
+    "en": "Specific IP on the destination server that listens for and receives this Link.",
+    "zh-CN": "目标服务器上监听并接收此中继连接的指定 IP。"
+  },
   "Stable": {
     "en": "Stable",
     "zh-CN": "稳定版"
@@ -2639,6 +3399,10 @@
     "en": "Status",
     "zh-CN": "状态"
   },
+  "Subscription": {
+    "en": "Subscription",
+    "zh-CN": "订阅"
+  },
   "Subscription Addresses": {
     "en": "Subscription Addresses",
     "zh-CN": "订阅连接地址"
@@ -2650,6 +3414,10 @@
   "Subscription compensation": {
     "en": "Subscription compensation",
     "zh-CN": "订阅补偿"
+  },
+  "Subscription domains saved.": {
+    "en": "Subscription domains saved.",
+    "zh-CN": "已保存订阅域名。"
   },
   "Subscription expiration": {
     "en": "Subscription expiration",
@@ -2667,10 +3435,6 @@
     "en": "Subscription rule",
     "zh-CN": "订阅规则"
   },
-  "Subscription": {
-    "en": "Subscription",
-    "zh-CN": "订阅"
-  },
   "Subscriptions": {
     "en": "Subscriptions",
     "zh-CN": "配置订阅"
@@ -2687,17 +3451,21 @@
     "en": "Switch Online Servers",
     "zh-CN": "切换在线服务器"
   },
+  "Switch tolerance (ms)": {
+    "en": "Switch tolerance (ms)",
+    "zh-CN": "切换容差（毫秒）"
+  },
   "Switching…": {
     "en": "Switching…",
     "zh-CN": "正在切换…"
   },
-  "System Access · Unlimited": {
-    "en": "System Access · Unlimited",
-    "zh-CN": "系统权限 · 不限流量"
-  },
   "System Access": {
     "en": "System Access",
     "zh-CN": "系统权限"
+  },
+  "System Access · Unlimited": {
+    "en": "System Access · Unlimited",
+    "zh-CN": "系统权限 · 不限流量"
   },
   "TCP Brutal download rate": {
     "en": "TCP Brutal download rate",
@@ -2727,25 +3495,25 @@
     "en": "TLS Certificate Domain/IP",
     "zh-CN": "TLS 证书域名/IP"
   },
-  "TLS certificate domain/IP pending": {
-    "en": "TLS certificate domain/IP pending",
-    "zh-CN": "尚未填写 TLS 证书域名/IP"
-  },
   "TLS certificate domain/IP": {
     "en": "TLS certificate domain/IP",
     "zh-CN": "TLS 证书域名/IP"
+  },
+  "TLS certificate domain/IP pending": {
+    "en": "TLS certificate domain/IP pending",
+    "zh-CN": "尚未填写 TLS 证书域名/IP"
   },
   "TLS listener": {
     "en": "TLS listener",
     "zh-CN": "TLS 监听器"
   },
-  "TLS mode is required": {
-    "en": "Choose automatic ACME or a self-signed certificate.",
-    "zh-CN": "请选择自动 ACME 证书或自签名证书。"
-  },
   "TLS mode": {
     "en": "TLS mode",
     "zh-CN": "TLS 模式"
+  },
+  "TLS mode is required": {
+    "en": "Choose automatic ACME or a self-signed certificate.",
+    "zh-CN": "请选择自动 ACME 证书或自签名证书。"
   },
   "TLS-protected sign-in. The master stores only a hash of your access key.": {
     "en": "TLS-protected sign-in. The master stores only a hash of your access key.",
@@ -2763,21 +3531,25 @@
     "en": "Tag",
     "zh-CN": "标签"
   },
+  "Target": {
+    "en": "Target",
+    "zh-CN": "目标"
+  },
   "Target version": {
     "en": "Target version",
     "zh-CN": "目标版本"
   },
-  "Target": {
-    "en": "Target",
-    "zh-CN": "目标"
+  "Terminal": {
+    "en": "Terminal",
+    "zh-CN": "终端"
   },
   "Terminal Exit": {
     "en": "Terminal Exit",
     "zh-CN": "默认出口"
   },
-  "Terminal": {
-    "en": "Terminal",
-    "zh-CN": "终端"
+  "Test interval (seconds)": {
+    "en": "Test interval (seconds)",
+    "zh-CN": "测试间隔（秒）"
   },
   "That server ID is already enrolled.": {
     "en": "That server ID is already enrolled.",
@@ -3031,6 +3803,10 @@
     "en": "Time",
     "zh-CN": "时间"
   },
+  "Time range": {
+    "en": "Time range",
+    "zh-CN": "时间范围"
+  },
   "Too many account setup attempts. Wait one minute and try again.": {
     "en": "Too many account setup attempts. Wait one minute and try again.",
     "zh-CN": "账户设置尝试过多，请等待一分钟后重试。"
@@ -3055,13 +3831,17 @@
     "en": "Topology change",
     "zh-CN": "拓扑更新"
   },
+  "Total": {
+    "en": "Total",
+    "zh-CN": "合计"
+  },
   "Total servers": {
     "en": "Total servers",
     "zh-CN": "服务器总数"
   },
-  "Total": {
-    "en": "Total",
-    "zh-CN": "合计"
+  "Traffic": {
+    "en": "Traffic",
+    "zh-CN": "流量"
   },
   "Traffic Used": {
     "en": "Traffic Used",
@@ -3074,10 +3854,6 @@
   "Traffic used": {
     "en": "Traffic used",
     "zh-CN": "已用流量"
-  },
-  "Traffic": {
-    "en": "Traffic",
-    "zh-CN": "流量"
   },
   "Transport": {
     "en": "Transport",
@@ -3115,9 +3891,17 @@
     "en": "Type an expression and press Enter…",
     "zh-CN": "输入表达式并按 Enter…"
   },
+  "Unable to load sing-box versions.": {
+    "en": "Unable to load sing-box versions.",
+    "zh-CN": "无法加载 sing-box 版本列表。"
+  },
   "Unavailable": {
     "en": "Unavailable",
     "zh-CN": "不可用"
+  },
+  "Unavailable Node": {
+    "en": "Unavailable Node",
+    "zh-CN": "不可用节点"
   },
   "Unit": {
     "en": "Unit",
@@ -3135,13 +3919,13 @@
     "en": "Unknown",
     "zh-CN": "未知"
   },
-  "Unlimited Users": {
-    "en": "Unlimited Users",
-    "zh-CN": "不限流量用户"
-  },
   "Unlimited": {
     "en": "Unlimited",
     "zh-CN": "不限"
+  },
+  "Unlimited Users": {
+    "en": "Unlimited Users",
+    "zh-CN": "不限流量用户"
   },
   "Unmatched Traffic": {
     "en": "Unmatched Traffic",
@@ -3215,6 +3999,22 @@
     "en": "Used",
     "zh-CN": "已用"
   },
+  "Used for Direct exits and outgoing relays from this server.": {
+    "en": "Used for Direct exits and outgoing relays from this server.",
+    "zh-CN": "用于此服务器的直连出口及向外中继的源地址。"
+  },
+  "Used for subscriptions, incoming relays, and strict listener binding when selected from detected server IPs.": {
+    "en": "Used for subscriptions, incoming relays, and strict listener binding when selected from detected server IPs.",
+    "zh-CN": "用于订阅、入站中继，并在选择检测到的网卡 IP 时严格限定监听地址。"
+  },
+  "Used only for Direct internet exits from this server.": {
+    "en": "Used only for Direct internet exits from this server.",
+    "zh-CN": "仅用于此服务器的直连互联网出口。"
+  },
+  "User": {
+    "en": "User",
+    "zh-CN": "用户"
+  },
   "User Portal": {
     "en": "User Portal",
     "zh-CN": "用户中心"
@@ -3255,10 +4055,6 @@
     "en": "User subscription",
     "zh-CN": "用户订阅"
   },
-  "User": {
-    "en": "User",
-    "zh-CN": "用户"
-  },
   "Username": {
     "en": "Username",
     "zh-CN": "用户名"
@@ -3283,17 +4079,25 @@
     "en": "Validation failed",
     "zh-CN": "验证失败"
   },
+  "Value": {
+    "en": "Value",
+    "zh-CN": "匹配值"
+  },
   "Values": {
     "en": "Values",
     "zh-CN": "值"
   },
-  "View users and address settings": {
-    "en": "View users and address settings",
-    "zh-CN": "查看用户和地址设置"
-  },
   "View": {
     "en": "View",
     "zh-CN": "查看"
+  },
+  "View Nodes": {
+    "en": "View Nodes",
+    "zh-CN": "查看全部节点"
+  },
+  "View users and address settings": {
+    "en": "View users and address settings",
+    "zh-CN": "查看用户和地址设置"
   },
   "Wait for the agent to connect": {
     "en": "Wait for the agent to connect",
@@ -3303,6 +4107,18 @@
     "en": "Wait for the current Proxy Node change to finish, then try removing this Server again.",
     "zh-CN": "请等待当前代理节点变更完成，再重新尝试移除此服务器。"
   },
+  "When no conditional Link matches": {
+    "en": "When no conditional Link matches",
+    "zh-CN": "未匹配条件链接时"
+  },
+  "When no earlier rule matches": {
+    "en": "When no earlier rule matches",
+    "zh-CN": "未匹配前置规则时"
+  },
+  "WireGuard listens on the parent Server's UDP port. SOCKS5 stays private on the child. UDP traffic uses UDP-over-TCP.": {
+    "en": "WireGuard listens on the parent Server's UDP port. SOCKS5 stays private on the child. UDP traffic uses UDP-over-TCP.",
+    "zh-CN": "WireGuard 在上游服务器的 UDP 端口监听。子服务器的 SOCKS5 仅供隧道内部访问；UDP 流量使用 UDP-over-TCP。"
+  },
   "Yes": {
     "en": "Yes",
     "zh-CN": "是"
@@ -3311,13 +4127,13 @@
     "en": "Your credentials are verified locally. The master never stores your plaintext password.",
     "zh-CN": "凭据在本地验证，主控端不会存储明文密码。"
   },
-  "Your session expired. Your input is still on this page. Sign in in another tab, then try again.": {
-    "en": "Your session expired. Your input is still on this page. Sign in in another tab, then try again.",
-    "zh-CN": "登录已过期，当前输入仍保留在此页。请在另一个标签页重新登录，然后回来重试。"
-  },
   "Your session expired.": {
     "en": "Your session expired.",
     "zh-CN": "会话已过期。"
+  },
+  "Your session expired. Your input is still on this page. Sign in in another tab, then try again.": {
+    "en": "Your session expired. Your input is still on this page. Sign in in another tab, then try again.",
+    "zh-CN": "登录已过期，当前输入仍保留在此页。请在另一个标签页重新登录，然后回来重试。"
   },
   "address family is invalid": {
     "en": "Choose Automatic, IPv4, or IPv6.",
@@ -3379,6 +4195,10 @@
     "en": "checking…",
     "zh-CN": "正在检查…"
   },
+  "choose a group type and at least one member": {
+    "en": "choose a group type and at least one member",
+    "zh-CN": "请选择代理组类型和至少一个成员。"
+  },
   "choose a supported enrollment lifetime": {
     "en": "Choose an enrollment-link lifetime from the available options.",
     "zh-CN": "请从可用选项中选择注册链接的有效期。"
@@ -3419,6 +4239,14 @@
     "en": "Enter a download bandwidth greater than 0, in Mbps.",
     "zh-CN": "请输入大于 0 的下载带宽，单位为 Mbps。"
   },
+  "duplicate proxy group": {
+    "en": "duplicate proxy group",
+    "zh-CN": "代理组重复。"
+  },
+  "e.g. Streaming": {
+    "en": "e.g. Streaming",
+    "zh-CN": "例如：流媒体"
+  },
   "end-user login is unavailable": {
     "en": "User sign-in is unavailable. Check the Master startup logs and account store before creating another invitation.",
     "zh-CN": "用户登录暂不可用。请先检查主控端启动日志和账户存储，再创建邀请。"
@@ -3442,6 +4270,10 @@
   "geosite and geoip Rules accept one value": {
     "en": "Choose one Geosite or GeoIP entry per rule. Add another rule for another entry.",
     "zh-CN": "每条 Geosite 或 GeoIP 规则只能选择一项。如需匹配其他项目，请另建规则。"
+  },
+  "group names must be unique and cannot use reserved names or configuration punctuation": {
+    "en": "group names must be unique and cannot use reserved names or configuration punctuation",
+    "zh-CN": "代理组名称必须唯一，且不能使用保留名称或配置标点符号。"
   },
   "interface could not authenticate": {
     "en": "Sign-in could not be completed. Check the Master logs and available disk space, then try again.",
@@ -3470,6 +4302,10 @@
   "invalid end user name": {
     "en": "Enter a management name of 1–60 letters or numbers. Spaces and . _ - are allowed.",
     "zh-CN": "请输入 1 至 60 个字符的管理名称，以字母或数字开头，可包含普通空格及 .、_、-。"
+  },
+  "invalid or duplicate group member": {
+    "en": "invalid or duplicate group member",
+    "zh-CN": "代理组成员无效或重复。"
   },
   "invalid positive number": {
     "en": "Enter a number greater than 0.",
@@ -3507,13 +4343,13 @@
     "en": "Enter a listening IP address, such as 0.0.0.0 or ::, not a domain name.",
     "zh-CN": "请输入监听 IP 地址，例如 0.0.0.0 或 ::，不能填写域名。"
   },
-  "listen port is invalid or reserved": {
-    "en": "Choose a port between 1 and 65535 that is not reserved by the managed-agent control services.",
-    "zh-CN": "请选择 1 至 65535 之间的端口，且不要使用代理端控制服务的保留端口。"
-  },
   "listen port is invalid": {
     "en": "Enter a whole-number listening port between 1 and 65535.",
     "zh-CN": "请输入 1 至 65535 之间的整数作为监听端口。"
+  },
+  "listen port is invalid or reserved": {
+    "en": "Choose a port between 1 and 65535 that is not reserved by the managed-agent control services.",
+    "zh-CN": "请选择 1 至 65535 之间的端口，且不要使用代理端控制服务的保留端口。"
   },
   "listen port must be a number": {
     "en": "Enter a whole-number listening port between 1 and 65535.",
@@ -3555,17 +4391,21 @@
     "en": "multiplex padding",
     "zh-CN": "多路复用填充"
   },
+  "not detected": {
+    "en": "not detected",
+    "zh-CN": "未检测到"
+  },
   "offline": {
     "en": "offline",
     "zh-CN": "离线"
   },
-  "on port": {
-    "en": "on port",
-    "zh-CN": "端口"
-  },
   "on": {
     "en": "on",
     "zh-CN": "位于"
+  },
+  "on port": {
+    "en": "on port",
+    "zh-CN": "端口"
   },
   "outage end time must be after its start time": {
     "en": "Set the outage end time later than its start time.",
@@ -3574,6 +4414,10 @@
   "outage start time is invalid": {
     "en": "Enter a valid outage start date and time in UTC+8.",
     "zh-CN": "请输入有效的故障开始日期和时间，时区为 UTC+8。"
+  },
+  "password": {
+    "en": "password",
+    "zh-CN": "密码"
   },
   "password is too common or too closely related to the username": {
     "en": "password is too common or too closely related to the username",
@@ -3595,10 +4439,6 @@
     "en": "password must not exceed 512 bytes",
     "zh-CN": "密码不得超过 512 字节。"
   },
-  "password": {
-    "en": "password",
-    "zh-CN": "密码"
-  },
   "path probe is unavailable": {
     "en": "The path probe could not run. Check that both Servers are connected and the destination listener is active.",
     "zh-CN": "路径探测未能执行。请确认两端服务器均已连接，且目标监听器已启动。"
@@ -3610,6 +4450,14 @@
   "protocol": {
     "en": "protocol",
     "zh-CN": "协议"
+  },
+  "proxy group does not exist": {
+    "en": "proxy group does not exist",
+    "zh-CN": "代理组不存在。"
+  },
+  "proxy groups cannot contain a reference loop": {
+    "en": "proxy groups cannot contain a reference loop",
+    "zh-CN": "代理组之间不能循环引用。"
   },
   "proxy node resource conflicts with existing state": {
     "en": "This change conflicts with an existing resource. Check for duplicate names, existing access grants, or a listener already using this port.",
@@ -3703,6 +4551,14 @@
     "en": "sing-box update diagnostic",
     "zh-CN": "sing-box 更新诊断"
   },
+  "sing-box update scheduled.": {
+    "en": "sing-box update scheduled.",
+    "zh-CN": "已安排 sing-box 更新。"
+  },
+  "sing-box updates queued.": {
+    "en": "sing-box updates queued.",
+    "zh-CN": "已将 sing-box 更新加入队列。"
+  },
   "sing-box version": {
     "en": "sing-box version",
     "zh-CN": "sing-box 版本"
@@ -3735,6 +4591,10 @@
     "en": "Choose DIRECT or REJECT as the terminal action.",
     "zh-CN": "请选择 DIRECT（直连）或 REJECT（拒绝）作为终端动作。"
   },
+  "test interval must be 30–86400 seconds and tolerance 1–10000 ms": {
+    "en": "test interval must be 30–86400 seconds and tolerance 1–10000 ms",
+    "zh-CN": "测试间隔须为 30–86400 秒，切换容差须为 1–10000 毫秒。"
+  },
   "the IPv4 override must be an IPv4 address or empty": {
     "en": "Enter a public IPv4 address, or leave this field empty for automatic detection.",
     "zh-CN": "请输入公网 IPv4 地址，或留空以自动检测。"
@@ -3750,6 +4610,22 @@
   "the latest release could not be determined": {
     "en": "The signed release catalog could not be loaded. Check the Master's access to GitHub, then choose Check again.",
     "zh-CN": "未能加载签名版本目录。请检查主控端能否访问 GitHub，然后点击“重新检查”。"
+  },
+  "the outbound IPv4 address must be an IPv4 address or empty": {
+    "en": "the outbound IPv4 address must be an IPv4 address or empty",
+    "zh-CN": "出站 IPv4 地址必须是有效的 IPv4 地址或留空"
+  },
+  "the outbound IPv4 address must be one of the server's detected interface addresses": {
+    "en": "the outbound IPv4 address must be one of the server's detected interface addresses",
+    "zh-CN": "出站 IPv4 地址必须是服务器检测到的网卡地址之一"
+  },
+  "the outbound IPv6 address must be an IPv6 address or empty": {
+    "en": "the outbound IPv6 address must be an IPv6 address or empty",
+    "zh-CN": "出站 IPv6 地址必须是有效的 IPv6 地址或留空"
+  },
+  "the outbound IPv6 address must be one of the server's detected interface addresses": {
+    "en": "the outbound IPv6 address must be one of the server's detected interface addresses",
+    "zh-CN": "出站 IPv6 地址必须是服务器检测到的网卡地址之一"
   },
   "the outbound pool is unavailable": {
     "en": "The outbound pool is unavailable. Check the Master startup logs and reload the Pool page.",
@@ -3771,6 +4647,10 @@
     "en": "Too many enrollment links were created recently. Wait one minute before creating another.",
     "zh-CN": "最近创建的注册链接过多，请等待一分钟后再创建。"
   },
+  "too many proxy groups": {
+    "en": "too many proxy groups",
+    "zh-CN": "代理组数量过多。"
+  },
   "total": {
     "en": "total",
     "zh-CN": "总计"
@@ -3786,6 +4666,10 @@
   "unknown rule-set catalog": {
     "en": "Choose the Geosite or GeoIP catalog.",
     "zh-CN": "请选择 Geosite 或 GeoIP 规则集目录。"
+  },
+  "unknown version": {
+    "en": "unknown version",
+    "zh-CN": "未知版本"
   },
   "unknown version catalog": {
     "en": "This version catalog is not supported. Reopen Settings or Server settings and choose an available component.",
@@ -3803,13 +4687,13 @@
     "en": "Enter an upload bandwidth greater than 0, in Mbps.",
     "zh-CN": "请输入大于 0 的上传带宽，单位为 Mbps。"
   },
-  "user manager is unavailable": {
-    "en": "User management is unavailable. Check the Master startup logs and reload this page.",
-    "zh-CN": "用户管理暂不可用。请检查主控端启动日志，然后刷新此页。"
-  },
   "user": {
     "en": "user",
     "zh-CN": "用户"
+  },
+  "user manager is unavailable": {
+    "en": "User management is unavailable. Check the Master startup logs and reload this page.",
+    "zh-CN": "用户管理暂不可用。请检查主控端启动日志，然后刷新此页。"
   },
   "username must contain between 1 and 64 ASCII characters": {
     "en": "username must contain between 1 and 64 ASCII characters",
@@ -3831,748 +4715,12 @@
     "en": "when you are ready to migrate it.",
     "zh-CN": "。"
   },
-  "Add group": {
-    "en": "Add group",
-    "zh-CN": "添加代理组"
-  },
-  "Add proxy group": {
-    "en": "Add proxy group",
-    "zh-CN": "添加代理组"
-  },
-  "All available proxies": {
-    "en": "All available proxies",
-    "zh-CN": "所有可用代理"
-  },
-  "Automatic latency test": {
-    "en": "Automatic latency test",
-    "zh-CN": "自动延迟测试"
-  },
-  "Automatically include new proxies": {
-    "en": "Automatically include new proxies",
-    "zh-CN": "自动包含新增代理"
-  },
-  "Built-in": {
-    "en": "Built-in",
-    "zh-CN": "内置"
-  },
-  "Choose a replacement for every rule, group member, and final policy that references this group.": {
-    "en": "Choose a replacement for every rule, group member, and final policy that references this group.",
-    "zh-CN": "请选择替代策略，用于所有引用此组的规则、组成员和最终策略。"
-  },
-  "Delete group": {
-    "en": "Delete group",
-    "zh-CN": "删除代理组"
-  },
-  "Delete proxy group?": {
-    "en": "Delete proxy group?",
-    "zh-CN": "删除代理组？"
-  },
-  "Each user only receives proxies they can access. Unavailable proxy targets and empty custom groups reject traffic.": {
-    "en": "Each user only receives proxies they can access. Unavailable proxy targets and empty custom groups reject traffic.",
-    "zh-CN": "每位用户只能获得其有权访问的代理。不可用的代理目标和空的自定义组将拒绝流量。"
-  },
-  "Edit proxy group": {
-    "en": "Edit proxy group",
-    "zh-CN": "编辑代理组"
-  },
-  "Final policy": {
-    "en": "Final policy",
-    "zh-CN": "最终策略"
-  },
-  "First match wins. Drag the handle or use its arrow keys to reorder.": {
-    "en": "First match wins. Drag the handle or use its arrow keys to reorder.",
-    "zh-CN": "按顺序匹配第一条命中的规则。拖动手柄或在手柄上使用方向键排序。"
-  },
-  "Group name": {
-    "en": "Group name",
-    "zh-CN": "代理组名称"
-  },
-  "Includes each user's available proxies, Direct, and Reject.": {
-    "en": "Includes each user's available proxies, Direct, and Reject.",
-    "zh-CN": "包含每位用户的可用代理、直连和拒绝。"
-  },
-  "Manual selection": {
-    "en": "Manual selection",
-    "zh-CN": "手动选择"
-  },
-  "Members": {
-    "en": "Members",
-    "zh-CN": "成员"
-  },
-  "Move down": {
-    "en": "Move down",
-    "zh-CN": "下移"
-  },
-  "Move up": {
-    "en": "Move up",
-    "zh-CN": "上移"
-  },
-  "Only selected members": {
-    "en": "Only selected members",
-    "zh-CN": "仅所选成员"
-  },
-  "Organize proxies once, then choose a group or individual proxy for any rule.": {
-    "en": "Organize proxies once, then choose a group or individual proxy for any rule.",
-    "zh-CN": "统一管理代理组，为每条规则选择代理组或单个代理。"
-  },
-  "Proxy groups": {
-    "en": "Proxy groups",
-    "zh-CN": "代理组"
-  },
-  "Replace references with": {
-    "en": "Replace references with",
-    "zh-CN": "替换引用为"
-  },
-  "Save group": {
-    "en": "Save group",
-    "zh-CN": "保存代理组"
-  },
-  "Search members": {
-    "en": "Search members",
-    "zh-CN": "搜索成员"
-  },
-  "Search rules": {
-    "en": "Search rules",
-    "zh-CN": "搜索规则"
-  },
-  "Select proxies and groups": {
-    "en": "Select proxies and groups",
-    "zh-CN": "选择代理和代理组"
-  },
-  "Selected members come first. In manual groups, the first available member is the initial choice. A Node without a family includes both addresses.": {
-    "en": "Selected members come first. In manual groups, the first available member is the initial choice. A Node without a family includes both addresses.",
-    "zh-CN": "所选成员优先排列。手动组默认选择第一个可用成员。不指定地址类型的节点包含双栈地址。"
-  },
-  "Selection mode": {
-    "en": "Selection mode",
-    "zh-CN": "选择模式"
-  },
-  "Switch tolerance (ms)": {
-    "en": "Switch tolerance (ms)",
-    "zh-CN": "切换容差（毫秒）"
-  },
-  "Test interval (seconds)": {
-    "en": "Test interval (seconds)",
-    "zh-CN": "测试间隔（秒）"
-  },
-  "e.g. Streaming": {
-    "en": "e.g. Streaming",
-    "zh-CN": "例如：流媒体"
-  },
   "{count} members selected": {
     "en": "{count} members selected",
     "zh-CN": "已选择 {count} 个成员"
   },
-  "PROXY · All available proxies": {
-    "en": "PROXY · All available proxies",
-    "zh-CN": "PROXY · 所有可用代理"
-  },
-  "Proxy group": {
-    "en": "Proxy group",
-    "zh-CN": "代理组"
-  },
-  "Unavailable Node": {
-    "en": "Unavailable Node",
-    "zh-CN": "不可用节点"
-  },
-  "Invalid proxy group settings.": {
-    "en": "Invalid proxy group settings.",
-    "zh-CN": "代理组设置无效。"
-  },
-  "too many proxy groups": {
-    "en": "too many proxy groups",
-    "zh-CN": "代理组数量过多。"
-  },
-  "group names must be unique and cannot use reserved names or configuration punctuation": {
-    "en": "group names must be unique and cannot use reserved names or configuration punctuation",
-    "zh-CN": "代理组名称必须唯一，且不能使用保留名称或配置标点符号。"
-  },
-  "duplicate proxy group": {
-    "en": "duplicate proxy group",
-    "zh-CN": "代理组重复。"
-  },
-  "choose a group type and at least one member": {
-    "en": "choose a group type and at least one member",
-    "zh-CN": "请选择代理组类型和至少一个成员。"
-  },
-  "test interval must be 30–86400 seconds and tolerance 1–10000 ms": {
-    "en": "test interval must be 30–86400 seconds and tolerance 1–10000 ms",
-    "zh-CN": "测试间隔须为 30–86400 秒，切换容差须为 1–10000 毫秒。"
-  },
-  "invalid or duplicate group member": {
-    "en": "invalid or duplicate group member",
-    "zh-CN": "代理组成员无效或重复。"
-  },
-  "proxy group does not exist": {
-    "en": "proxy group does not exist",
-    "zh-CN": "代理组不存在。"
-  },
-  "proxy groups cannot contain a reference loop": {
-    "en": "proxy groups cannot contain a reference loop",
-    "zh-CN": "代理组之间不能循环引用。"
-  },
-  "Create new proxy group": {
-    "en": "Create new proxy group",
-    "zh-CN": "新建代理组"
-  },
-  "Copy of PROXY": {
-    "en": "Copy of PROXY",
-    "zh-CN": "复制 PROXY 组"
-  },
-  "New proxy group name": {
-    "en": "New proxy group name",
-    "zh-CN": "新代理组名称"
-  },
-  "Copies the main PROXY group (all available proxies, Direct, and Reject). You can edit or delete it later.": {
-    "en": "Copies the main PROXY group (all available proxies, Direct, and Reject). You can edit or delete it later.",
-    "zh-CN": "默认复制主 PROXY 组（包含所有可用代理、直连和拒绝），创建后可随时编辑或删除。"
-  },
-  "Account setup failed.": {
-    "en": "Account setup failed.",
-    "zh-CN": "账户设置失败。"
-  },
-  "Could not create Proxy Node.": {
-    "en": "Could not create Proxy Node.",
-    "zh-CN": "无法创建代理节点。"
-  },
-  "Could not create server enrollment.": {
-    "en": "Could not create server enrollment.",
-    "zh-CN": "无法创建服务器注册命令。"
-  },
-  "Could not create user.": {
-    "en": "Could not create user.",
-    "zh-CN": "无法创建用户。"
-  },
-  "Could not delete pool entry.": {
-    "en": "Could not delete pool entry.",
-    "zh-CN": "无法删除出站池条目。"
-  },
-  "Could not delete proxy group.": {
-    "en": "Could not delete proxy group.",
-    "zh-CN": "无法删除策略组。"
-  },
-  "Could not delete rule.": {
-    "en": "Could not delete rule.",
-    "zh-CN": "无法删除规则。"
-  },
-  "Could not rename server.": {
-    "en": "Could not rename server.",
-    "zh-CN": "无法重命名服务器。"
-  },
-  "Could not save address overrides.": {
-    "en": "Could not save address overrides.",
-    "zh-CN": "无法保存地址覆盖。"
-  },
-  "Could not save final policy.": {
-    "en": "Could not save final policy.",
-    "zh-CN": "无法保存最终策略。"
-  },
-  "Could not save pool entry.": {
-    "en": "Could not save pool entry.",
-    "zh-CN": "无法保存出站池条目。"
-  },
-  "Could not save proxy group.": {
-    "en": "Could not save proxy group.",
-    "zh-CN": "无法保存策略组。"
-  },
-  "Could not save rule.": {
-    "en": "Could not save rule.",
-    "zh-CN": "无法保存规则。"
-  },
-  "Could not update rule.": {
-    "en": "Could not update rule.",
-    "zh-CN": "无法更新规则。"
-  },
-  "Cutover failed.": {
-    "en": "Cutover failed.",
-    "zh-CN": "切换主控端失败。"
-  },
-  "Dismiss": {
-    "en": "Dismiss",
-    "zh-CN": "关闭"
-  },
-  "Export failed.": {
-    "en": "Export failed.",
-    "zh-CN": "导出失败。"
-  },
-  "Latency history unavailable": {
-    "en": "Latency history unavailable",
-    "zh-CN": "暂无延迟历史数据"
-  },
-  "Link latency": {
-    "en": "Link latency",
-    "zh-CN": "链路延迟"
-  },
-  "Master update failed.": {
-    "en": "Master update failed.",
-    "zh-CN": "主控端更新失败。"
-  },
-  "One value per line": {
-    "en": "One value per line",
-    "zh-CN": "每行输入一个值"
-  },
-  "One value per line or comma-separated": {
-    "en": "One value per line or comma-separated",
-    "zh-CN": "每行一个值或用逗号分隔"
-  },
-  "Open server and software actions": {
-    "en": "Open server and software actions",
-    "zh-CN": "打开服务器与软件操作"
-  },
-  "Request failed.": {
-    "en": "Request failed.",
-    "zh-CN": "请求失败。"
-  },
-  "Requesting…": {
-    "en": "Requesting…",
-    "zh-CN": "正在请求…"
-  },
-  "Restarting Master…": {
-    "en": "Restarting Master…",
-    "zh-CN": "正在重启主控端…"
-  },
-  "Restore failed.": {
-    "en": "Restore failed.",
-    "zh-CN": "恢复失败。"
-  },
-  "Search Nodes, protocols, or Agents": {
-    "en": "Search Nodes, protocols, or Agents",
-    "zh-CN": "搜索节点、协议或服务器"
-  },
-  "Sign in failed.": {
-    "en": "Sign in failed.",
-    "zh-CN": "登录失败。"
-  },
-  "Signing in…": {
-    "en": "Signing in…",
-    "zh-CN": "正在登录…"
-  },
-  "Time range": {
-    "en": "Time range",
-    "zh-CN": "时间范围"
-  },
-  "Unable to load sing-box versions.": {
-    "en": "Unable to load sing-box versions.",
-    "zh-CN": "无法加载 sing-box 版本列表。"
-  },
-  "PROXY": {
-    "en": "PROXY",
-    "zh-CN": "PROXY"
-  },
-  "Follow PROXY selection": {
-    "en": "Follow PROXY selection",
-    "zh-CN": "跟随 PROXY 选择"
-  },
-  "Additional policy options": {
-    "en": "Additional policy options",
-    "zh-CN": "附加策略选项"
-  },
   "{count} options selected": {
     "en": "{count} options selected",
     "zh-CN": "已选择 {count} 个选项"
-  },
-  "Automatically tests latency across every proxy each user has access to.": {
-    "en": "Automatically tests latency across every proxy each user has access to.",
-    "zh-CN": "自动对每位用户有权限访问的所有代理进行延迟测速。"
-  },
-  "Every proxy each user has access to is automatically included. Optionally add PROXY (follows the user's current PROXY selection), Direct, Reject, or other groups below. The first option is selected by default.": {
-    "en": "Every proxy each user has access to is automatically included. Optionally add PROXY (follows the user's current PROXY selection), Direct, Reject, or other groups below. The first option is selected by default.",
-    "zh-CN": "每位用户有权限访问的所有代理均会自动包含在内。可在下方选择性添加 PROXY（跟随用户当前在 PROXY 中选择的节点）、直连、拒绝或其他策略组。排在第一位的选项将作为默认选择。"
-  },
-  "PROXY, user's proxies, Direct, Reject": {
-    "en": "PROXY, user's proxies, Direct, Reject",
-    "zh-CN": "PROXY、用户可用代理、直连、拒绝"
-  },
-  "Creates a manual group with PROXY (follows the user's current PROXY selection), every proxy each user has access to, Direct, and Reject. You can edit or delete it later.": {
-    "en": "Creates a manual group with PROXY (follows the user's current PROXY selection), every proxy each user has access to, Direct, and Reject. You can edit or delete it later.",
-    "zh-CN": "创建一个手动选择组，包含 PROXY（跟随用户当前在 PROXY 中选择的节点）、每位用户有权限访问的所有代理、直连与拒绝。后续可随时编辑或删除。"
-  },
-  "Define global policy groups for all users. Each group automatically includes every proxy that a user has access to.": {
-    "en": "Define global policy groups for all users. Each group automatically includes every proxy that a user has access to.",
-    "zh-CN": "为所有用户定义全局策略组模板。每个策略组都会自动包含该用户有权限访问的全部代理。"
-  },
-  "Main proxy selector": {
-    "en": "Main proxy selector",
-    "zh-CN": "主代理选择组"
-  },
-  "Includes every proxy each user has access to, plus Direct and Reject.": {
-    "en": "Includes every proxy each user has access to, plus Direct and Reject.",
-    "zh-CN": "包含每位用户有权限访问的所有代理，以及直连和拒绝。"
-  },
-  "Each user's proxies": {
-    "en": "Each user's proxies",
-    "zh-CN": "用户可用代理"
-  },
-  "Each user's subscription automatically populates every group with only the proxies that account has access to.": {
-    "en": "Each user's subscription automatically populates every group with only the proxies that account has access to.",
-    "zh-CN": "每位用户的订阅都会自动按该账号实际拥有的代理权限填充所有策略组。"
-  },
-  "Global proxy groups always include every proxy a user has access to.": {
-    "en": "Global proxy groups always include every proxy a user has access to.",
-    "zh-CN": "全局代理组始终包含用户有权限访问的所有代理。"
-  },
-  "Individual Proxy Nodes cannot be selected in the global subscription template.": {
-    "en": "Individual Proxy Nodes cannot be selected in the global subscription template.",
-    "zh-CN": "不能在全局订阅模板中选择单个代理节点。"
-  },
-  "Individual Proxy Nodes cannot be targeted in the global subscription template.": {
-    "en": "Individual Proxy Nodes cannot be targeted in the global subscription template.",
-    "zh-CN": "不能在全局订阅模板中指定单个代理节点作为路由目标。"
-  },
-  "All available nodes": {
-    "en": "All available nodes",
-    "zh-CN": "全部可用节点"
-  },
-  "Each user's accessible proxies": {
-    "en": "Each user's accessible proxies",
-    "zh-CN": "每位用户有权限访问的全部代理"
-  },
-  "Policy options": {
-    "en": "Policy options",
-    "zh-CN": "策略选项"
-  },
-  "Choose and order the options shown in this group. The first option is selected by default. All available nodes expands to every proxy each user has access to.": {
-    "en": "Choose and order the options shown in this group. The first option is selected by default. All available nodes expands to every proxy each user has access to.",
-    "zh-CN": "选择并排列该策略组中的选项，排在第一位的选项将作为默认选择。“全部可用节点”会展开为每位用户有权限访问的所有代理。"
-  },
-  "Define global policy groups for all users. Choose and order PROXY, All available nodes, Direct, Reject, or other groups.": {
-    "en": "Define global policy groups for all users. Choose and order PROXY, All available nodes, Direct, Reject, or other groups.",
-    "zh-CN": "为所有用户定义全局策略组模板。可自由选择并排列 PROXY、全部可用节点、直连、拒绝或其他策略组。"
-  },
-  "All available nodes expands per user to only the proxies that account has access to.": {
-    "en": "All available nodes expands per user to only the proxies that account has access to.",
-    "zh-CN": "“全部可用节点”会按账号实际权限展开为该用户可访问的代理。"
-  },
-  "Automatic latency test groups are currently disabled.": {
-    "en": "Automatic latency test groups are currently disabled.",
-    "zh-CN": "自动延迟测速组当前已禁用。"
-  },
-  "Select at least one option for the proxy group.": {
-    "en": "Select at least one option for the proxy group.",
-    "zh-CN": "请至少为策略组选择一个选项。"
-  },
-  "Active options": {
-    "en": "Active options",
-    "zh-CN": "已启用选项"
-  },
-  "Inactive options": {
-    "en": "Inactive options",
-    "zh-CN": "未启用选项"
-  },
-  "Default": {
-    "en": "Default",
-    "zh-CN": "默认"
-  },
-  "Drag options here to enable": {
-    "en": "Drag options here to enable",
-    "zh-CN": "将选项拖放到此处以启用"
-  },
-  "Drag options here to disable": {
-    "en": "Drag options here to disable",
-    "zh-CN": "将选项拖放到此处以停用"
-  },
-  "Drag options between Active and Inactive, or drag within Active to reorder. The first active option is selected by default. All available nodes expands to every proxy each user has access to.": {
-    "en": "Drag options between Active and Inactive, or drag within Active to reorder. The first active option is selected by default. All available nodes expands to every proxy each user has access to.",
-    "zh-CN": "在已启用和未启用之间拖放选项，或在已启用列表内拖动排序。排在第一位的已启用选项将作为默认选择。“全部可用节点”会展开为每位用户有权限访问的所有代理。"
-  },
-  "All unmatched traffic": {
-    "en": "All unmatched traffic",
-    "zh-CN": "所有未匹配的流量"
-  },
-  "Fallback rule": {
-    "en": "Fallback rule",
-    "zh-CN": "兜底规则"
-  },
-  "Edit FINAL policy": {
-    "en": "Edit FINAL policy",
-    "zh-CN": "编辑 FINAL 策略"
-  },
-  "Applies to all traffic that does not match any rule above. This rule always stays last.": {
-    "en": "Applies to all traffic that does not match any rule above. This rule always stays last.",
-    "zh-CN": "匹配以上规则均未命中的所有流量。此规则始终固定在最后。"
-  },
-  "Private / LAN": {
-    "en": "Private / LAN",
-    "zh-CN": "私有 / 局域网 IP"
-  },
-  "RFC 1918, loopback & link-local": {
-    "en": "RFC 1918, loopback & link-local",
-    "zh-CN": "RFC 1918、回环与链路本地地址"
-  },
-  "Matches private and local network IP addresses (RFC 1918, loopback, link-local, and IPv6 ULA).": {
-    "en": "Matches private and local network IP addresses (RFC 1918, loopback, link-local, and IPv6 ULA).",
-    "zh-CN": "匹配私有与本地局域网 IP 地址（RFC 1918、本地回环、链路本地及 IPv6 ULA）。"
-  },
-  "When no earlier rule matches": {
-    "en": "When no earlier rule matches",
-    "zh-CN": "未匹配前置规则时"
-  },
-  "When no conditional Link matches": {
-    "en": "When no conditional Link matches",
-    "zh-CN": "未匹配条件链接时"
-  },
-  "Inactive Link": {
-    "en": "Inactive Link",
-    "zh-CN": "未激活链接"
-  },
-  "Add a match rule": {
-    "en": "Add a match rule",
-    "zh-CN": "请添加匹配规则"
-  },
-  "All Traffic": {
-    "en": "All Traffic",
-    "zh-CN": "全部流量"
-  },
-  "Address": {
-    "en": "Address",
-    "zh-CN": "地址"
-  },
-  "Admin Console": {
-    "en": "Admin Console",
-    "zh-CN": "管理后台"
-  },
-  "Administrator Proxy Access is disabled.": {
-    "en": "Administrator Proxy Access is disabled.",
-    "zh-CN": "管理员代理权限未开启。"
-  },
-  "Copy URI": {
-    "en": "Copy URI",
-    "zh-CN": "复制节点链接"
-  },
-  "Copy this URI to import only this node directly without using a subscription link.": {
-    "en": "Copy this URI to import only this node directly without using a subscription link.",
-    "zh-CN": "复制此链接即可单独导入该节点，无需使用订阅链接。"
-  },
-  "Enable Administrator Proxy Access in Settings to view your personal subscriptions and nodes here.": {
-    "en": "Enable Administrator Proxy Access in Settings to view your personal subscriptions and nodes here.",
-    "zh-CN": "在“设置”中开启“管理员代理权限”后，即可在此查看您的个人订阅和节点信息。"
-  },
-  "No Proxy Nodes are assigned to this account yet.": {
-    "en": "No Proxy Nodes are assigned to this account yet.",
-    "zh-CN": "此账号暂未分配任何代理节点。"
-  },
-  "No import URI is currently available for this node.": {
-    "en": "No import URI is currently available for this node.",
-    "zh-CN": "该节点当前暂无可用的导入链接。"
-  },
-  "No nodes match your filter.": {
-    "en": "No nodes match your filter.",
-    "zh-CN": "没有匹配筛选条件的节点。"
-  },
-  "Open Settings": {
-    "en": "Open Settings",
-    "zh-CN": "前往设置"
-  },
-  "Overview": {
-    "en": "Overview",
-    "zh-CN": "概览"
-  },
-  "Portal": {
-    "en": "Portal",
-    "zh-CN": "用户门户"
-  },
-  "Portal navigation": {
-    "en": "Portal navigation",
-    "zh-CN": "门户导航"
-  },
-  "Search nodes by name, protocol, or address": {
-    "en": "Search nodes by name, protocol, or address",
-    "zh-CN": "按节点名称、协议或地址搜索"
-  },
-  "Single-Node URI": {
-    "en": "Single-Node URI",
-    "zh-CN": "单节点导入链接"
-  },
-  "View Nodes": {
-    "en": "View Nodes",
-    "zh-CN": "查看全部节点"
-  },
-  "%s will be signed out everywhere. The current password will stop working and a new invitation will be created.": {
-    "en": "%s will be signed out everywhere. The current password will stop working and a new invitation will be created.",
-    "zh-CN": "%s 将在所有设备上退出登录。当前密码将立即失效，并生成新的邀请链接。"
-  },
-  "Active public addresses used for relays and client subscriptions.": {
-    "en": "Active public addresses used for relays and client subscriptions.",
-    "zh-CN": "用于中继连接与客户端订阅的当前公网地址。"
-  },
-  "Address overrides saved.": {
-    "en": "Address overrides saved.",
-    "zh-CN": "已保存地址覆盖。"
-  },
-  "Advanced options": {
-    "en": "Advanced options",
-    "zh-CN": "高级选项"
-  },
-  "Agent update requested.": {
-    "en": "Agent update requested.",
-    "zh-CN": "已请求更新节点端。"
-  },
-  "Agent updates queued.": {
-    "en": "Agent updates queued.",
-    "zh-CN": "已将节点端更新加入队列。"
-  },
-  "Back to Relay": {
-    "en": "Back to Relay",
-    "zh-CN": "返回中继设置"
-  },
-  "Branch deleted.": {
-    "en": "Branch deleted.",
-    "zh-CN": "已删除分支。"
-  },
-  "Branch duplicated.": {
-    "en": "Branch duplicated.",
-    "zh-CN": "已复制分支。"
-  },
-  "Branch order updated.": {
-    "en": "Branch order updated.",
-    "zh-CN": "已更新分支顺序。"
-  },
-  "Branch sections": {
-    "en": "Branch sections",
-    "zh-CN": "分支分区"
-  },
-  "Confirm delete": {
-    "en": "Confirm delete",
-    "zh-CN": "确认删除"
-  },
-  "Confirm revoke": {
-    "en": "Confirm revoke",
-    "zh-CN": "确认撤销"
-  },
-  "Connectivity mode saved.": {
-    "en": "Connectivity mode saved.",
-    "zh-CN": "已保存连接模式。"
-  },
-  "Destination replaced.": {
-    "en": "Destination replaced.",
-    "zh-CN": "已替换目标服务器。"
-  },
-  "Entrance listener saved.": {
-    "en": "Entrance listener saved.",
-    "zh-CN": "已保存入口监听器。"
-  },
-  "Entrance server updated.": {
-    "en": "Entrance server updated.",
-    "zh-CN": "已更新入口服务器。"
-  },
-  "Fleet Updates": {
-    "en": "Fleet Updates",
-    "zh-CN": "批量更新"
-  },
-  "Hop moved.": {
-    "en": "Hop moved.",
-    "zh-CN": "已移动跳点。"
-  },
-  "Network & Domains": {
-    "en": "Network & Domains",
-    "zh-CN": "网络与域名"
-  },
-  "Pick an unused port on this Server": {
-    "en": "Pick an unused port on this Server",
-    "zh-CN": "在此服务器上随机选择未占用端口"
-  },
-  "Pool entry deleted.": {
-    "en": "Pool entry deleted.",
-    "zh-CN": "已删除节点池条目。"
-  },
-  "Pool entry saved.": {
-    "en": "Pool entry saved.",
-    "zh-CN": "已保存节点池条目。"
-  },
-  "Proxy group created.": {
-    "en": "Proxy group created.",
-    "zh-CN": "已创建代理组。"
-  },
-  "Proxy group saved.": {
-    "en": "Proxy group saved.",
-    "zh-CN": "已保存代理组。"
-  },
-  "Random": {
-    "en": "Random",
-    "zh-CN": "随机端口"
-  },
-  "Relay & Destination": {
-    "en": "Relay & Destination",
-    "zh-CN": "中继与目标"
-  },
-  "Relay settings saved.": {
-    "en": "Relay settings saved.",
-    "zh-CN": "已保存中继设置。"
-  },
-  "Replace & Remove": {
-    "en": "Replace & Remove",
-    "zh-CN": "替换与移除"
-  },
-  "Routing": {
-    "en": "Routing",
-    "zh-CN": "路由规则"
-  },
-  "Routing mode saved.": {
-    "en": "Routing mode saved.",
-    "zh-CN": "已保存路由模式。"
-  },
-  "Rule added.": {
-    "en": "Rule added.",
-    "zh-CN": "已添加规则。"
-  },
-  "Rule deleted.": {
-    "en": "Rule deleted.",
-    "zh-CN": "已删除规则。"
-  },
-  "Rule saved.": {
-    "en": "Rule saved.",
-    "zh-CN": "已保存规则。"
-  },
-  "Saved.": {
-    "en": "Saved.",
-    "zh-CN": "已保存。"
-  },
-  "Server renamed.": {
-    "en": "Server renamed.",
-    "zh-CN": "已重命名服务器。"
-  },
-  "Server sections": {
-    "en": "Server sections",
-    "zh-CN": "服务器分区"
-  },
-  "Software & Updates": {
-    "en": "Software & Updates",
-    "zh-CN": "软件与更新"
-  },
-  "Some pool entries were skipped:": {
-    "en": "Some pool entries were skipped:",
-    "zh-CN": "部分节点池条目已跳过："
-  },
-  "Subscription domains saved.": {
-    "en": "Subscription domains saved.",
-    "zh-CN": "已保存订阅域名。"
-  },
-  "sing-box update scheduled.": {
-    "en": "sing-box update scheduled.",
-    "zh-CN": "已安排 sing-box 更新。"
-  },
-  "sing-box updates queued.": {
-    "en": "sing-box updates queued.",
-    "zh-CN": "已将 sing-box 更新加入队列。"
-  },
-  "not detected": {
-    "en": "not detected",
-    "zh-CN": "未检测到"
-  },
-  "unknown version": {
-    "en": "unknown version",
-    "zh-CN": "未知版本"
-  },
-  "Value": {
-    "en": "Value",
-    "zh-CN": "匹配值"
-  },
-  "Single match value": {
-    "en": "Single match value",
-    "zh-CN": "单个匹配值"
-  },
-  "Enter a single value per branch.": {
-    "en": "Enter a single value per branch.",
-    "zh-CN": "每条分支仅填写一个匹配值。"
   }
 }

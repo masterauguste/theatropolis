@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"reflect"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/text/cases"
@@ -125,6 +127,10 @@ type proxyTreeHopView struct {
 	ID                      string
 	Name                    string
 	AgentID                 string
+	InterfaceV4             []string
+	InterfaceV6             []string
+	OutboundV4              string
+	OutboundV6              string
 	URL                     string
 	IsEntrance              bool
 	Deleted                 bool
@@ -184,6 +190,7 @@ type proxyTreeLinkView struct {
 	Latency                 linkLatencyView
 	HistoryURL              string
 	ProbeURL                string
+	PeeringProbeURL         string
 	DestinationAgentOptions []agentOptionView
 }
 
@@ -307,6 +314,8 @@ type agentOptionView struct {
 	LatencyDetail  string
 	LatencyStatus  string
 	LatencyLinkIDs string
+	InterfaceV4    []string
+	InterfaceV6    []string
 }
 
 type endpointView struct {
@@ -317,6 +326,9 @@ type endpointView struct {
 	Protocol          string
 	ProtocolLabel     string
 	Listen            string
+	ListenV4          string
+	ListenV6          string
+	SourceAddress     string
 	ListenPort        int
 	Family            string
 	Method            string
@@ -342,6 +354,8 @@ type listenerOptionView struct {
 	Protocol        string
 	ProtocolLabel   string
 	Listen          string
+	ListenV4        string
+	ListenV6        string
 	ListenPort      int
 	Method          string
 	MuxPadding      bool
@@ -453,12 +467,23 @@ func (h *Handler) newProxyNodePage(response http.ResponseWriter, request *http.R
 }
 
 func (h *Handler) createProxyNode(response http.ResponseWriter, request *http.Request) {
-	_, form, ok := h.authorizeProxyMutation(response, request, append([]string{"name", "agent_id", "terminal"}, endpointFormFields...)...)
+	required := append([]string{"name", "agent_id", "terminal"}, endpointFormFields...)
+	_, form, ok := h.authorizeProxyMutationWithOptional(response, request, required, "listen_v4", "listen_v6", "outbound_v4", "outbound_v6")
 	if !ok {
 		return
 	}
 	endpoint, err := parseEndpointForm(form)
 	if err != nil {
+		writeUserError(response, err.Error(), http.StatusBadRequest)
+		return
+	}
+	agentID := strings.TrimSpace(form.Get("agent_id"))
+	if err := h.validateAgentInterfaceIPs(agentID, endpoint.ListenV4, endpoint.ListenV6, "inbound"); err != nil {
+		writeUserError(response, err.Error(), http.StatusBadRequest)
+		return
+	}
+	outboundV4, outboundV6 := strings.TrimSpace(form.Get("outbound_v4")), strings.TrimSpace(form.Get("outbound_v6"))
+	if err := h.validateAgentInterfaceIPs(agentID, outboundV4, outboundV6, "outbound"); err != nil {
 		writeUserError(response, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -471,7 +496,8 @@ func (h *Handler) createProxyNode(response http.ResponseWriter, request *http.Re
 	if !h.applyProxyTopologyMutation(response, func() error {
 		var err error
 		node, err = h.proxyNodes.CreateProxyNode(proxynode.CreateProxyNodeInput{
-			Name: form.Get("name"), RootAgent: form.Get("agent_id"), Entrance: endpoint, Final: terminal,
+			Name: form.Get("name"), RootAgent: agentID, Entrance: endpoint,
+			OutboundV4: outboundV4, OutboundV6: outboundV6, Final: terminal,
 		})
 		return err
 	}) {
@@ -656,7 +682,7 @@ func (h *Handler) proxyEntrancePage(response http.ResponseWriter, request *http.
 }
 
 func (h *Handler) updateProxyEntrance(response http.ResponseWriter, request *http.Request) {
-	_, form, ok := h.authorizeProxyMutation(response, request, endpointFormFields...)
+	_, form, ok := h.authorizeProxyMutationWithOptional(response, request, endpointFormFields, "listen_v4", "listen_v6", "outbound_v4", "outbound_v6")
 	if !ok {
 		return
 	}
@@ -671,7 +697,23 @@ func (h *Handler) updateProxyEntrance(response http.ResponseWriter, request *htt
 		writeUserError(response, err.Error(), http.StatusBadRequest)
 		return
 	}
+	rootHop, _ := proxyHop(node, node.Entrance.HopID)
+	if err := h.validateAgentInterfaceIPs(rootHop.AgentID, endpoint.ListenV4, endpoint.ListenV6, "inbound"); err != nil {
+		writeUserError(response, err.Error(), http.StatusBadRequest)
+		return
+	}
+	hasOutbound := form.Has("outbound_v4") || form.Has("outbound_v6")
+	outboundV4, outboundV6 := strings.TrimSpace(form.Get("outbound_v4")), strings.TrimSpace(form.Get("outbound_v6"))
+	if hasOutbound {
+		if err := h.validateAgentInterfaceIPs(rootHop.AgentID, outboundV4, outboundV6, "outbound"); err != nil {
+			writeUserError(response, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	if !h.applyProxyTopologyMutation(response, func() error {
+		if hasOutbound {
+			return h.proxyNodes.UpdateEntranceWithOutbound(id, endpoint, outboundV4, outboundV6)
+		}
 		return h.proxyNodes.UpdateEntrance(id, endpoint)
 	}) {
 		return
@@ -701,7 +743,7 @@ func (h *Handler) proxyHopPage(response http.ResponseWriter, request *http.Reque
 }
 
 func (h *Handler) updateProxyHop(response http.ResponseWriter, request *http.Request) {
-	_, form, ok := h.authorizeProxyMutation(response, request, "agent_id")
+	_, form, ok := h.authorizeProxyMutationWithOptional(response, request, []string{"agent_id"}, "listen_v4", "listen_v6", "outbound_v4", "outbound_v6")
 	if !ok {
 		return
 	}
@@ -723,8 +765,27 @@ func (h *Handler) updateProxyHop(response http.ResponseWriter, request *http.Req
 			return
 		}
 	}
+	hasListen := form.Has("listen_v4") || form.Has("listen_v6")
+	hasOutbound := form.Has("outbound_v4") || form.Has("outbound_v6")
+	listenV4, listenV6 := strings.TrimSpace(form.Get("listen_v4")), strings.TrimSpace(form.Get("listen_v6"))
+	outboundV4, outboundV6 := strings.TrimSpace(form.Get("outbound_v4")), strings.TrimSpace(form.Get("outbound_v6"))
+	if hasListen {
+		if err := h.validateAgentInterfaceIPs(targetAgent, listenV4, listenV6, "inbound"); err != nil {
+			writeUserError(response, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	if hasOutbound {
+		if err := h.validateAgentInterfaceIPs(targetAgent, outboundV4, outboundV6, "outbound"); err != nil {
+			writeUserError(response, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	isEntrance := hopID == node.Entrance.HopID
 	if !h.applyProxyTopologyMutation(response, func() error {
+		if hasListen || hasOutbound {
+			return h.proxyNodes.UpdateHopNetwork(nodeID, hopID, targetAgent, listenV4, listenV6, outboundV4, outboundV6, hasListen)
+		}
 		return h.proxyNodes.MoveHop(nodeID, hopID, targetAgent)
 	}) {
 		return
@@ -738,15 +799,42 @@ func (h *Handler) updateProxyHop(response http.ResponseWriter, request *http.Req
 
 func (h *Handler) addProxyLink(response http.ResponseWriter, request *http.Request) {
 	fields := append([]string{"match", "values", "child_agent", "child_terminal"}, endpointFormFields...)
-	_, form, ok := h.authorizeProxyMutation(response, request, fields...)
+	_, form, ok := h.authorizeProxyMutationWithOptional(response, request, fields, "listen_v4", "listen_v6", "source_address", "child_outbound_v4", "child_outbound_v6")
 	if !ok {
 		return
 	}
 	nodeID, hopID := request.PathValue("proxy_id"), request.PathValue("hop_id")
+	node, exists := h.proxyNodes.ProxyNode(nodeID)
+	if !exists {
+		http.NotFound(response, request)
+		return
+	}
+	parentHop, exists := proxyHop(node, hopID)
+	if !exists {
+		http.NotFound(response, request)
+		return
+	}
 	match := proxynode.MatchType(form.Get("match"))
 	values := parseProxyRuleValues(match, form.Get("values"))
 	endpoint, err := parseEndpointForm(form)
 	if err != nil {
+		writeUserError(response, err.Error(), http.StatusBadRequest)
+		return
+	}
+	childAgent := strings.TrimSpace(form.Get("child_agent"))
+	if err := h.validateAgentInterfaceIPs(childAgent, endpoint.ListenV4, endpoint.ListenV6, "inbound"); err != nil {
+		writeUserError(response, err.Error(), http.StatusBadRequest)
+		return
+	}
+	sourceAddress := strings.TrimSpace(form.Get("source_address"))
+	if sourceAddress != "" {
+		if err := h.validateAgentSingleInterfaceIP(parentHop.AgentID, sourceAddress, "source"); err != nil {
+			writeUserError(response, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	childOutboundV4, childOutboundV6 := strings.TrimSpace(form.Get("child_outbound_v4")), strings.TrimSpace(form.Get("child_outbound_v6"))
+	if err := h.validateAgentInterfaceIPs(childAgent, childOutboundV4, childOutboundV6, "outbound"); err != nil {
 		writeUserError(response, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -758,7 +846,10 @@ func (h *Handler) addProxyLink(response http.ResponseWriter, request *http.Reque
 	if !h.applyProxyTopologyMutation(response, func() error {
 		_, _, _, err = h.proxyNodes.AddBranch(nodeID, proxynode.AddBranchInput{
 			AddLinkInput: proxynode.AddLinkInput{
-				ParentHopID: hopID, ChildAgent: form.Get("child_agent"), Endpoint: endpoint, Final: terminal,
+				ParentHopID: hopID, ChildAgent: childAgent,
+				ChildOutboundV4: childOutboundV4, ChildOutboundV6: childOutboundV6,
+				SourceAddress: sourceAddress,
+				Endpoint:      endpoint, Final: terminal,
 			},
 			Match: match, Values: values,
 		})
@@ -872,7 +963,7 @@ func (h *Handler) proxyLinkPage(response http.ResponseWriter, request *http.Requ
 }
 
 func (h *Handler) updateProxyLink(response http.ResponseWriter, request *http.Request) {
-	_, form, ok := h.authorizeProxyMutation(response, request, endpointFormFields...)
+	_, form, ok := h.authorizeProxyMutationWithOptional(response, request, endpointFormFields, "listen_v4", "listen_v6", "source_address", "child_agent")
 	if !ok {
 		return
 	}
@@ -892,7 +983,35 @@ func (h *Handler) updateProxyLink(response http.ResponseWriter, request *http.Re
 		writeUserError(response, err.Error(), http.StatusBadRequest)
 		return
 	}
+	parentHop, _ := proxyHop(node, link.ParentHopID)
+	childHop, _ := proxyHop(node, link.ChildHopID)
+	targetAgent := strings.TrimSpace(form.Get("child_agent"))
+	if targetAgent == "" {
+		targetAgent = childHop.AgentID
+	}
+	if targetAgent != childHop.AgentID && link.Endpoint.TLS.Mode == proxynode.TLSModeFiles {
+		writeUserError(response, "legacy file certificate endpoints cannot move to another Agent", http.StatusBadRequest)
+		return
+	}
+	if err := h.validateAgentInterfaceIPs(targetAgent, endpoint.ListenV4, endpoint.ListenV6, "inbound"); err != nil {
+		writeUserError(response, err.Error(), http.StatusBadRequest)
+		return
+	}
+	hasSource := form.Has("source_address")
+	sourceAddress := link.SourceAddress
+	if hasSource {
+		sourceAddress = strings.TrimSpace(form.Get("source_address"))
+		if sourceAddress != "" {
+			if err := h.validateAgentSingleInterfaceIP(parentHop.AgentID, sourceAddress, "source"); err != nil {
+				writeUserError(response, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+	}
 	if !h.applyProxyTopologyMutation(response, func() error {
+		if targetAgent != childHop.AgentID || hasSource {
+			return h.proxyNodes.UpdateLinkWithDestinationAgent(nodeID, linkID, targetAgent, sourceAddress, endpoint)
+		}
 		return h.proxyNodes.UpdateLink(nodeID, linkID, endpoint)
 	}) {
 		return
@@ -902,7 +1021,7 @@ func (h *Handler) updateProxyLink(response http.ResponseWriter, request *http.Re
 
 func (h *Handler) updateProxyLinkDestination(response http.ResponseWriter, request *http.Request) {
 	fields := append([]string{"agent_id", "terminal", "confirm_replace"}, endpointFormFields...)
-	_, form, ok := h.authorizeProxyMutation(response, request, fields...)
+	_, form, ok := h.authorizeProxyMutationWithOptional(response, request, fields, "listen_v4", "listen_v6")
 	if !ok {
 		return
 	}
@@ -912,6 +1031,10 @@ func (h *Handler) updateProxyLinkDestination(response http.ResponseWriter, reque
 	}
 	endpoint, err := parseEndpointForm(form)
 	if err != nil {
+		writeUserError(response, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := h.validateAgentInterfaceIPs(strings.TrimSpace(form.Get("agent_id")), endpoint.ListenV4, endpoint.ListenV6, "inbound"); err != nil {
 		writeUserError(response, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -2099,6 +2222,217 @@ func (h *Handler) proxyLatencyProbe(response http.ResponseWriter, request *http.
 	_ = json.NewEncoder(response).Encode(view)
 }
 
+type peeringProbePairView struct {
+	Source      string `json:"source"`
+	Target      string `json:"target"`
+	TargetLocal bool   `json:"target_local"`
+	Family      string `json:"family"`
+	Status      string `json:"status"`
+	Label       string `json:"label"`
+	DurationMs  int64  `json:"duration_ms"`
+}
+
+type peeringProbeResponseView struct {
+	ParentOnline bool                   `json:"parent_online"`
+	ReverseOnly  bool                   `json:"reverse_only"`
+	Pairs        []peeringProbePairView `json:"pairs"`
+}
+
+func (h *Handler) proxyHopPeeringProbe(response http.ResponseWriter, request *http.Request) {
+	_, form, ok := h.authorizeProxyMutation(response, request, "agent_id")
+	if !ok {
+		return
+	}
+	node, ok := h.loadProxyNode(response, request)
+	if !ok {
+		return
+	}
+	parent, exists := proxyHop(node, request.PathValue("hop_id"))
+	if !exists {
+		http.NotFound(response, request)
+		return
+	}
+	h.proxyPeeringProbe(response, request, parent.AgentID, form)
+}
+
+func (h *Handler) proxyLinkPeeringProbe(response http.ResponseWriter, request *http.Request) {
+	_, form, ok := h.authorizeProxyMutation(response, request, "agent_id")
+	if !ok {
+		return
+	}
+	node, ok := h.loadProxyNode(response, request)
+	if !ok {
+		return
+	}
+	link, exists := proxyLink(node, request.PathValue("link_id"))
+	if !exists {
+		http.NotFound(response, request)
+		return
+	}
+	parent, exists := proxyHop(node, link.ParentHopID)
+	if !exists {
+		http.NotFound(response, request)
+		return
+	}
+	h.proxyPeeringProbe(response, request, parent.AgentID, form)
+}
+
+func (h *Handler) proxyPeeringProbe(response http.ResponseWriter, request *http.Request, parentAgent string, form url.Values) {
+	targetAgent := strings.TrimSpace(form.Get("agent_id"))
+	if h.controller == nil || h.controller.PoolRegistry() == nil || !h.enrolledAgent(targetAgent) {
+		writeUserError(response, "target Agent is unavailable", http.StatusBadRequest)
+		return
+	}
+	if h.proxyNodes != nil && h.proxyNodes.AgentReverseOnly(targetAgent) {
+		response.Header().Set("Content-Type", "application/json")
+		response.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(response).Encode(peeringProbeResponseView{
+			ParentOnline: h.sessions.IsOnline(parentAgent),
+			ReverseOnly:  true,
+			Pairs:        []peeringProbePairView{},
+		})
+		return
+	}
+	registry := h.controller.PoolRegistry()
+	parentV4, parentV6 := registry.InterfaceAddresses(parentAgent)
+	childV4, childV6 := registry.InterfaceAddresses(targetAgent)
+
+	const maxPeeringPairs = 32
+	pairs := make([]peeringProbePairView, 0)
+	addFamilyPairs := func(family string, pAddrs, cAddrs []string, kind pool.Family) {
+		targets := cAddrs
+		targetLocal := true
+		if len(targets) == 0 {
+			if fallback, ok := registry.AgentAddressForFamily(targetAgent, kind); ok {
+				targets = []string{fallback}
+				targetLocal = false
+			}
+		}
+		if len(targets) == 0 {
+			return
+		}
+		sources := pAddrs
+		if len(sources) == 0 {
+			sources = []string{""}
+		}
+		for _, src := range sources {
+			for _, dst := range targets {
+				if len(pairs) >= maxPeeringPairs {
+					return
+				}
+				pairs = append(pairs, peeringProbePairView{
+					Source:      src,
+					Target:      dst,
+					TargetLocal: targetLocal,
+					Family:      family,
+					Status:      "pending",
+					Label:       "—",
+					DurationMs:  -1,
+				})
+			}
+		}
+	}
+	addFamilyPairs("ipv4", parentV4, childV4, pool.FamilyIPv4)
+	addFamilyPairs("ipv6", parentV6, childV6, pool.FamilyIPv6)
+
+	parentOnline := h.sessions.IsOnline(parentAgent)
+	if parentOnline && len(pairs) > 0 {
+		ctx, cancel := context.WithTimeout(request.Context(), 4*time.Second)
+		defer cancel()
+		sem := make(chan struct{}, 8)
+		samples := make([]control.LinkLatencyState, len(pairs))
+		hasSample := make([]bool, len(pairs))
+		var wg sync.WaitGroup
+		for index := range pairs {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				select {
+				case sem <- struct{}{}:
+					defer func() { <-sem }()
+				case <-ctx.Done():
+					return
+				}
+				pair := pairs[idx]
+				sample, err := h.controller.RequestLinkLatencyProbe(ctx, parentAgent, control.LinkLatencyProbeTarget{
+					Address:       pair.Target,
+					SourceAddress: pair.Source,
+					Port:          control.PeerLatencyListenPort,
+					ProbeType:     "tcp",
+				})
+				if err != nil {
+					pairs[idx].Status = "unreachable"
+					pairs[idx].Label = "Unavailable"
+					pairs[idx].DurationMs = -1
+					return
+				}
+				samples[idx] = sample
+				hasSample[idx] = true
+				view := linkLatencyViewFromSample(sample, h.now())
+				pairs[idx].Status = view.Status
+				pairs[idx].Label = view.Label
+				if sample.Responded {
+					pairs[idx].DurationMs = sample.Duration.Milliseconds()
+				} else {
+					pairs[idx].DurationMs = -1
+				}
+			}(index)
+		}
+		wg.Wait()
+		var bestSample control.LinkLatencyState
+		haveBestSample := false
+		for idx := range samples {
+			if !hasSample[idx] {
+				continue
+			}
+			if !haveBestSample || betterLatencySample(samples[idx], bestSample) {
+				bestSample = samples[idx]
+				haveBestSample = true
+			}
+		}
+		if haveBestSample {
+			h.controller.RecordPeerLatency(parentAgent, targetAgent, bestSample)
+		}
+	}
+
+	statusRank := func(status string) int {
+		switch status {
+		case "reachable":
+			return 0
+		case "reference":
+			return 1
+		case "pending":
+			return 2
+		default:
+			return 3
+		}
+	}
+	sort.SliceStable(pairs, func(i, j int) bool {
+		ri, rj := statusRank(pairs[i].Status), statusRank(pairs[j].Status)
+		if ri != rj {
+			return ri < rj
+		}
+		if pairs[i].DurationMs >= 0 && pairs[j].DurationMs >= 0 && pairs[i].DurationMs != pairs[j].DurationMs {
+			return pairs[i].DurationMs < pairs[j].DurationMs
+		}
+		if pairs[i].Family != pairs[j].Family {
+			return pairs[i].Family < pairs[j].Family
+		}
+		if pairs[i].Source != pairs[j].Source {
+			return pairs[i].Source < pairs[j].Source
+		}
+		return pairs[i].Target < pairs[j].Target
+	})
+
+	response.Header().Set("Content-Type", "application/json")
+	response.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(response).Encode(peeringProbeResponseView{
+		ParentOnline: parentOnline,
+		ReverseOnly:  false,
+		Pairs:        pairs,
+	})
+}
+
 func (h *Handler) enrolledAgent(agentID string) bool {
 	for _, agent := range h.registry.Snapshot(h.currentTime()) {
 		if agent.ID == agentID {
@@ -2307,6 +2641,9 @@ func (h *Handler) attachProxyTreeControls(node proxynode.ProxyNode, tree *proxyT
 	}
 	tree.ProxyID = node.ID
 	tree.Final = targetValue(hop.Final)
+	if h.controller != nil && h.controller.PoolRegistry() != nil {
+		tree.InterfaceV4, tree.InterfaceV6 = h.controller.PoolRegistry().InterfaceAddresses(hop.AgentID)
+	}
 	tree.AgentOptions = h.proxyAgentOptions(hop.AgentID)
 	if tree.IsEntrance {
 		tree.AgentOptions = h.proxyEntranceAgentOptions(hop.AgentID)
@@ -2360,12 +2697,15 @@ func (h *Handler) proxyDestinationAgentOptions(node proxynode.ProxyNode, parentH
 	}
 	parentAgent := hops[parentHopID]
 	type pathView struct {
-		latency linkLatencyView
-		links   []string
+		sample    control.LinkLatencyState
+		hasSample bool
+		fallback  linkLatencyView
+		links     []string
 	}
 	paths := make(map[string]pathView)
 	state := h.proxyNodes.Snapshot()
 	appliedNodes := state.AppliedProxyNodes
+	now := h.now()
 	for _, candidateNode := range state.ProxyNodes {
 		nodeHops := make(map[string]string, len(candidateNode.Hops))
 		for _, hop := range candidateNode.Hops {
@@ -2380,14 +2720,20 @@ func (h *Handler) proxyDestinationAgentOptions(node proxynode.ProxyNode, parentH
 			if candidateNode.ID == node.ID {
 				path.links = append(path.links, link.ID)
 			}
-			candidate := h.topologyLinkLatencyView(candidateNode, appliedNodes, link)
-			if path.latency.ObservedAt == "" || candidate.ObservedAt > path.latency.ObservedAt {
-				path.latency = candidate
+			if sample, ok := h.topologyLinkLatencySample(candidateNode, appliedNodes, link, now); ok {
+				if !path.hasSample || betterLatencySample(sample, path.sample) {
+					path.sample = sample
+					path.hasSample = true
+				}
+			} else {
+				candidate := h.topologyLinkLatencyView(candidateNode, appliedNodes, link)
+				if path.fallback.ObservedAt == "" || candidate.ObservedAt > path.fallback.ObservedAt {
+					path.fallback = candidate
+				}
 			}
 			paths[childAgent] = path
 		}
 	}
-	now := h.now()
 	for index := range options {
 		path, hasLink := paths[options[index].ID]
 		if hasLink && len(path.links) > 0 {
@@ -2403,23 +2749,45 @@ func (h *Handler) proxyDestinationAgentOptions(node proxynode.ProxyNode, parentH
 			probeSource, probeTarget = options[index].ID, parentAgent
 		}
 		peerSample, hasPeer := h.controller.PeerLatency(probeSource, probeTarget)
-		if hasPeer && now.Sub(peerSample.ObservedAt) <= 180*time.Second {
-			view := linkLatencyViewFromSample(peerSample, now)
+		freshPeer := hasPeer && now.Sub(peerSample.ObservedAt) <= 180*time.Second
+		freshLink := hasLink && path.hasSample
+		if freshPeer || freshLink {
+			var best control.LinkLatencyState
+			fromPeer := false
+			switch {
+			case freshPeer && freshLink:
+				if betterLatencySample(path.sample, peerSample) {
+					best = path.sample
+				} else {
+					best = peerSample
+					fromPeer = true
+				}
+			case freshPeer:
+				best = peerSample
+				fromPeer = true
+			default:
+				best = path.sample
+			}
+			view := linkLatencyViewFromSample(best, now)
 			options[index].LatencyStatus = view.Status
-			if view.Status == "unreachable" {
+			if view.Status == "unreachable" && fromPeer {
 				options[index].LatencyDetail = "Unavailable"
 			} else {
-				options[index].LatencyDetail = view.Label + " · TCP"
+				probeType := view.ProbeType
+				if probeType == "" {
+					probeType = "tcp"
+				}
+				options[index].LatencyDetail = view.Label + " · " + strings.ToUpper(probeType)
 			}
 			continue
 		}
-		if hasLink && path.latency.Label != "" && path.latency.Label != "—" {
-			options[index].LatencyStatus = path.latency.Status
-			probeType := path.latency.ProbeType
+		if hasLink && path.fallback.Label != "" && path.fallback.Label != "—" {
+			options[index].LatencyStatus = path.fallback.Status
+			probeType := path.fallback.ProbeType
 			if probeType == "" {
 				probeType = "tcp"
 			}
-			options[index].LatencyDetail = path.latency.Label + " · " + strings.ToUpper(probeType)
+			options[index].LatencyDetail = path.fallback.Label + " · " + strings.ToUpper(probeType)
 			continue
 		}
 		if hasPeer {
@@ -2431,6 +2799,47 @@ func (h *Handler) proxyDestinationAgentOptions(node proxynode.ProxyNode, parentH
 		options[index].LatencyStatus = "pending"
 	}
 	return options
+}
+
+func (h *Handler) topologyLinkLatencySample(node proxynode.ProxyNode, appliedNodes []proxynode.ProxyNode, link proxynode.Link, now time.Time) (control.LinkLatencyState, bool) {
+	if h.controller == nil || !proxyLinkMatchesAppliedPath(node, appliedNodes, link) {
+		return control.LinkLatencyState{}, false
+	}
+	parent, exists := proxyHop(node, link.ParentHopID)
+	if !exists {
+		return control.LinkLatencyState{}, false
+	}
+	sample, exists := h.controller.LinkLatency(parent.AgentID, proxynode.LinkOutboundTag(link.ID))
+	if !exists {
+		return control.LinkLatencyState{}, false
+	}
+	if !link.UpdatedAt.IsZero() && sample.ObservedAt.Before(link.UpdatedAt) {
+		return control.LinkLatencyState{}, false
+	}
+	if now.Sub(sample.ObservedAt) > 90*time.Second {
+		return control.LinkLatencyState{}, false
+	}
+	return sample, true
+}
+
+func betterLatencySample(candidate, current control.LinkLatencyState) bool {
+	rank := func(state control.LinkLatencyState) int {
+		if state.Connected {
+			return 2
+		}
+		if state.Responded {
+			return 1
+		}
+		return 0
+	}
+	candidateRank, currentRank := rank(candidate), rank(current)
+	if candidateRank != currentRank {
+		return candidateRank > currentRank
+	}
+	if candidateRank > 0 {
+		return candidate.Duration < current.Duration
+	}
+	return false
 }
 
 func buildProxyTree(node proxynode.ProxyNode) (*proxyTreeHopView, int, int) {
@@ -2476,7 +2885,8 @@ func buildProxyTreeWithNames(node proxynode.ProxyNode, displayName func(string) 
 			}
 		}
 		view := &proxyTreeHopView{
-			ProxyID: node.ID, ID: hop.ID, Name: displayName(hop.AgentID), AgentID: hop.AgentID, URL: proxyHopURL(node.ID, hop.ID),
+			ProxyID: node.ID, ID: hop.ID, Name: displayName(hop.AgentID), AgentID: hop.AgentID,
+			OutboundV4: hop.OutboundV4, OutboundV6: hop.OutboundV6, URL: proxyHopURL(node.ID, hop.ID),
 			IsEntrance: hop.ID == node.Entrance.HopID, IngressProtocol: ingressProtocol, IngressLabel: ingressLabel,
 			Fallback: fallback,
 		}
@@ -2507,12 +2917,15 @@ func buildProxyTreeWithNames(node proxynode.ProxyNode, displayName func(string) 
 				child := visit(link.ChildHopID, &link, proxyTreeConstraint{}, true)
 				childAgent := hops[link.ChildHopID].AgentID
 				ruleViews := proxyRuleViews(link.Rules, totalRules)
+				epView := endpointViewForAgent(link.Endpoint, childAgent)
+				epView.SourceAddress = link.SourceAddress
 				view.Children = append(view.Children, proxyTreeLinkView{
 					ID: link.ID, ParentHopID: link.ParentHopID, EditURL: proxyLinkURL(node.ID, link.ID), Protocol: protocolLabel(link.Endpoint.Protocol),
-					HistoryURL: proxyLinkURL(node.ID, link.ID) + "/latency-history",
-					ProbeURL:   proxyLinkURL(node.ID, link.ID) + "/latency-probe",
-					ListenPort: link.Endpoint.ListenPort, Listener: listenEndpointLabel(link.Endpoint.Listen, link.Endpoint.ListenPort),
-					Family: relayFamilyLabel(link.Endpoint.Family), Order: index + 1, Endpoint: endpointViewForAgent(link.Endpoint, childAgent),
+					HistoryURL:      proxyLinkURL(node.ID, link.ID) + "/latency-history",
+					ProbeURL:        proxyLinkURL(node.ID, link.ID) + "/latency-probe",
+					PeeringProbeURL: proxyLinkURL(node.ID, link.ID) + "/peering-probe",
+					ListenPort:      link.Endpoint.ListenPort, Listener: listenEndpointLabel(link.Endpoint.Listen, link.Endpoint.ListenPort),
+					Family:          relayFamilyLabel(link.Endpoint.Family), Order: index + 1, Endpoint: epView,
 					Rules: ruleViews, NewRule: proxyRuleView{Match: string(proxynode.MatchProtocol)}, Used: used,
 					Fallback: link.Fallback, CanMoveUp: index > 0 && !link.Fallback,
 					CanMoveDown: index+1 < len(children[hopID]) && !children[hopID][index+1].Fallback, Child: child,
@@ -2656,7 +3069,7 @@ func (h *Handler) membershipURIs(node proxynode.ProxyNode, remark string, member
 	if !ok || h.controller == nil || h.controller.PoolRegistry() == nil {
 		return nil
 	}
-	addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode)
+	addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode, node.Entrance.Endpoint)
 	result := make([]credentialURIView, 0, len(addresses))
 	for _, entry := range addresses {
 		if uri := membershipURI(node, remark, membership, entry.address); uri != "" {
@@ -2755,8 +3168,42 @@ func (h *Handler) loadProxyNode(response http.ResponseWriter, request *http.Requ
 	return node, true
 }
 
+func (h *Handler) validateAgentSingleInterfaceIP(agentID, addr, role string) error {
+	if addr == "" {
+		return nil
+	}
+	parsed, err := netip.ParseAddr(addr)
+	if err != nil {
+		return fmt.Errorf("selected %s IP must be a literal IP address", role)
+	}
+	parsed = parsed.Unmap()
+	if parsed.Is4() {
+		return h.validateAgentInterfaceIPs(agentID, parsed.String(), "", role)
+	}
+	return h.validateAgentInterfaceIPs(agentID, "", parsed.String(), role)
+}
+
+func (h *Handler) validateAgentInterfaceIPs(agentID, v4, v6, role string) error {
+	if v4 == "" && v6 == "" {
+		return nil
+	}
+	registry := h.controller.PoolRegistry()
+	if registry == nil {
+		return nil
+	}
+	ifV4, ifV6 := registry.InterfaceAddresses(agentID)
+	if v4 != "" && len(ifV4) > 0 && !slices.Contains(ifV4, v4) {
+		return fmt.Errorf("selected %s IPv4 must be one of this server's detected interface addresses", role)
+	}
+	if v6 != "" && len(ifV6) > 0 && !slices.Contains(ifV6, v6) {
+		return fmt.Errorf("selected %s IPv6 must be one of this server's detected interface addresses", role)
+	}
+	return nil
+}
+
 func (h *Handler) proxyAgentOptions(selected string) []agentOptionView {
 	snapshots := h.registry.Snapshot(h.currentTime())
+	registry := h.controller.PoolRegistry()
 	options := make([]agentOptionView, 0, len(snapshots)+1)
 	selectedFound := false
 	for _, snapshot := range snapshots {
@@ -2764,13 +3211,17 @@ func (h *Handler) proxyAgentOptions(selected string) []agentOptionView {
 			selectedFound = true
 		}
 		reverseOnly := h.proxyNodes != nil && h.proxyNodes.AgentReverseOnly(snapshot.ID)
+		var ifV4, ifV6 []string
+		if registry != nil {
+			ifV4, ifV6 = registry.InterfaceAddresses(snapshot.ID)
+		}
 		if snapshot.State != identity.AgentStateEnrolled {
 			if snapshot.ID == selected {
-				options = append(options, agentOptionView{ID: snapshot.ID, Name: snapshot.DisplayName, Selected: true, ReverseOnly: reverseOnly})
+				options = append(options, agentOptionView{ID: snapshot.ID, Name: snapshot.DisplayName, Selected: true, ReverseOnly: reverseOnly, InterfaceV4: ifV4, InterfaceV6: ifV6})
 			}
 			continue
 		}
-		options = append(options, agentOptionView{ID: snapshot.ID, Name: snapshot.DisplayName, Selected: snapshot.ID == selected, Online: h.sessions.IsOnline(snapshot.ID), ReverseOnly: reverseOnly})
+		options = append(options, agentOptionView{ID: snapshot.ID, Name: snapshot.DisplayName, Selected: snapshot.ID == selected, Online: h.sessions.IsOnline(snapshot.ID), ReverseOnly: reverseOnly, InterfaceV4: ifV4, InterfaceV6: ifV6})
 	}
 	if selected != "" && !selectedFound {
 		options = append(options, agentOptionView{ID: selected, Name: selected, Selected: true, Deleted: true})
@@ -2852,8 +3303,9 @@ func parseEndpointForm(form url.Values, current ...proxynode.Endpoint) (proxynod
 		return proxynode.Endpoint{}, errors.New("listen port must be a number")
 	}
 	endpoint := proxynode.Endpoint{
-		Protocol: proxynode.Protocol(form.Get("protocol")), Listen: form.Get("listen"), ListenPort: port,
-		Family: form.Get("family"),
+		Protocol: proxynode.Protocol(form.Get("protocol")), Listen: form.Get("listen"),
+		ListenV4: strings.TrimSpace(form.Get("listen_v4")), ListenV6: strings.TrimSpace(form.Get("listen_v6")),
+		ListenPort: port, Family: form.Get("family"),
 	}
 	switch endpoint.Protocol {
 	case proxynode.ProtocolShadowsocks:
@@ -2897,7 +3349,7 @@ func parseEndpointForm(form url.Values, current ...proxynode.Endpoint) (proxynod
 }
 
 func endpointViewFor(endpoint proxynode.Endpoint) endpointView {
-	view := endpointView{Protocol: string(endpoint.Protocol), ProtocolLabel: protocolLabel(endpoint.Protocol), Listen: endpoint.Listen, ListenPort: endpoint.ListenPort, Family: endpoint.Family, Method: endpoint.Method, TLSMode: string(endpoint.TLS.Mode), ServerName: endpoint.TLS.ServerName, Email: endpoint.TLS.Email, CertificatePath: endpoint.TLS.CertificatePath, KeyPath: endpoint.TLS.KeyPath, UpMbps: endpoint.UpMbps, DownMbps: endpoint.DownMbps, ObfsType: endpoint.ObfsType}
+	view := endpointView{Protocol: string(endpoint.Protocol), ProtocolLabel: protocolLabel(endpoint.Protocol), Listen: endpoint.Listen, ListenV4: endpoint.ListenV4, ListenV6: endpoint.ListenV6, ListenPort: endpoint.ListenPort, Family: endpoint.Family, Method: endpoint.Method, TLSMode: string(endpoint.TLS.Mode), ServerName: endpoint.TLS.ServerName, Email: endpoint.TLS.Email, CertificatePath: endpoint.TLS.CertificatePath, KeyPath: endpoint.TLS.KeyPath, UpMbps: endpoint.UpMbps, DownMbps: endpoint.DownMbps, ObfsType: endpoint.ObfsType}
 	if endpoint.Multiplex != nil {
 		view.MuxEnabled = endpoint.Multiplex.Enabled
 		view.MuxPadding = endpoint.Multiplex.Padding
@@ -2928,6 +3380,7 @@ func (h *Handler) proxyListenerOptions() []listenerOptionView {
 		view := listenerOptionView{
 			ID: preset.ID, AgentID: preset.AgentID, Protocol: string(endpoint.Protocol),
 			ProtocolLabel: protocolLabel(endpoint.Protocol), Listen: endpoint.Listen,
+			ListenV4: endpoint.ListenV4, ListenV6: endpoint.ListenV6,
 			ListenPort: endpoint.ListenPort, Method: endpoint.Method,
 			TLSMode: string(endpoint.TLS.Mode), ServerName: endpoint.TLS.ServerName,
 			Email: endpoint.TLS.Email, CertificatePath: endpoint.TLS.CertificatePath,
@@ -2942,7 +3395,11 @@ func (h *Handler) proxyListenerOptions() []listenerOptionView {
 				view.MuxBrutalDown = endpoint.Multiplex.Brutal.DownMbps
 			}
 		}
-		view.Label = fmt.Sprintf("%s · %s:%d · %d reference", view.ProtocolLabel, endpoint.Listen, endpoint.ListenPort, preset.ReferenceCount)
+		listenDisplay := endpoint.Listen
+		if endpoint.ListenV4 != "" || endpoint.ListenV6 != "" {
+			listenDisplay = strings.Join(proxynode.EndpointListenAddresses(endpoint), " + ")
+		}
+		view.Label = fmt.Sprintf("%s · %s:%d · %d reference", view.ProtocolLabel, listenDisplay, endpoint.ListenPort, preset.ReferenceCount)
 		if preset.ReferenceCount != 1 {
 			view.Label += "s"
 		}

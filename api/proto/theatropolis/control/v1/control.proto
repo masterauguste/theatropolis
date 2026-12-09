@@ -307,6 +307,7 @@ message LinkLatencyProbeCommand {
   string server_name = 5;
   string obfs_type = 6;
   string obfs_secret = 7;
+  string source_address = 8;
 }
 
 message LinkLatencyProbeReport {

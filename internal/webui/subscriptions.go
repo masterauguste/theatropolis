@@ -554,7 +554,7 @@ func (h *Handler) subscriptionViewAndProfile(userID string) (*userSubscriptionVi
 			}
 		}
 		if applied && hasRoot && membershipVisibleInSubscription(membership.DisabledReason) && h.controller.PoolRegistry() != nil {
-			addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode)
+			addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode, node.Entrance.Endpoint)
 			for _, address := range addresses {
 				name := node.Name
 				if len(addresses) > 1 {
@@ -623,9 +623,10 @@ type subscriptionAddress struct {
 	address string
 }
 
-func subscriptionAddresses(registry *pool.Registry, agentID string, mode proxynode.SubscriptionAddressMode) []subscriptionAddress {
+func subscriptionAddresses(registry *pool.Registry, agentID string, mode proxynode.SubscriptionAddressMode, endpoint proxynode.Endpoint) []subscriptionAddress {
 	result := make([]subscriptionAddress, 0, 2)
 	effectiveMode := proxynode.EffectiveSubscriptionAddressMode(mode)
+	pinnedListen := endpoint.ListenV4 != "" || endpoint.ListenV6 != ""
 	for _, candidate := range []struct {
 		family string
 		kind   pool.Family
@@ -636,12 +637,24 @@ func subscriptionAddresses(registry *pool.Registry, agentID string, mode proxyno
 		if effectiveMode == proxynode.SubscriptionAddressIPv6 && candidate.kind != pool.FamilyIPv6 {
 			continue
 		}
-		address := registry.SubscriptionDomainForFamily(agentID, candidate.kind)
-		if address == "" {
-			var exists bool
-			address, exists = registry.AgentAddressForFamily(agentID, candidate.kind)
-			if !exists {
+		var address string
+		if pinnedListen {
+			if candidate.kind == pool.FamilyIPv4 {
+				address = endpoint.ListenV4
+			} else {
+				address = endpoint.ListenV6
+			}
+			if address == "" {
 				continue
+			}
+		} else {
+			address = registry.SubscriptionDomainForFamily(agentID, candidate.kind)
+			if address == "" {
+				var exists bool
+				address, exists = registry.AgentAddressForFamily(agentID, candidate.kind)
+				if !exists {
+					continue
+				}
 			}
 		}
 		result = append(result, subscriptionAddress{family: candidate.family, address: address})

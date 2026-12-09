@@ -39,7 +39,7 @@ func TestSubscriptionAddressesPreferPerFamilyDomainsWithIPFallback(t *testing.T)
 	if err := registry.SetSubscriptionDomains("edge-1", "v4.edge.example", ""); err != nil {
 		t.Fatal(err)
 	}
-	addresses := subscriptionAddresses(registry, "edge-1", proxynode.SubscriptionAddressDual)
+	addresses := subscriptionAddresses(registry, "edge-1", proxynode.SubscriptionAddressDual, proxynode.Endpoint{})
 	want := []subscriptionAddress{{family: "IPv4", address: "v4.edge.example"}, {family: "IPv6", address: "2001:db8::9"}}
 	if len(addresses) != len(want) {
 		t.Fatalf("subscriptionAddresses() = %+v", addresses)
@@ -59,9 +59,21 @@ func TestSubscriptionDomainsPublishWithoutDiscoveredIPs(t *testing.T) {
 	if err := registry.SetSubscriptionDomains("edge-1", "v4.edge.example", "v6.edge.example"); err != nil {
 		t.Fatal(err)
 	}
-	addresses := subscriptionAddresses(registry, "edge-1", proxynode.SubscriptionAddressIPv6)
+	addresses := subscriptionAddresses(registry, "edge-1", proxynode.SubscriptionAddressIPv6, proxynode.Endpoint{})
 	if len(addresses) != 1 || addresses[0].family != "IPv6" || addresses[0].address != "v6.edge.example" {
 		t.Fatalf("subscriptionAddresses() = %+v", addresses)
+	}
+	pinned := subscriptionAddresses(registry, "edge-1", proxynode.SubscriptionAddressDual, proxynode.Endpoint{
+		ListenV4: "203.0.113.11", ListenV6: "2001:db8::11",
+	})
+	if len(pinned) != 2 || pinned[0].address != "203.0.113.11" || pinned[1].address != "2001:db8::11" {
+		t.Fatalf("pinned subscriptionAddresses() = %+v", pinned)
+	}
+	v4Only := subscriptionAddresses(registry, "edge-1", proxynode.SubscriptionAddressDual, proxynode.Endpoint{
+		ListenV4: "203.0.113.11",
+	})
+	if len(v4Only) != 1 || v4Only[0].family != "IPv4" || v4Only[0].address != "203.0.113.11" {
+		t.Fatalf("v4Only subscriptionAddresses() = %+v", v4Only)
 	}
 }
 

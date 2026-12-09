@@ -6,7 +6,7 @@ import "time"
 
 const (
 	SchemaID      = "theatropolis/proxy-node-state"
-	SchemaVersion = 20
+	SchemaVersion = 21
 
 	SystemAdministratorUserID   = "usr_theatropolis_admin00"
 	SystemAdministratorUserName = "Administrator"
@@ -225,6 +225,8 @@ type Entrance struct {
 type Endpoint struct {
 	Protocol   Protocol         `json:"protocol"`
 	Listen     string           `json:"listen"`
+	ListenV4   string           `json:"listen_v4,omitempty"`
+	ListenV6   string           `json:"listen_v6,omitempty"`
 	ListenPort int              `json:"listen_port"`
 	Family     string           `json:"family,omitempty"`
 	Method     string           `json:"method,omitempty"`
@@ -267,6 +269,8 @@ type Hop struct {
 	// are derived from AgentID; new mutations keep this field equal to AgentID.
 	Name        string    `json:"name"`
 	AgentID     string    `json:"agent_id"`
+	OutboundV4  string    `json:"outbound_v4,omitempty"`
+	OutboundV6  string    `json:"outbound_v6,omitempty"`
 	LegacyRules []Rule    `json:"rules,omitempty"`
 	Final       Target    `json:"final"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -274,13 +278,14 @@ type Hop struct {
 }
 
 type Link struct {
-	ID          string            `json:"id"`
-	ParentHopID string            `json:"parent_hop_id"`
-	ChildHopID  string            `json:"child_hop_id"`
-	Order       int               `json:"order"`
-	Rules       []Rule            `json:"rules,omitempty"`
-	Fallback    bool              `json:"fallback,omitempty"`
-	Endpoint    Endpoint          `json:"endpoint"`
+	ID            string            `json:"id"`
+	ParentHopID   string            `json:"parent_hop_id"`
+	ChildHopID    string            `json:"child_hop_id"`
+	Order         int               `json:"order"`
+	Rules         []Rule            `json:"rules,omitempty"`
+	Fallback      bool              `json:"fallback,omitempty"`
+	SourceAddress string            `json:"source_address,omitempty"`
+	Endpoint      Endpoint          `json:"endpoint"`
 	Credential  Credential        `json:"credential"`
 	WireGuard   *ReverseWireGuard `json:"wireguard,omitempty"`
 	CreatedAt   time.Time         `json:"created_at"`
@@ -407,17 +412,22 @@ type CustomRuleSet struct {
 type CreateProxyNodeInput struct {
 	Name string
 	// RootName is deprecated. Hop labels are derived from RootAgent.
-	RootName  string
-	RootAgent string
-	Entrance  Endpoint
-	Final     Target
+	RootName   string
+	RootAgent  string
+	Entrance   Endpoint
+	OutboundV4 string
+	OutboundV6 string
+	Final      Target
 }
 
 type AddLinkInput struct {
 	ParentHopID string
 	// ChildName is deprecated. Hop labels are derived from ChildAgent.
-	ChildName  string
-	ChildAgent string
+	ChildName       string
+	ChildAgent      string
+	ChildOutboundV4 string
+	ChildOutboundV6 string
+	SourceAddress   string
 	Endpoint   Endpoint
 	Final      Target
 }

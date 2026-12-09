@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,6 +83,7 @@ type probeRequest struct {
 }
 
 type testAgentController struct {
+	mu                  sync.Mutex
 	registry            *identity.Registry
 	sessions            testSessions
 	store               deployment.Store
@@ -105,6 +107,7 @@ type testAgentController struct {
 	migrationSkipped    int
 	linkLatencies       map[string]control.LinkLatencyState
 	peerLatencies       map[control.PeerLatencyKey]control.LinkLatencyState
+	linkProbeFunc       func(agentID string, target control.LinkLatencyProbeTarget) (control.LinkLatencyState, error)
 	linkProbeResult     control.LinkLatencyState
 	linkProbeErr        error
 	linkProbeAgent      string
@@ -114,16 +117,22 @@ type testAgentController struct {
 }
 
 func (c *testAgentController) LinkLatency(agentID, outboundTag string) (control.LinkLatencyState, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	value, exists := c.linkLatencies[agentID+"/"+outboundTag]
 	return value, exists
 }
 
 func (c *testAgentController) PeerLatency(sourceAgentID, targetAgentID string) (control.LinkLatencyState, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	value, exists := c.peerLatencies[control.PeerLatencyKey{SourceAgentID: sourceAgentID, TargetAgentID: targetAgentID}]
 	return value, exists
 }
 
 func (c *testAgentController) RecordPeerLatency(sourceAgentID, targetAgentID string, state control.LinkLatencyState) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.peerLatencies == nil {
 		c.peerLatencies = make(map[control.PeerLatencyKey]control.LinkLatencyState)
 	}
@@ -131,11 +140,20 @@ func (c *testAgentController) RecordPeerLatency(sourceAgentID, targetAgentID str
 }
 
 func (c *testAgentController) RequestLinkLatencyProbe(_ context.Context, agentID string, target control.LinkLatencyProbeTarget) (control.LinkLatencyState, error) {
-	c.linkProbeAgent = agentID
-	c.linkProbeAddress = target.Address
-	c.linkProbePort = target.Port
-	c.linkProbeType = target.ProbeType
-	return c.linkProbeResult, c.linkProbeErr
+	c.mu.Lock()
+	fn := c.linkProbeFunc
+	if fn == nil {
+		c.linkProbeAgent = agentID
+		c.linkProbeAddress = target.Address
+		c.linkProbePort = target.Port
+		c.linkProbeType = target.ProbeType
+	}
+	res, err := c.linkProbeResult, c.linkProbeErr
+	c.mu.Unlock()
+	if fn != nil {
+		return fn(agentID, target)
+	}
+	return res, err
 }
 
 func (c *testAgentController) QueueOnlineMasterMigration(_ context.Context, _ string, address string) (int, int, error) {

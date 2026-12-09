@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -86,6 +88,63 @@ type listenerMultiplexPolicy struct {
 	Brutal  *TCPBrutalConfig `json:"brutal,omitempty"`
 }
 
+// EndpointListenAddresses returns the concrete listen IP(s) for an endpoint.
+// When neither ListenV4 nor ListenV6 is set, it returns the single Listen
+// address (default "::").
+func EndpointListenAddresses(endpoint Endpoint) []string {
+	if endpoint.ListenV4 != "" || endpoint.ListenV6 != "" {
+		addrs := make([]string, 0, 2)
+		if endpoint.ListenV4 != "" {
+			addrs = append(addrs, endpoint.ListenV4)
+		}
+		if endpoint.ListenV6 != "" {
+			addrs = append(addrs, endpoint.ListenV6)
+		}
+		return addrs
+	}
+	listen := strings.TrimSpace(endpoint.Listen)
+	if listen == "" {
+		listen = "::"
+	}
+	return []string{listen}
+}
+
+func listenAddressesOverlap(left, right string) bool {
+	if left == right || left == "::" || right == "::" {
+		return true
+	}
+	leftAddr, leftErr := netip.ParseAddr(left)
+	rightAddr, rightErr := netip.ParseAddr(right)
+	if leftErr != nil || rightErr != nil {
+		return left == right
+	}
+	leftAddr = leftAddr.Unmap()
+	rightAddr = rightAddr.Unmap()
+	if leftAddr == rightAddr {
+		return true
+	}
+	if leftAddr.IsUnspecified() && leftAddr.Is4() && rightAddr.Is4() {
+		return true
+	}
+	if rightAddr.IsUnspecified() && rightAddr.Is4() && leftAddr.Is4() {
+		return true
+	}
+	return false
+}
+
+func endpointAddressesOverlap(left, right Endpoint) bool {
+	leftAddrs := EndpointListenAddresses(left)
+	rightAddrs := EndpointListenAddresses(right)
+	for _, a := range leftAddrs {
+		for _, b := range rightAddrs {
+			if listenAddressesOverlap(a, b) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // listenerKeys deliberately excludes listener-owned generated secrets. Those
 // values are reconciled across compatible refs while per-user credentials stay
 // unique. Listener-wide options remain part of the compatibility key; the
@@ -95,6 +154,8 @@ func listenerKeys(agentID string, endpoint Endpoint) (string, string, error) {
 	compatible := struct {
 		Protocol   Protocol                `json:"protocol"`
 		Listen     string                  `json:"listen"`
+		ListenV4   string                  `json:"listen_v4,omitempty"`
+		ListenV6   string                  `json:"listen_v6,omitempty"`
 		ListenPort int                     `json:"listen_port"`
 		Method     string                  `json:"method,omitempty"`
 		Multiplex  listenerMultiplexPolicy `json:"multiplex"`
@@ -103,7 +164,8 @@ func listenerKeys(agentID string, endpoint Endpoint) (string, string, error) {
 		DownMbps   int                     `json:"down_mbps,omitempty"`
 		ObfsType   string                  `json:"obfs_type,omitempty"`
 	}{
-		Protocol: endpoint.Protocol, Listen: endpoint.Listen, ListenPort: endpoint.ListenPort, Method: endpoint.Method,
+		Protocol: endpoint.Protocol, Listen: endpoint.Listen, ListenV4: endpoint.ListenV4, ListenV6: endpoint.ListenV6,
+		ListenPort: endpoint.ListenPort, Method: endpoint.Method,
 		Multiplex: listenerMultiplexPolicyFor(endpoint.Multiplex), TLS: endpoint.TLS,
 		UpMbps: endpoint.UpMbps, DownMbps: endpoint.DownMbps, ObfsType: endpoint.ObfsType,
 	}
@@ -117,7 +179,11 @@ func listenerKeys(agentID string, endpoint Endpoint) (string, string, error) {
 	} else if endpoint.Protocol == ProtocolShadowsocks {
 		network = "tcp+udp"
 	}
-	socket := agentID + "/" + network + "/" + endpoint.Listen + ":" + fmt.Sprint(endpoint.ListenPort)
+	listenSpec := endpoint.Listen
+	if endpoint.ListenV4 != "" || endpoint.ListenV6 != "" {
+		listenSpec = strings.Join(EndpointListenAddresses(endpoint), "+")
+	}
+	socket := agentID + "/" + network + "/" + listenSpec + ":" + fmt.Sprint(endpoint.ListenPort)
 	return socket + "/" + string(encoded), socket, nil
 }
 
@@ -321,22 +387,47 @@ func reconcileSharedListenerSecrets(state *State, previous *State) (bool, error)
 	return changed, nil
 }
 
+func listenerPortClaims(agentID string, endpoint Endpoint) ([]string, error) {
+	networks := []string{"tcp"}
+	switch endpoint.Protocol {
+	case ProtocolShadowsocks:
+		networks = []string{"tcp", "udp"}
+	case ProtocolHysteria2, ProtocolReverseWireGuard:
+		networks = []string{"udp"}
+	case ProtocolAnyTLS:
+	default:
+		return nil, errors.New("unsupported listener protocol")
+	}
+	claims := make([]string, 0, len(networks))
+	for _, network := range networks {
+		claims = append(claims, agentID+"/"+network+":"+fmt.Sprint(endpoint.ListenPort))
+	}
+	return claims, nil
+}
+
+type claimedListener struct {
+	key      string
+	endpoint Endpoint
+}
+
 func validateListenerLayout(state *State) error {
-	sockets := make(map[string]string)
+	portClaims := make(map[string][]claimedListener)
 	for _, ref := range stateListenerRefs(state) {
 		key, socket, err := listenerKeys(ref.agentID, *ref.endpoint)
 		if err != nil {
 			return err
 		}
-		claims, err := listenerSocketClaims(ref.agentID, *ref.endpoint)
+		claims, err := listenerPortClaims(ref.agentID, *ref.endpoint)
 		if err != nil {
 			return err
 		}
 		for _, claim := range claims {
-			if existing, exists := sockets[claim]; exists && existing != key {
-				return fmt.Errorf("%w: Agent %q has incompatible logical inbounds on %s (%s)", ErrConflict, ref.agentID, socket, claim)
+			for _, existing := range portClaims[claim] {
+				if existing.key != key && endpointAddressesOverlap(existing.endpoint, *ref.endpoint) {
+					return fmt.Errorf("%w: Agent %q has incompatible logical inbounds on %s (%s)", ErrConflict, ref.agentID, socket, claim)
+				}
 			}
-			sockets[claim] = key
+			portClaims[claim] = append(portClaims[claim], claimedListener{key: key, endpoint: *ref.endpoint})
 		}
 	}
 	return nil

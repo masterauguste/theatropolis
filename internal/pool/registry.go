@@ -731,6 +731,18 @@ func (r *Registry) Overrides(agentID string) (v4, v6 string) {
 	return record.overrideV4, record.overrideV6
 }
 
+// InterfaceAddresses returns the globally routable IPv4 and IPv6 addresses
+// directly bound to the agent's network interfaces (as reported by the agent).
+func (r *Registry) InterfaceAddresses(agentID string) (v4, v6 []string) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	record, ok := r.agents[agentID]
+	if !ok {
+		return nil, nil
+	}
+	return append([]string(nil), record.reportedV4...), append([]string(nil), record.reportedV6...)
+}
+
 // NormalizeSubscriptionDomain validates and canonicalizes an optional DNS
 // hostname used to publish one address family in configuration subscriptions.
 // Schemes, ports, paths, IP literals, wildcards, and internationalized labels

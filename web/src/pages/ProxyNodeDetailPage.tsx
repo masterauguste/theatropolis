@@ -19,6 +19,7 @@ import {
   endpointDraftToFields,
   endpointToDraft,
   ListenerEditor,
+  OutboundIPFields,
   type EndpointDraft,
 } from "../components/ListenerEditor";
 import { Modal } from "../components/Modal";
@@ -28,6 +29,8 @@ import { ProxyTree } from "../components/ProxyTree";
 import { SelectBox } from "../components/SelectBox";
 import { useApp } from "../context/AppContext";
 import { usePageData } from "../hooks/usePageData";
+
+const BLOCK_DESTINATION = "__block__";
 
 interface TreeIndex {
   hops: Map<string, ProxyTreeHopView>;
@@ -145,6 +148,15 @@ export const ProxyNodeDetailPage: React.FC = () => {
 
   const [deployment, setDeployment] = useState<ProxyDeploymentView | null>(null);
   const [latencies, setLatencies] = useState<Record<string, LinkLatencyView>>({});
+  const [livePeerLatencies, setLivePeerLatencies] = useState<Record<string, { status: string; detail: string }>>({});
+  const recordLivePeerLatency = useCallback((parentAgent: string, targetAgent: string, status: string, detail: string) => {
+    if (!parentAgent || !targetAgent) return;
+    setLivePeerLatencies((prev) => ({ ...prev, [`${parentAgent}->${targetAgent}`]: { status, detail } }));
+  }, []);
+  const resolveOptionLatency = (parentAgent: string | undefined, option: { ID: string; LatencyStatus: string; LatencyDetail: string }) => {
+    const live = parentAgent ? livePeerLatencies[`${parentAgent}->${option.ID}`] : undefined;
+    return live || { status: option.LatencyStatus, detail: option.LatencyDetail };
+  };
 
   // Top-level dialogs
   const [renameOpen, setRenameOpen] = useState(false);
@@ -167,8 +179,11 @@ export const ProxyNodeDetailPage: React.FC = () => {
   // Form states for active modal
   const [entranceEndpoint, setEntranceEndpoint] = useState<EndpointDraft>(() => endpointToDraft());
   const [entranceAgentId, setEntranceAgentId] = useState("");
+  const [entranceOutboundV4, setEntranceOutboundV4] = useState("");
+  const [entranceOutboundV6, setEntranceOutboundV6] = useState("");
 
-  const [hopMoveAgent, setHopMoveAgent] = useState("");
+  const [hopOutboundV4, setHopOutboundV4] = useState("");
+  const [hopOutboundV6, setHopOutboundV6] = useState("");
   const [hopFinalTarget, setHopFinalTarget] = useState("direct");
   const [linkMode, setLinkMode] = useState("conditional");
   const [ruleMatch, setRuleMatch] = useState("domain");
@@ -177,11 +192,13 @@ export const ProxyNodeDetailPage: React.FC = () => {
   // Add branch form state
   const [branchMatch, setBranchMatch] = useState("protocol");
   const [branchValues, setBranchValues] = useState("");
-  const [branchOutcome, setBranchOutcome] = useState<"relay" | "block">("relay");
   const [branchChildAgent, setBranchChildAgent] = useState("");
+  const [branchChildOutboundV4, setBranchChildOutboundV4] = useState("");
+  const [branchChildOutboundV6, setBranchChildOutboundV6] = useState("");
   const [branchEndpoint, setBranchEndpoint] = useState<EndpointDraft>(() => endpointToDraft());
 
   // Edit/Replace relay state
+  const [relayAgentId, setRelayAgentId] = useState("");
   const [relayEndpoint, setRelayEndpoint] = useState<EndpointDraft>(() => endpointToDraft());
   const [replaceAgentId, setReplaceAgentId] = useState("");
 
@@ -256,6 +273,8 @@ export const ProxyNodeDetailPage: React.FC = () => {
     if (!node?.Tree) return;
     setEntranceEndpoint(endpointToDraft(node.Entrance));
     setEntranceAgentId(node.Tree.AgentID);
+    setEntranceOutboundV4(node.Tree.OutboundV4 || "");
+    setEntranceOutboundV6(node.Tree.OutboundV6 || "");
     setEntranceTab("listener");
     setModalError("");
     setListenerConflict("");
@@ -276,7 +295,8 @@ export const ProxyNodeDetailPage: React.FC = () => {
     if (id.startsWith("hop-")) {
       const hop = treeIndex.hops.get(id.slice(4));
       if (hop) {
-        setHopMoveAgent(hop.AgentOptions?.find((a) => a.Selected && !a.Deleted)?.ID || "");
+        setHopOutboundV4(hop.OutboundV4 || "");
+        setHopOutboundV6(hop.OutboundV6 || "");
       }
     } else if (treeIndex.fallbacks.has(id)) {
       const fb = treeIndex.fallbacks.get(id)!;
@@ -288,17 +308,21 @@ export const ProxyNodeDetailPage: React.FC = () => {
     } else if (id.startsWith("link-")) {
       const link = treeIndex.links.get(id.slice(5));
       if (link) {
+        const selectedDest = link.DestinationAgentOptions?.find((a) => a.Selected && !a.Deleted)?.ID || link.Child?.AgentID || "";
         setLinkMode(link.Fallback ? "fallback" : "conditional");
+        setRelayAgentId(selectedDest);
         setRelayEndpoint(endpointToDraft(link.Endpoint));
-        setReplaceAgentId(link.DestinationAgentOptions?.find((a) => a.Selected && !a.Deleted)?.ID || "");
+        setReplaceAgentId(selectedDest);
       }
     } else if (treeIndex.rules.has(id)) {
       const { rule, link } = treeIndex.rules.get(id)!;
+      const selectedDest = link.DestinationAgentOptions?.find((a) => a.Selected && !a.Deleted)?.ID || link.Child?.AgentID || "";
       setRuleMatch(rule.Match || "domain");
       setRuleValues(rule.FormValues || "");
       setLinkMode(link.Fallback ? "fallback" : "conditional");
+      setRelayAgentId(selectedDest);
       setRelayEndpoint(endpointToDraft(link.Endpoint));
-      setReplaceAgentId(link.DestinationAgentOptions?.find((a) => a.Selected && !a.Deleted)?.ID || "");
+      setReplaceAgentId(selectedDest);
     }
   };
 
@@ -308,8 +332,9 @@ export const ProxyNodeDetailPage: React.FC = () => {
     setEntranceOpen(false);
     setBranchMatch(chosenMatch);
     setBranchValues("");
-    setBranchOutcome("relay");
     setBranchChildAgent("");
+    setBranchChildOutboundV4("");
+    setBranchChildOutboundV6("");
     setBranchEndpoint(endpointToDraft(hop.NewLinkEndpoint));
     setModalError("");
     setListenerConflict("");
@@ -389,6 +414,19 @@ export const ProxyNodeDetailPage: React.FC = () => {
   const inspectedRule = inspectorId ? treeIndex.rules.get(inspectorId) || null : null;
   const inspectedBranchLink = inspectedRule?.link || inspectedLink || null;
 
+  const entranceAgentOption = node?.Tree?.AgentOptions?.find((a) => a.ID === node.Tree?.AgentID);
+  const inspectedHopIncomingLink = useMemo(() => {
+    if (!inspectedHop) return null;
+    for (const candidate of treeIndex.links.values()) {
+      if (candidate.Child?.ID === inspectedHop.ID) return candidate;
+    }
+    return null;
+  }, [inspectedHop, treeIndex]);
+  const inspectedHopAgentOption = inspectedHop?.AgentOptions?.find((a) => a.ID === inspectedHop.AgentID);
+  const inspectedBranchParentHop = inspectedBranchLink ? treeIndex.hops.get(inspectedBranchLink.ParentHopID) || null : null;
+  const selectedRelayDestAgent =
+    inspectedBranchLink?.DestinationAgentOptions?.find((a) => a.ID === relayAgentId) ||
+    inspectedBranchLink?.Child?.AgentOptions?.find((a) => a.ID === relayAgentId);
   const selectedBranchDestAgent = addBranchDialog?.hop.DestinationAgentOptions?.find(
     (a) => a.ID === branchChildAgent,
   );
@@ -695,7 +733,9 @@ export const ProxyNodeDetailPage: React.FC = () => {
                       <div>
                         <dt>{t("Listener")}</dt>
                         <dd>
-                          {node.Entrance.Listen}:{node.Entrance.ListenPort}
+                          {node.Entrance.ListenV4 || node.Entrance.ListenV6
+                            ? `${[node.Entrance.ListenV4, node.Entrance.ListenV6].filter(Boolean).join(" + ")}:${node.Entrance.ListenPort}`
+                            : `${node.Entrance.Listen}:${node.Entrance.ListenPort}`}
                         </dd>
                       </div>
                       <div>
@@ -744,7 +784,11 @@ export const ProxyNodeDetailPage: React.FC = () => {
                           void runMutation(
                             "save-entrance",
                             `/proxy-nodes/${encodeURIComponent(node.ID)}/entrance`,
-                            endpointDraftToFields(entranceEndpoint),
+                            {
+                              ...endpointDraftToFields(entranceEndpoint),
+                              outbound_v4: entranceOutboundV4,
+                              outbound_v6: entranceOutboundV6,
+                            },
                             { successMessage: t("Entrance listener saved.") },
                           );
                         }}
@@ -758,8 +802,30 @@ export const ProxyNodeDetailPage: React.FC = () => {
                           allowReverse={false}
                           showFamilyAndMux={false}
                           catalog={catalog}
+                          interfaceV4={entranceAgentOption?.InterfaceV4}
+                          interfaceV6={entranceAgentOption?.InterfaceV6}
                           onConflictChange={setListenerConflict}
                         />
+                        {(entranceAgentOption?.InterfaceV4?.length ||
+                          entranceAgentOption?.InterfaceV6?.length ||
+                          entranceOutboundV4 ||
+                          entranceOutboundV6) ? (
+                          <fieldset className="builder-subsection">
+                            <legend>{t("Direct outbound addresses")}</legend>
+                            <p className="muted">
+                              {t("Used only for Direct internet exits from this server.")}
+                            </p>
+                            <OutboundIPFields
+                              outboundV4={entranceOutboundV4}
+                              outboundV6={entranceOutboundV6}
+                              onChangeV4={setEntranceOutboundV4}
+                              onChangeV6={setEntranceOutboundV6}
+                              interfaceV4={entranceAgentOption?.InterfaceV4}
+                              interfaceV6={entranceAgentOption?.InterfaceV6}
+                              disabled={locked}
+                            />
+                          </fieldset>
+                        ) : null}
                       </form>
                     )}
 
@@ -794,14 +860,6 @@ export const ProxyNodeDetailPage: React.FC = () => {
                     )}
                   </div>
                   <footer className="modal__footer">
-                    <button
-                      type="button"
-                      className="button button--secondary"
-                      disabled={locked}
-                      onClick={() => openAddBranch(node.Tree!)}
-                    >
-                      {t("Create Branch")}
-                    </button>
                     <button type="button" className="button button--secondary" onClick={() => setEntranceOpen(false)}>
                       {t("Cancel")}
                     </button>
@@ -863,7 +921,14 @@ export const ProxyNodeDetailPage: React.FC = () => {
                 {modalError && <div className="notice notice--error">{modalError}</div>}
 
                 {/* Relay Hop view */}
-                {inspectedHop && (
+                {inspectedHop && (() => {
+                  const hasOutboundIPs = Boolean(
+                    inspectedHopAgentOption?.InterfaceV4?.length ||
+                      inspectedHopAgentOption?.InterfaceV6?.length ||
+                      hopOutboundV4 ||
+                      hopOutboundV6,
+                  );
+                  return (
                   <section className="proxy-inspector__view">
                     <dl className="proxy-inspector__facts">
                       <div>
@@ -872,67 +937,68 @@ export const ProxyNodeDetailPage: React.FC = () => {
                       </div>
                       <div>
                         <dt>{t("Listener")}</dt>
-                        <dd>{inspectedHop.IngressLabel}</dd>
+                        <dd>
+                          {inspectedHopIncomingLink && (inspectedHopIncomingLink.Endpoint.ListenV4 || inspectedHopIncomingLink.Endpoint.ListenV6)
+                            ? `${[inspectedHopIncomingLink.Endpoint.ListenV4, inspectedHopIncomingLink.Endpoint.ListenV6].filter(Boolean).join(" + ")}:${inspectedHopIncomingLink.Endpoint.ListenPort}`
+                            : inspectedHop.IngressLabel}
+                        </dd>
                       </div>
                       <div>
                         <dt>{t("Downstream")}</dt>
                         <dd>{countLabel(inspectedHop.BranchCount, "link")}</dd>
                       </div>
                     </dl>
-                    <div className="proxy-inspector__editor-grid">
+                    <div className="proxy-inspector__editor-grid proxy-inspector__editor-grid--single">
                       <section className="proxy-inspector__editor-card">
                         <header>
-                          <h3>{t("Agent")}</h3>
+                          <h3>{t("Direct outbound addresses")}</h3>
                         </header>
-                        <form
-                          className="stack"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void runMutation(
-                              "move-hop",
-                              `/proxy-nodes/${encodeURIComponent(inspectedHop.ProxyID)}/hops/${encodeURIComponent(inspectedHop.ID)}`,
-                              { agent_id: hopMoveAgent },
-                              { successMessage: t("Hop moved.") },
-                            );
-                          }}
-                          noValidate
-                        >
-                          <label className="field">
-                            <span>{t("Agent")}</span>
-                            <SelectBox
-                              value={hopMoveAgent}
-                              onChange={setHopMoveAgent}
-                              options={(inspectedHop.AgentOptions || []).map((a) => ({
-                                value: a.Deleted ? "" : a.ID,
-                                label: `${a.Name}${a.Deleted ? ` — ${t("deleted")}` : !a.Online ? ` — ${t("offline")}` : ""}`,
-                                disabled: a.Deleted,
-                              }))}
-                            />
-                          </label>
-                          <button type="submit" className="button button--secondary" disabled={locked || Boolean(busy)}>
-                            {t("Move Hop")}
-                          </button>
-                        </form>
-                      </section>
-
-                      <section className="proxy-inspector__editor-card">
-                        <header>
-                          <h3>{t("Branch")}</h3>
-                        </header>
-                        <div className="proxy-inspector__editor-card-body">
-                          <button
-                            type="button"
-                            className="button button--primary"
-                            disabled={locked}
-                            onClick={() => openAddBranch(inspectedHop)}
+                        {hasOutboundIPs ? (
+                          <form
+                            className="stack"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void runMutation(
+                                "save-hop-ips",
+                                `/proxy-nodes/${encodeURIComponent(inspectedHop.ProxyID)}/hops/${encodeURIComponent(inspectedHop.ID)}`,
+                                {
+                                  agent_id: inspectedHop.AgentID,
+                                  outbound_v4: hopOutboundV4,
+                                  outbound_v6: hopOutboundV6,
+                                },
+                                { successMessage: t("Hop settings saved.") },
+                              );
+                            }}
+                            noValidate
                           >
-                            {t("Create Branch")}
-                          </button>
-                        </div>
+                            <p className="muted">
+                              {t("Used only for Direct internet exits from this server.")}
+                            </p>
+                            <OutboundIPFields
+                              outboundV4={hopOutboundV4}
+                              outboundV6={hopOutboundV6}
+                              onChangeV4={setHopOutboundV4}
+                              onChangeV6={setHopOutboundV6}
+                              interfaceV4={inspectedHopAgentOption?.InterfaceV4}
+                              interfaceV6={inspectedHopAgentOption?.InterfaceV6}
+                              disabled={locked}
+                            />
+                            <div className="proxy-inspector__actions">
+                              <button type="submit" className="button button--primary" disabled={locked || Boolean(busy)}>
+                                {busy === "save-hop-ips" ? t("Saving…") : t("Save Hop")}
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <div className="proxy-inspector__editor-card-body">
+                            <p className="muted">{t("No public interface IPs detected on this server.")}</p>
+                          </div>
+                        )}
                       </section>
                     </div>
                   </section>
-                )}
+                  );
+                })()}
 
                 {/* Fallback terminal view */}
                 {inspectedFallback && (
@@ -1309,46 +1375,98 @@ export const ProxyNodeDetailPage: React.FC = () => {
                                 void runMutation(
                                   "edit-relay",
                                   inspectedBranchLink.EditURL,
-                                  endpointDraftToFields(relayEndpoint),
+                                  {
+                                    ...endpointDraftToFields(relayEndpoint, true),
+                                    child_agent: relayAgentId,
+                                  },
                                   { successMessage: t("Relay settings saved.") },
                                 );
                               }}
                               noValidate
                             >
+                              <label className="field">
+                                <span>{t("Destination server")}</span>
+                                <SelectBox
+                                  value={relayAgentId}
+                                  onChange={(next) => {
+                                    setRelayAgentId(next);
+                                    if (next !== inspectedBranchLink.Endpoint.AgentID) {
+                                      setRelayEndpoint((prev) => ({ ...prev, listen_v4: "", listen_v6: "", source_address: "" }));
+                                    } else {
+                                      setRelayEndpoint((prev) => ({
+                                        ...prev,
+                                        listen_v4: inspectedBranchLink.Endpoint.ListenV4 || "",
+                                        listen_v6: inspectedBranchLink.Endpoint.ListenV6 || "",
+                                        source_address: inspectedBranchLink.Endpoint.SourceAddress || "",
+                                      }));
+                                    }
+                                  }}
+                                  options={(inspectedBranchLink.DestinationAgentOptions || []).map((a) => {
+                                    const lat = resolveOptionLatency(inspectedBranchLink.Endpoint.ParentAgentID, a);
+                                    return {
+                                      value: a.Deleted ? "" : a.ID,
+                                      label: `${a.Name}${a.Deleted ? ` — ${t("deleted")}` : ""}`,
+                                      detail: t(lat.detail),
+                                      status: lat.status,
+                                      disabled: a.Deleted,
+                                    };
+                                  })}
+                                />
+                              </label>
                               <ListenerEditor
                                 value={relayEndpoint}
                                 onChange={setRelayEndpoint}
-                                agentId={inspectedBranchLink.Endpoint.AgentID}
+                                agentId={relayAgentId || inspectedBranchLink.Endpoint.AgentID}
                                 parentAgentId={inspectedBranchLink.Endpoint.ParentAgentID}
                                 allowReverse={inspectedBranchLink.Endpoint.AllowReverse}
-                                reverseOnlyDestination={inspectedBranchLink.Endpoint.Protocol === "reverse_wireguard"}
-                                currentListenerId={inspectedBranchLink.Endpoint.ListenerID}
+                                reverseOnlyDestination={
+                                  selectedRelayDestAgent
+                                    ? Boolean(selectedRelayDestAgent.ReverseOnly)
+                                    : inspectedBranchLink.Endpoint.Protocol === "reverse_wireguard"
+                                }
+                                currentListenerId={
+                                  relayAgentId === inspectedBranchLink.Endpoint.AgentID
+                                    ? inspectedBranchLink.Endpoint.ListenerID
+                                    : ""
+                                }
                                 catalog={catalog}
+                                interfaceV4={selectedRelayDestAgent?.InterfaceV4}
+                                interfaceV6={selectedRelayDestAgent?.InterfaceV6}
+                                parentInterfaceV4={inspectedBranchParentHop?.InterfaceV4}
+                                parentInterfaceV6={inspectedBranchParentHop?.InterfaceV6}
+                                peeringProbeUrl={inspectedBranchLink.PeeringProbeURL}
                                 onConflictChange={setListenerConflict}
+                                onPeeringBestLatency={(destId, status, detail) =>
+                                  recordLivePeerLatency(inspectedBranchLink.Endpoint.ParentAgentID, destId, status, detail)
+                                }
                               />
-                              <LinkProbePanel
-                                probeUrl={inspectedBranchLink.ProbeURL}
-                                agentId={inspectedBranchLink.Endpoint.AgentID}
-                                endpoint={relayEndpoint}
-                              />
+                              {relayEndpoint.protocol === "reverse_wireguard" && (
+                                <LinkProbePanel
+                                  probeUrl={inspectedBranchLink.ProbeURL}
+                                  agentId={relayAgentId || inspectedBranchLink.Endpoint.AgentID}
+                                  endpoint={relayEndpoint}
+                                />
+                              )}
                               <div className="proxy-inspector__actions">
-                                <button type="submit" className="button button--primary" disabled={locked || Boolean(busy)}>
+                                <button type="submit" className="button button--primary" disabled={locked || Boolean(busy) || !relayAgentId}>
                                   {busy === "edit-relay" ? t("Saving…") : t("Save Relay")}
                                 </button>
-                                <button
-                                  type="button"
-                                  className="button button--secondary"
-                                  disabled={locked}
-                                  onClick={() => {
-                                    setModalError("");
-                                    setReplaceAgentId(
-                                      inspectedBranchLink.DestinationAgentOptions?.find((a) => a.Selected && !a.Deleted)?.ID || "",
-                                    );
-                                    setReplaceDestOpen(true);
-                                  }}
-                                >
-                                  {t("Replace Destination")}
-                                </button>
+                                {inspectedBranchLink.Child.BranchCount > 0 && (
+                                  <button
+                                    type="button"
+                                    className="button button--secondary"
+                                    disabled={locked}
+                                    onClick={() => {
+                                      setModalError("");
+                                      setReplaceAgentId(
+                                        inspectedBranchLink.DestinationAgentOptions?.find((a) => a.Selected && !a.Deleted)?.ID || "",
+                                      );
+                                      setReplaceDestOpen(true);
+                                    }}
+                                  >
+                                    {t("Replace Destination")}
+                                  </button>
+                                )}
                               </div>
                             </form>
                           </>
@@ -1385,14 +1503,20 @@ export const ProxyNodeDetailPage: React.FC = () => {
                               <span>{t("Agent")}</span>
                               <SelectBox
                                 value={replaceAgentId}
-                                onChange={setReplaceAgentId}
-                                options={(inspectedBranchLink.DestinationAgentOptions || []).map((a) => ({
-                                  value: a.Deleted ? "" : a.ID,
-                                  label: `${a.Name}${a.Deleted ? ` — ${t("deleted")}` : ""}`,
-                                  detail: t(a.LatencyDetail),
-                                  status: a.LatencyStatus,
-                                  disabled: a.Deleted,
-                                }))}
+                                onChange={(next) => {
+                                  setReplaceAgentId(next);
+                                  setRelayEndpoint((prev) => ({ ...prev, listen_v4: "", listen_v6: "" }));
+                                }}
+                                options={(inspectedBranchLink.DestinationAgentOptions || []).map((a) => {
+                                  const lat = resolveOptionLatency(inspectedBranchLink.Endpoint.ParentAgentID, a);
+                                  return {
+                                    value: a.Deleted ? "" : a.ID,
+                                    label: `${a.Name}${a.Deleted ? ` — ${t("deleted")}` : ""}`,
+                                    detail: t(lat.detail),
+                                    status: lat.status,
+                                    disabled: a.Deleted,
+                                  };
+                                })}
                               />
                             </label>
                             <ListenerEditor
@@ -1403,13 +1527,23 @@ export const ProxyNodeDetailPage: React.FC = () => {
                               allowReverse={inspectedBranchLink.Endpoint.AllowReverse}
                               reverseOnlyDestination={Boolean(selectedReplaceDestAgent?.ReverseOnly)}
                               catalog={catalog}
+                              interfaceV4={selectedReplaceDestAgent?.InterfaceV4}
+                              interfaceV6={selectedReplaceDestAgent?.InterfaceV6}
+                              parentInterfaceV4={inspectedBranchParentHop?.InterfaceV4}
+                              parentInterfaceV6={inspectedBranchParentHop?.InterfaceV6}
+                              peeringProbeUrl={inspectedBranchLink.PeeringProbeURL}
                               onConflictChange={setListenerConflict}
+                              onPeeringBestLatency={(destId, status, detail) =>
+                                recordLivePeerLatency(inspectedBranchLink.Endpoint.ParentAgentID, destId, status, detail)
+                              }
                             />
-                            <LinkProbePanel
-                              probeUrl={inspectedBranchLink.ProbeURL}
-                              agentId={replaceAgentId}
-                              endpoint={relayEndpoint}
-                            />
+                            {relayEndpoint.protocol === "reverse_wireguard" && (
+                              <LinkProbePanel
+                                probeUrl={inspectedBranchLink.ProbeURL}
+                                agentId={replaceAgentId}
+                                endpoint={relayEndpoint}
+                              />
+                            )}
                             <div className="proxy-inspector__actions">
                               <button
                                 type="button"
@@ -1454,7 +1588,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    const isBlock = branchOutcome === "block" && branchMatch !== "none";
+                    const isBlock = branchChildAgent === BLOCK_DESTINATION && branchMatch !== "none";
                     if (!isBlock && listenerConflict) {
                       setModalError(listenerConflict);
                       return;
@@ -1468,8 +1602,10 @@ export const ProxyNodeDetailPage: React.FC = () => {
                           match: branchMatch,
                           values: branchMatch === "none" ? "" : branchValues,
                           child_agent: branchChildAgent,
+                          child_outbound_v4: branchChildOutboundV4,
+                          child_outbound_v6: branchChildOutboundV6,
                           child_terminal: "direct",
-                          ...endpointDraftToFields(branchEndpoint),
+                          ...endpointDraftToFields(branchEndpoint, true),
                         };
                     void runMutation("create-branch", url, fields);
                   }}
@@ -1484,7 +1620,10 @@ export const ProxyNodeDetailPage: React.FC = () => {
                         values={branchValues}
                         onMatchChange={(next) => {
                           setBranchMatch(next);
-                          if (next === "none" && branchOutcome === "block") setBranchOutcome("relay");
+                          if (next === "none" && branchChildAgent === BLOCK_DESTINATION) {
+                            setBranchChildAgent("");
+                            setListenerConflict("");
+                          }
                         }}
                         onValuesChange={setBranchValues}
                         allowAllFallback
@@ -1492,63 +1631,89 @@ export const ProxyNodeDetailPage: React.FC = () => {
                     </fieldset>
 
                     <fieldset className="builder-subsection">
-                      <legend>2. {t("Action")}</legend>
+                      <legend>2. {t("Destination")}</legend>
                       <label className="field">
-                        <span>{t("Destination")}</span>
+                        <span>{branchMatch === "none" ? t("Agent") : t("Target")}</span>
                         <SelectBox
-                          searchable={false}
-                          value={branchMatch === "none" ? "relay" : branchOutcome}
-                          onChange={(val) => setBranchOutcome(val === "block" ? "block" : "relay")}
+                          value={branchChildAgent}
+                          onChange={(val) => {
+                            setBranchChildAgent(val);
+                            setBranchChildOutboundV4("");
+                            setBranchChildOutboundV6("");
+                            setBranchEndpoint((prev) => ({ ...prev, listen_v4: "", listen_v6: "", source_address: "" }));
+                            if (val === BLOCK_DESTINATION) setListenerConflict("");
+                          }}
+                          placeholder={branchMatch === "none" ? t("Select Agent") : t("Select destination")}
                           options={[
-                            { value: "relay", label: t("Hop") },
-                            ...(branchMatch !== "none" ? [{ value: "block", label: t("Reject") }] : []),
+                            {
+                              value: "",
+                              label: branchMatch === "none" ? t("Select Agent") : t("Select destination"),
+                              disabled: true,
+                            },
+                            ...(branchMatch !== "none"
+                              ? [
+                                  {
+                                    value: BLOCK_DESTINATION,
+                                    label: t("Reject"),
+                                    detail: t("Block matching traffic"),
+                                  },
+                                ]
+                              : []),
+                            ...(addBranchDialog.hop.DestinationAgentOptions || []).map((a) => {
+                              const lat = resolveOptionLatency(addBranchDialog.hop.AgentID, a);
+                              return {
+                                value: a.ID,
+                                label: a.Name,
+                                detail: t(lat.detail),
+                                status: lat.status,
+                              };
+                            }),
                           ]}
                         />
                       </label>
+                      {branchChildAgent &&
+                        branchChildAgent !== BLOCK_DESTINATION &&
+                        (selectedBranchDestAgent?.InterfaceV4?.length || selectedBranchDestAgent?.InterfaceV6?.length) ? (
+                        <OutboundIPFields
+                          outboundV4={branchChildOutboundV4}
+                          outboundV6={branchChildOutboundV6}
+                          onChangeV4={setBranchChildOutboundV4}
+                          onChangeV6={setBranchChildOutboundV6}
+                          interfaceV4={selectedBranchDestAgent?.InterfaceV4}
+                          interfaceV6={selectedBranchDestAgent?.InterfaceV6}
+                        />
+                      ) : null}
                     </fieldset>
 
-                    {(branchOutcome === "relay" || branchMatch === "none") && (
-                      <>
-                        <fieldset className="builder-subsection">
-                          <legend>3. {t("Destination")}</legend>
-                          <label className="field">
-                            <span>{t("Agent")}</span>
-                            <SelectBox
-                              value={branchChildAgent}
-                              onChange={setBranchChildAgent}
-                              placeholder={t("Select Agent")}
-                              options={[
-                                { value: "", label: t("Select Agent"), disabled: true },
-                                ...(addBranchDialog.hop.DestinationAgentOptions || []).map((a) => ({
-                                  value: a.ID,
-                                  label: a.Name,
-                                  detail: t(a.LatencyDetail),
-                                  status: a.LatencyStatus,
-                                })),
-                              ]}
-                            />
-                          </label>
-                        </fieldset>
-
-                        <fieldset className="builder-subsection">
-                          <legend>4. {t("Relay")}</legend>
-                          <ListenerEditor
-                            value={branchEndpoint}
-                            onChange={setBranchEndpoint}
-                            agentId={branchChildAgent}
-                            parentAgentId={addBranchDialog.hop.NewLinkEndpoint.ParentAgentID || addBranchDialog.hop.AgentID}
-                            allowReverse={addBranchDialog.hop.NewLinkEndpoint.AllowReverse}
-                            reverseOnlyDestination={Boolean(selectedBranchDestAgent?.ReverseOnly)}
-                            catalog={catalog}
-                            onConflictChange={setListenerConflict}
-                          />
+                    {branchChildAgent !== BLOCK_DESTINATION && (
+                      <fieldset className="builder-subsection">
+                        <legend>3. {t("Relay")}</legend>
+                        <ListenerEditor
+                          value={branchEndpoint}
+                          onChange={setBranchEndpoint}
+                          agentId={branchChildAgent}
+                          parentAgentId={addBranchDialog.hop.NewLinkEndpoint.ParentAgentID || addBranchDialog.hop.AgentID}
+                          allowReverse={addBranchDialog.hop.NewLinkEndpoint.AllowReverse}
+                          reverseOnlyDestination={Boolean(selectedBranchDestAgent?.ReverseOnly)}
+                          catalog={catalog}
+                          interfaceV4={selectedBranchDestAgent?.InterfaceV4}
+                          interfaceV6={selectedBranchDestAgent?.InterfaceV6}
+                          parentInterfaceV4={addBranchDialog.hop.InterfaceV4}
+                          parentInterfaceV6={addBranchDialog.hop.InterfaceV6}
+                          peeringProbeUrl={`/proxy-nodes/${encodeURIComponent(addBranchDialog.hop.ProxyID)}/hops/${encodeURIComponent(addBranchDialog.hop.ID)}/peering-probe`}
+                          onConflictChange={setListenerConflict}
+                          onPeeringBestLatency={(destId, status, detail) =>
+                            recordLivePeerLatency(addBranchDialog.hop.AgentID, destId, status, detail)
+                          }
+                        />
+                        {branchEndpoint.protocol === "reverse_wireguard" && (
                           <LinkProbePanel
                             probeUrl={`/proxy-nodes/${encodeURIComponent(addBranchDialog.hop.ProxyID)}/hops/${encodeURIComponent(addBranchDialog.hop.ID)}/latency-probe`}
                             agentId={branchChildAgent}
                             endpoint={branchEndpoint}
                           />
-                        </fieldset>
-                      </>
+                        )}
+                      </fieldset>
                     )}
                   </div>
                   <footer className="modal__footer">
