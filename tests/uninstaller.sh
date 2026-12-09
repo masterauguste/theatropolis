@@ -142,8 +142,7 @@ prepare_case() {
 		-e "s#CONFIG_DIRECTORY=\"/etc/theatropolis\"#CONFIG_DIRECTORY=\"$CASE_ROOT/etc/theatropolis\"#" \
 		-e "s#SYSTEMD_DIRECTORY=\"/etc/systemd/system\"#SYSTEMD_DIRECTORY=\"$CASE_ROOT/etc/systemd/system\"#" \
 		-e "s#CADDYFILE=\"/etc/caddy/Caddyfile\"#CADDYFILE=\"$CASE_ROOT/etc/caddy/Caddyfile\"#" \
-		-e "s#CADDY_SNIPPET=\"/etc/caddy/conf.d/theatropolis.caddy\"#CADDY_SNIPPET=\"$CASE_ROOT/etc/caddy/conf.d/theatropolis.caddy\"#" \
-		-e "s#CADDY_RELAY_SNIPPET=\"/etc/caddy/conf.d/theatropolis-agent-acme.caddy\"#CADDY_RELAY_SNIPPET=\"$CASE_ROOT/etc/caddy/conf.d/theatropolis-agent-acme.caddy\"#" \
+		-e "s#CADDY_CONF_DIR=\"/etc/caddy/conf.d\"#CADDY_CONF_DIR=\"$CASE_ROOT/etc/caddy/conf.d\"#" \
 		-e "s#INSTALL_LOCK_FILE=\"/run/theatropolis-installer.lock\"#INSTALL_LOCK_FILE=\"$CASE_ROOT/run/installer.lock\"#" \
 		"$PROJECT_ROOT/uninstall.sh" >"$PATCHED_SCRIPT"
 	chmod 0755 "$PATCHED_SCRIPT"
@@ -243,5 +242,66 @@ rm -f -- \
 rm -rf -- "$CASE_ROOT/var/lib/theatropolis/agent"
 run_uninstaller agent --yes
 [ -e "$CASE_ROOT/usr/local/bin/theatropolis-master" ] || fail "idempotent agent uninstall changed master"
+
+prepare_case dedicated_caddy_host
+printf '%s\n' 'import /etc/caddy/conf.d/*.caddy' >"$CASE_ROOT/etc/caddy/Caddyfile"
+touch "$CASE_ROOT/caddy-active" "$CASE_ROOT/caddy-validation-fails"
+run_uninstaller master --yes
+[ ! -e "$CASE_ROOT/etc/caddy/conf.d" ] || fail "empty /etc/caddy/conf.d directory was retained"
+[ ! -s "$CASE_ROOT/etc/caddy/Caddyfile" ] || fail "dangling Theatropolis import was retained in empty Caddyfile"
+grep -Fqx 'stop caddy' "$CASE_ROOT/systemctl.log" || fail "Caddy was not stopped when no sites remained"
+grep -Fqx 'disable caddy' "$CASE_ROOT/systemctl.log" || fail "Caddy was not disabled when no sites remained"
+if grep -Fq 'validate' "$CASE_ROOT/caddy.log"; then
+	fail "empty Caddyfile should not run caddy validate"
+fi
+
+prepare_case shared_caddyfile_site
+printf '%s\n' \
+	'https://other.example.test {' \
+	'	respond "ok"' \
+	'}' \
+	'' \
+	'import /etc/caddy/conf.d/*.caddy' >"$CASE_ROOT/etc/caddy/Caddyfile"
+touch "$CASE_ROOT/caddy-active"
+run_uninstaller master --yes
+[ ! -e "$CASE_ROOT/etc/caddy/conf.d" ] || fail "empty /etc/caddy/conf.d was retained on shared Caddyfile host"
+grep -Fq 'https://other.example.test' "$CASE_ROOT/etc/caddy/Caddyfile" || fail "unrelated site was removed from Caddyfile"
+if grep -Fqx 'import /etc/caddy/conf.d/*.caddy' "$CASE_ROOT/etc/caddy/Caddyfile"; then
+	fail "Theatropolis import line was retained when conf.d became empty"
+fi
+grep -Fqx 'reload caddy' "$CASE_ROOT/systemctl.log" || fail "shared Caddy was not reloaded"
+
+prepare_case shared_conf_d_entry
+printf '%s\n' 'import /etc/caddy/conf.d/*.caddy' >"$CASE_ROOT/etc/caddy/Caddyfile"
+printf '%s\n' 'https://other.example.test {}' >"$CASE_ROOT/etc/caddy/conf.d/other.caddy"
+touch "$CASE_ROOT/caddy-active"
+run_uninstaller master --yes
+[ -f "$CASE_ROOT/etc/caddy/conf.d/other.caddy" ] || fail "unrelated conf.d snippet was removed"
+grep -Fqx 'import /etc/caddy/conf.d/*.caddy' "$CASE_ROOT/etc/caddy/Caddyfile" ||
+	fail "import line was removed despite remaining conf.d snippet"
+grep -Fqx 'reload caddy' "$CASE_ROOT/systemctl.log" || fail "Caddy was not reloaded with remaining conf.d snippet"
+
+prepare_case caddyfile_rollback
+printf '%s\n' \
+	'https://other.example.test {}' \
+	'import /etc/caddy/conf.d/*.caddy' >"$CASE_ROOT/etc/caddy/Caddyfile"
+touch "$CASE_ROOT/caddy-active" "$CASE_ROOT/caddy-validation-fails"
+if run_uninstaller master --yes >"$CASE_ROOT/stdout.log" 2>"$CASE_ROOT/stderr.log"; then
+	fail "master uninstall succeeded after Caddyfile rollback test validation failed"
+fi
+grep -Fqx 'import /etc/caddy/conf.d/*.caddy' "$CASE_ROOT/etc/caddy/Caddyfile" ||
+	fail "Caddyfile import line was not restored on validation failure"
+[ -f "$CASE_ROOT/etc/caddy/conf.d/theatropolis.caddy" ] || fail "theatropolis.caddy was not restored on rollback"
+
+prepare_case leftover_caddy_import_only
+rm -f -- \
+	"$CASE_ROOT/etc/caddy/conf.d/theatropolis.caddy" \
+	"$CASE_ROOT/etc/caddy/conf.d/theatropolis-agent-acme.caddy"
+printf '%s\n' 'import /etc/caddy/conf.d/*.caddy' >"$CASE_ROOT/etc/caddy/Caddyfile"
+touch "$CASE_ROOT/caddy-active"
+run_uninstaller master --yes
+[ ! -e "$CASE_ROOT/etc/caddy/conf.d" ] || fail "leftover empty conf.d was not removed"
+[ ! -s "$CASE_ROOT/etc/caddy/Caddyfile" ] || fail "leftover import line was not removed"
+grep -Fqx 'stop caddy' "$CASE_ROOT/systemctl.log" || fail "Caddy was not stopped during leftover import cleanup"
 
 printf '%s\n' 'uninstaller tests passed'

@@ -6,7 +6,7 @@ import "time"
 
 const (
 	SchemaID      = "theatropolis/proxy-node-state"
-	SchemaVersion = 19
+	SchemaVersion = 20
 
 	SystemAdministratorUserID   = "usr_theatropolis_admin00"
 	SystemAdministratorUserName = "Administrator"

@@ -4,6 +4,7 @@ import { ApiError, downloadArchiveForm, fetchJSON, submitMultipart } from "../ap
 import type { VersionCatalogResponse } from "../api/types";
 import { AppLayout } from "../components/AppLayout";
 import { AsyncState } from "../components/AsyncState";
+import { LocalTime } from "../components/LocalTime";
 import { Modal } from "../components/Modal";
 import { SecretInput } from "../components/SecretInput";
 import { useApp } from "../context/AppContext";
@@ -201,7 +202,7 @@ export const SettingsPage: React.FC = () => {
       <header className="page-header page-header--compact">
         <div>
           <p className="eyebrow">{t("Global settings")}</p>
-          <h1>{t("Master")}</h1>
+          <h1>{t("Settings")}</h1>
         </div>
         <div className="page-header__actions">
           <button
@@ -251,7 +252,9 @@ export const SettingsPage: React.FC = () => {
                     </div>
                     <div>
                       <dt>{t("Updated")}</dt>
-                      <dd>{data.MasterUpdate.UpdatedAt}</dd>
+                      <dd>
+                        <LocalTime dateTime={data.MasterUpdate.UpdatedAt} />
+                      </dd>
                     </div>
                   </dl>
                   {data.MasterUpdate.Diagnostic && (
@@ -371,7 +374,7 @@ export const SettingsPage: React.FC = () => {
                         {data.AccountingFailures.map((item, idx) => (
                           <tr key={`${item.OccurredAt}-${item.AgentID}-${idx}`}>
                             <td>
-                              <time>{item.OccurredAt}</time>
+                              <LocalTime dateTime={item.OccurredAt} />
                             </td>
                             <td>
                               <Link to={`/servers/${encodeURIComponent(item.AgentID)}/manage`}>{item.AgentName}</Link>

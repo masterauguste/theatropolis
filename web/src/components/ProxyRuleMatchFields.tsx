@@ -98,16 +98,32 @@ export const ProxyRuleMatchFields: React.FC<ProxyRuleMatchFieldsProps> = ({
 
       {match !== "none" && !kind && (
         <label className="field">
-          <span>{t("Values")}</span>
-          <textarea
-            className="resize-none"
+          <span>{t("Value")}</span>
+          <input
+            type="text"
             data-route-field="match_values"
-            rows={4}
-            placeholder={t("One value per line or comma-separated")}
+            placeholder={
+              match === "domain"
+                ? "example.com"
+                : match === "domain_suffix"
+                  ? "openai.com"
+                  : match === "domain_keyword"
+                    ? "google"
+                    : match === "domain_regex"
+                      ? "^.*\\.example\\.com$"
+                      : match === "ip_cidr"
+                        ? "10.0.0.0/8"
+                        : match === "protocol"
+                          ? "tls"
+                          : match === "network"
+                            ? "tcp"
+                            : t("Single match value")
+            }
             value={values}
             onChange={(e) => onValuesChange(e.target.value)}
             required
           />
+          <small>{t("Enter a single value per branch.")}</small>
         </label>
       )}
 

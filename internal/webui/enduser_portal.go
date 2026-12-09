@@ -410,7 +410,7 @@ func (h *Handler) endUserPortal(response http.ResponseWriter, request *http.Requ
 				for _, entry := range addresses {
 					nodeView.Addresses = append(nodeView.Addresses, entry.address)
 					if membershipVisibleInSubscription(membership.DisabledReason) {
-						if uri := membershipURI(activeNode, user, *membership, entry.address); uri != "" {
+						if uri := membershipURI(activeNode, node.Name, *membership, entry.address); uri != "" {
 							nodeView.URIs = append(nodeView.URIs, credentialURIView{Family: entry.family, URI: uri})
 						}
 					}

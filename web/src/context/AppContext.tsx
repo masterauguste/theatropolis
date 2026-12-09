@@ -9,6 +9,13 @@ import {
   type SubmitResult,
 } from "../api/client";
 import type { SessionInfo } from "../api/types";
+import { ToastHost } from "../components/ToastHost";
+
+export interface ToastItem {
+  id: number;
+  message: string;
+  tone: "success" | "info" | "error";
+}
 
 interface RefreshBanner {
   message: string;
@@ -38,6 +45,9 @@ interface AppContextValue {
   offerRefresh: (message: string, url?: string, signInTab?: boolean) => void;
   appNotice: string;
   setAppNotice: (msg: string) => void;
+  toasts: ToastItem[];
+  showToast: (message: string, tone?: "success" | "info" | "error") => void;
+  dismissToast: (id: number) => void;
   localeVersion: number;
 }
 
@@ -61,12 +71,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [session, setSession] = useState<SessionInfo>(defaultSession);
   const [refreshBanner, setRefreshBanner] = useState<RefreshBanner | null>(null);
   const [appNotice, setAppNotice] = useState("");
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [localeVersion, setLocaleVersion] = useState(0);
 
   const dirtyKeysRef = useRef<Set<string>>(new Set());
   const inFlightRef = useRef(0);
   const needsCSRFRefreshRef = useRef(false);
   const csrfRef = useRef("");
+  const toastIdRef = useRef(0);
+  const toastTimersRef = useRef<Map<number, number>>(new Map());
+
+  const dismissToast = useCallback((id: number) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      window.clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const showToast = useCallback(
+    (message: string, tone: "success" | "info" | "error" = "success") => {
+      const trimmed = message.trim();
+      if (!trimmed) return;
+      const id = ++toastIdRef.current;
+      setToasts((prev) => [...prev.slice(-3), { id, message: trimmed, tone }]);
+      const timer = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, 3800);
+      toastTimersRef.current.set(id, timer);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
 
   const updateCSRFToken = useCallback((token: string) => {
     if (!token) return;
@@ -311,6 +356,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       offerRefresh,
       appNotice,
       setAppNotice,
+      toasts,
+      showToast,
+      dismissToast,
       localeVersion,
     }),
     [
@@ -330,11 +378,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearRefreshBanner,
       offerRefresh,
       appNotice,
+      toasts,
+      showToast,
+      dismissToast,
       localeVersion,
     ],
   );
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  return (
+    <AppContext.Provider value={value}>
+      {children}
+      <ToastHost />
+    </AppContext.Provider>
+  );
 };
 
 export function useApp(): AppContextValue {

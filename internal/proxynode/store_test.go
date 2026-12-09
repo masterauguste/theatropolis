@@ -194,8 +194,8 @@ func TestSchemaSixteenMigrationOnlyAdvancesUserAuthorityRevision(t *testing.T) {
 	if err := json.Unmarshal(contents, &persisted); err != nil {
 		t.Fatal(err)
 	}
-	if SchemaVersion != 19 {
-		t.Fatalf("test requires current schema v19, got v%d", SchemaVersion)
+	if SchemaVersion != 20 {
+		t.Fatalf("test requires current schema v20, got v%d", SchemaVersion)
 	}
 	if persisted.SchemaVersion != SchemaVersion {
 		t.Fatalf("persisted schema version = %d, want %d", persisted.SchemaVersion, SchemaVersion)
@@ -1958,5 +1958,188 @@ func TestBuildTimestampIsUTC(t *testing.T) {
 	build := normalizeBuild(testBuild(), time.Date(2026, 1, 1, 1, 2, 3, 0, time.FixedZone("test", 3600)))
 	if build.RecordedAt.Location() != time.UTC {
 		t.Fatalf("RecordedAt location = %v", build.RecordedAt.Location())
+	}
+}
+
+func TestSchemaV19SplitsMultiValueRulesAndRejectsMultiValueWrites(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "proxy-node-state.json")
+	store, err := Open(path, testBuild())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name: "cinema", RootAgent: "edge-a", Entrance: testTLSEndpoint(ProtocolAnyTLS, 443),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link1, child1, rule1, err := store.AddBranch(node.ID, AddBranchInput{
+		AddLinkInput: AddLinkInput{
+			ParentHopID: node.Entrance.HopID,
+			ChildAgent:  "relay-b",
+			Endpoint:    testTLSEndpoint(ProtocolAnyTLS, 8443),
+			Final:       Target{Type: TargetDirect},
+		},
+		Match:  MatchDomainSuffix,
+		Values: []string{"openai.com"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Add a downstream child under child1 so we verify subtree cloning on split.
+	if _, _, _, err := store.AddBranch(node.ID, AddBranchInput{
+		AddLinkInput: AddLinkInput{
+			ParentHopID: child1.ID,
+			ChildAgent:  "exit-c",
+			Endpoint:    testTLSEndpoint(ProtocolAnyTLS, 9443),
+			Final:       Target{Type: TargetDirect},
+		},
+		Match:  MatchDomainSuffix,
+		Values: []string{"nested.example"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	block1, err := store.AddBlockBranch(node.ID, AddBlockBranchInput{
+		ParentHopID: node.Entrance.HopID,
+		Match:       MatchDomainSuffix,
+		Values:      []string{"ads.example"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetAgentReverseOnly("reverse-d", true); err != nil {
+		t.Fatal(err)
+	}
+	rwgLink, _, _, err := store.AddBranch(node.ID, AddBranchInput{
+		AddLinkInput: AddLinkInput{
+			ParentHopID: node.Entrance.HopID,
+			ChildAgent:  "reverse-d",
+			Endpoint:    Endpoint{Protocol: ProtocolReverseWireGuard, Listen: "::", ListenPort: 51820, Family: "auto"},
+			Final:       Target{Type: TargetDirect},
+		},
+		Match:  MatchDomainSuffix,
+		Values: []string{"bbc.co.uk"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify multi-value writes are rejected immediately on Schema v20.
+	if _, _, _, err := store.AddBranch(node.ID, AddBranchInput{
+		AddLinkInput: AddLinkInput{
+			ParentHopID: node.Entrance.HopID,
+			ChildAgent:  "relay-b",
+			Endpoint:    testTLSEndpoint(ProtocolAnyTLS, 8443),
+		},
+		Match:  MatchDomainSuffix,
+		Values: []string{"a.example", "b.example"},
+	}); err == nil || !strings.Contains(err.Error(), "only one value") {
+		t.Fatalf("AddBranch multi-value error = %v, want single-value error", err)
+	}
+	if _, err := store.AddBlockBranch(node.ID, AddBlockBranchInput{
+		ParentHopID: node.Entrance.HopID,
+		Match:       MatchDomainSuffix,
+		Values:      []string{"a.example", "b.example"},
+	}); err == nil || !strings.Contains(err.Error(), "only one value") {
+		t.Fatalf("AddBlockBranch multi-value error = %v, want single-value error", err)
+	}
+	if err := store.UpdateRule(node.ID, rule1.ID, UpdateRuleInput{
+		LinkID: link1.ID, Match: MatchDomainSuffix, Values: []string{"a.example", "b.example"},
+	}); err == nil || !strings.Contains(err.Error(), "only one value") {
+		t.Fatalf("UpdateRule multi-value error = %v, want single-value error", err)
+	}
+	if err := store.UpdateBlockBranch(node.ID, block1.Rule.ID, UpdateRuleInput{
+		Match: MatchDomainSuffix, Values: []string{"a.example", "b.example"},
+	}); err == nil || !strings.Contains(err.Error(), "only one value") {
+		t.Fatalf("UpdateBlockBranch multi-value error = %v, want single-value error", err)
+	}
+
+	// Craft a persisted Schema v19 file containing multi-value Link & Block rules
+	// (including in AppliedProxyNodes) and verify Open() splits them cleanly.
+	state := store.Snapshot()
+	prevRev := state.Revision
+	for i := range state.ProxyNodes[0].Links {
+		if state.ProxyNodes[0].Links[i].ID == link1.ID {
+			state.ProxyNodes[0].Links[i].Rules[0].Values = []string{"openai.com", "claude.ai"}
+		} else if state.ProxyNodes[0].Links[i].ID == rwgLink.ID {
+			state.ProxyNodes[0].Links[i].Rules[0].Values = []string{"bbc.co.uk", "netflix.com"}
+		} else if state.ProxyNodes[0].Links[i].ParentHopID == child1.ID {
+			state.ProxyNodes[0].Links[i].Rules[0].Values = []string{"nested1.example", "nested2.example"}
+		}
+	}
+	state.ProxyNodes[0].BlockBranches[0].Rule.Values = []string{"ads.example", "tracker.example"}
+	appliedNode := state.ProxyNodes[0]
+	appliedNode.Memberships = nil
+	state.AppliedProxyNodes = []ProxyNode{appliedNode}
+	state.AppliedRevision = prevRev
+
+	legacy := envelope{
+		Schema:        SchemaID,
+		SchemaVersion: 19,
+		LastUsedBy:    normalizeBuild(testBuild(), time.Now()),
+		Data:          state,
+	}
+	encoded, err := json.MarshalIndent(legacy, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(encoded, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	migrated, err := Open(path, testBuild())
+	if err != nil {
+		t.Fatalf("Open() migrating schema v19 failed: %v", err)
+	}
+	got := migrated.Snapshot()
+	if got.Revision != prevRev+1 {
+		t.Fatalf("migrated Revision = %d, want %d (bumped for split)", got.Revision, prevRev+1)
+	}
+	migratedNode := got.ProxyNodes[0]
+
+	// Root hop should now have 4 ordered rules: openai.com, claude.ai, ads.example, tracker.example.
+	type orderedVal struct {
+		order int
+		val   string
+		block bool
+	}
+	var rootRules []orderedVal
+	for _, l := range migratedNode.Links {
+		if l.ParentHopID == migratedNode.Entrance.HopID {
+			if len(l.Rules) != 1 || len(l.Rules[0].Values) != 1 {
+				t.Fatalf("expected single-value rule on link %s, got %+v", l.ID, l.Rules)
+			}
+			rootRules = append(rootRules, orderedVal{order: l.Rules[0].Order, val: l.Rules[0].Values[0]})
+		}
+	}
+	for _, b := range migratedNode.BlockBranches {
+		if b.ParentHopID == migratedNode.Entrance.HopID {
+			if len(b.Rule.Values) != 1 {
+				t.Fatalf("expected single-value block rule, got %+v", b.Rule)
+			}
+			rootRules = append(rootRules, orderedVal{order: b.Rule.Order, val: b.Rule.Values[0], block: true})
+		}
+	}
+	slices.SortFunc(rootRules, func(a, b orderedVal) int { return a.order - b.order })
+	wantRoot := []orderedVal{
+		{0, "openai.com", false},
+		{1, "claude.ai", false},
+		{2, "ads.example", true},
+		{3, "tracker.example", true},
+		{4, "bbc.co.uk", false},
+		{5, "netflix.com", false},
+	}
+	if !reflect.DeepEqual(rootRules, wantRoot) {
+		t.Fatalf("migrated root rules = %+v, want %+v", rootRules, wantRoot)
+	}
+
+	// 2 split AnyTLS root Links + 4 split nested Links + 2 split reverse WireGuard Links = 8 Links.
+	if len(migratedNode.Links) != 8 {
+		t.Fatalf("migrated total Links = %d, want 8", len(migratedNode.Links))
+	}
+	for _, l := range migratedNode.Links {
+		if len(l.Rules) != 1 || len(l.Rules[0].Values) != 1 {
+			t.Fatalf("link %s still has non-single-value rules: %+v", l.ID, l.Rules)
+		}
 	}
 }

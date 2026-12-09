@@ -9,6 +9,7 @@ import type {
 } from "../api/types";
 import { AppLayout } from "../components/AppLayout";
 import { AsyncState } from "../components/AsyncState";
+import { ConfirmButton } from "../components/ConfirmButton";
 import { Modal } from "../components/Modal";
 import { SelectBox } from "../components/SelectBox";
 import { useApp, useDirtyForm } from "../context/AppContext";
@@ -60,7 +61,7 @@ interface GroupDragState {
 }
 
 const GroupEditorModal: React.FC<GroupModalProps> = ({ open, group, isNew, onClose, onSaved }) => {
-  const { t, submitMutation } = useApp();
+  const { t, submitMutation, showToast } = useApp();
   const [name, setName] = useState("");
   const [activeChoices, setActiveChoices] = useState<SubscriptionTargetOption[]>([]);
   const [inactiveChoices, setInactiveChoices] = useState<SubscriptionTargetOption[]>([]);
@@ -235,6 +236,7 @@ const GroupEditorModal: React.FC<GroupModalProps> = ({ open, group, isNew, onClo
         members: activeChoices.map((c) => c.Value).join("\n"),
       });
       setDirty(false);
+      showToast(isNew ? t("Proxy group created.") : t("Proxy group saved."));
       await onSaved();
       onClose();
     } catch (err) {
@@ -468,7 +470,7 @@ interface RuleModalProps {
 }
 
 const RuleEditorModal: React.FC<RuleModalProps> = ({ open, rule, targets, onClose, onSaved }) => {
-  const { t, submitMutation } = useApp();
+  const { t, submitMutation, showToast } = useApp();
   const isNew = !rule;
 
   const [match, setMatch] = useState("domain");
@@ -556,6 +558,7 @@ const RuleEditorModal: React.FC<RuleModalProps> = ({ open, rule, targets, onClos
       }
       await submitMutation(url, fields);
       setDirty(false);
+      showToast(isNew ? t("Rule added.") : t("Rule saved."));
       await onSaved();
       onClose();
     } catch (err) {
@@ -572,6 +575,7 @@ const RuleEditorModal: React.FC<RuleModalProps> = ({ open, rule, targets, onClos
     try {
       await submitMutation(`/subscriptions/rules/${encodeURIComponent(rule.ID)}/delete`, {});
       setDirty(false);
+      showToast(t("Rule deleted."));
       await onSaved();
       onClose();
     } catch (err) {
@@ -744,14 +748,14 @@ const RuleEditorModal: React.FC<RuleModalProps> = ({ open, rule, targets, onClos
 
         <footer className="modal__footer">
           {!isNew && (
-            <button
-              type="button"
+            <ConfirmButton
+              label={t("Delete rule")}
+              confirmLabel={t("Confirm delete")}
               className="button button--danger"
+              confirmClassName="button button--danger"
               disabled={saving}
-              onClick={() => void handleDelete()}
-            >
-              {t("Delete rule")}
-            </button>
+              onConfirm={() => void handleDelete()}
+            />
           )}
           <button type="button" className="button button--secondary" onClick={onClose}>
             {t("Cancel")}

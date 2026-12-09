@@ -141,6 +141,8 @@ export interface AgentDetailView {
   SubscriptionDomainV6: string;
   IPv4: string;
   IPv6: string;
+  OverrideV4?: string;
+  OverrideV6?: string;
   EntranceAllocated: string;
   EntranceUsed: string;
   EntranceUnlimited: number;

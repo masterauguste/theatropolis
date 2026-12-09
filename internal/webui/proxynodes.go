@@ -744,7 +744,7 @@ func (h *Handler) addProxyLink(response http.ResponseWriter, request *http.Reque
 	}
 	nodeID, hopID := request.PathValue("proxy_id"), request.PathValue("hop_id")
 	match := proxynode.MatchType(form.Get("match"))
-	values := splitProxyValues(form.Get("values"))
+	values := parseProxyRuleValues(match, form.Get("values"))
 	endpoint, err := parseEndpointForm(form)
 	if err != nil {
 		writeUserError(response, err.Error(), http.StatusBadRequest)
@@ -775,9 +775,10 @@ func (h *Handler) addProxyBlockRule(response http.ResponseWriter, request *http.
 		return
 	}
 	nodeID, hopID := request.PathValue("proxy_id"), request.PathValue("hop_id")
+	match := proxynode.MatchType(form.Get("match"))
 	if !h.applyProxyTopologyMutation(response, func() error {
 		_, err := h.proxyNodes.AddBlockBranch(nodeID, proxynode.AddBlockBranchInput{
-			ParentHopID: hopID, Match: proxynode.MatchType(form.Get("match")), Values: splitProxyValues(form.Get("values")),
+			ParentHopID: hopID, Match: match, Values: parseProxyRuleValues(match, form.Get("values")),
 		})
 		return err
 	}) {
@@ -792,9 +793,10 @@ func (h *Handler) updateProxyBlockRule(response http.ResponseWriter, request *ht
 		return
 	}
 	nodeID, ruleID := request.PathValue("proxy_id"), request.PathValue("rule_id")
+	match := proxynode.MatchType(form.Get("match"))
 	if !h.applyProxyTopologyMutation(response, func() error {
 		return h.proxyNodes.UpdateBlockBranch(nodeID, ruleID, proxynode.UpdateRuleInput{
-			Match: proxynode.MatchType(form.Get("match")), Values: splitProxyValues(form.Get("values")),
+			Match: match, Values: parseProxyRuleValues(match, form.Get("values")),
 		})
 	}) {
 		return
@@ -943,8 +945,9 @@ func (h *Handler) addProxyRule(response http.ResponseWriter, request *http.Reque
 		return
 	}
 	nodeID, linkID := request.PathValue("proxy_id"), request.PathValue("link_id")
+	match := proxynode.MatchType(form.Get("match"))
 	if !h.applyProxyTopologyMutation(response, func() error {
-		_, err := h.proxyNodes.AddRule(nodeID, proxynode.AddRuleInput{LinkID: linkID, Match: proxynode.MatchType(form.Get("match")), Values: splitProxyValues(form.Get("values"))})
+		_, err := h.proxyNodes.AddRule(nodeID, proxynode.AddRuleInput{LinkID: linkID, Match: match, Values: parseProxyRuleValues(match, form.Get("values"))})
 		return err
 	}) {
 		return
@@ -958,10 +961,11 @@ func (h *Handler) updateProxyRule(response http.ResponseWriter, request *http.Re
 		return
 	}
 	nodeID, linkID, ruleID := request.PathValue("proxy_id"), request.PathValue("link_id"), request.PathValue("rule_id")
+	match := proxynode.MatchType(form.Get("match"))
 	if !h.applyProxyTopologyMutation(response, func() error {
 		return h.proxyNodes.UpdateRule(nodeID, ruleID, proxynode.UpdateRuleInput{
 			LinkID: linkID,
-			Match:  proxynode.MatchType(form.Get("match")), Values: splitProxyValues(form.Get("values")),
+			Match:  match, Values: parseProxyRuleValues(match, form.Get("values")),
 		})
 	}) {
 		return
@@ -1257,7 +1261,7 @@ func (h *Handler) endUserPage(response http.ResponseWriter, request *http.Reques
 			assigned = true
 			access.AuthUser = proxynode.AuthenticatedUserLabel(membership.ID)
 			if active {
-				access.URIs = h.membershipURIs(activeNode, user, membership)
+				access.URIs = h.membershipURIs(activeNode, node.Name, membership)
 			}
 			access.Plan = membershipPlanViewFor(membership)
 			break
@@ -2647,7 +2651,7 @@ func proxyTreeRouteWithNames(node proxynode.ProxyNode, hop proxynode.Hop, label,
 	return view
 }
 
-func (h *Handler) membershipURIs(node proxynode.ProxyNode, user proxynode.User, membership proxynode.Membership) []credentialURIView {
+func (h *Handler) membershipURIs(node proxynode.ProxyNode, remark string, membership proxynode.Membership) []credentialURIView {
 	root, ok := proxyHop(node, node.Entrance.HopID)
 	if !ok || h.controller == nil || h.controller.PoolRegistry() == nil {
 		return nil
@@ -2655,20 +2659,23 @@ func (h *Handler) membershipURIs(node proxynode.ProxyNode, user proxynode.User, 
 	addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode)
 	result := make([]credentialURIView, 0, len(addresses))
 	for _, entry := range addresses {
-		if uri := membershipURI(node, user, membership, entry.address); uri != "" {
+		if uri := membershipURI(node, remark, membership, entry.address); uri != "" {
 			result = append(result, credentialURIView{Family: entry.family, URI: uri})
 		}
 	}
 	return result
 }
 
-func membershipURI(node proxynode.ProxyNode, user proxynode.User, membership proxynode.Membership, address string) string {
+func membershipURI(node proxynode.ProxyNode, remark string, membership proxynode.Membership, address string) string {
 	endpoint := node.Entrance.Endpoint
 	host := address
 	if strings.Contains(address, ":") {
 		host = "[" + address + "]"
 	}
-	label := url.QueryEscape(node.Name + " - " + user.Name)
+	if strings.TrimSpace(remark) == "" {
+		remark = node.Name
+	}
+	label := url.PathEscape(remark)
 	switch endpoint.Protocol {
 	case proxynode.ProtocolAnyTLS:
 		query := url.Values{"sni": {endpoint.TLS.ServerName}, "insecure": {boolDigit(endpoint.TLS.Mode != proxynode.TLSModeACME)}}
@@ -3133,6 +3140,27 @@ func matchLabel(match proxynode.MatchType) string {
 
 func splitProxyValues(value string) []string {
 	return strings.FieldsFunc(value, func(character rune) bool { return character == ',' || character == '\n' || character == '\r' })
+}
+
+func parseProxyRuleValues(match proxynode.MatchType, raw string) []string {
+	if match == proxynode.MatchDomainRegex {
+		lines := strings.FieldsFunc(raw, func(character rune) bool { return character == '\n' || character == '\r' })
+		out := make([]string, 0, len(lines))
+		for _, line := range lines {
+			if trimmed := strings.TrimSpace(line); trimmed != "" {
+				out = append(out, trimmed)
+			}
+		}
+		return out
+	}
+	parts := splitProxyValues(raw)
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func boolDigit(value bool) string {

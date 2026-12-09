@@ -4,6 +4,7 @@ import { fetchJSON } from "../api/client";
 import type { ProxyDeploymentView } from "../api/types";
 import { AppLayout } from "../components/AppLayout";
 import { AsyncState } from "../components/AsyncState";
+import { LocalTime } from "../components/LocalTime";
 import { useApp } from "../context/AppContext";
 import { usePageData } from "../hooks/usePageData";
 
@@ -168,7 +169,7 @@ export const ProxyNodesPage: React.FC = () => {
                       </div>
                     </dl>
                     <small>
-                      {t("Updated")} {node.UpdatedAt}
+                      {t("Updated")} <LocalTime dateTime={node.UpdatedAt} />
                     </small>
                   </Link>
                 ),

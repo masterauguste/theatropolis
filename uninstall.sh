@@ -14,8 +14,10 @@ AGENT_STATE_DIRECTORY="${STATE_DIRECTORY}/agent"
 CONFIG_DIRECTORY="/etc/theatropolis"
 SYSTEMD_DIRECTORY="/etc/systemd/system"
 CADDYFILE="/etc/caddy/Caddyfile"
-CADDY_SNIPPET="/etc/caddy/conf.d/theatropolis.caddy"
-CADDY_RELAY_SNIPPET="/etc/caddy/conf.d/theatropolis-agent-acme.caddy"
+CADDY_CONF_DIR="/etc/caddy/conf.d"
+CADDY_SNIPPET="${CADDY_CONF_DIR}/theatropolis.caddy"
+CADDY_RELAY_SNIPPET="${CADDY_CONF_DIR}/theatropolis-agent-acme.caddy"
+CADDY_IMPORT_LINE="import /etc/caddy/conf.d/*.caddy"
 ACME_HTTP01_RELAY_MARKER="${CONFIG_DIRECTORY}/acme-http01-master-relay"
 INSTALL_LOCK_FILE="/run/theatropolis-installer.lock"
 MASTER_USER="theatropolis-master"
@@ -33,10 +35,13 @@ SING_BOX_UPDATE_PATH="theatropolis-sing-box-update.path"
 ROLE=""
 ASSUME_YES="no"
 KEEP_DATA="no"
+CADDY_BACKUP_DIR=""
 CADDY_BACKUP=""
 CADDY_REMOVAL_COMMITTED="no"
 CADDY_RELAY_BACKUP=""
 CADDY_RELAY_REMOVAL_COMMITTED="no"
+CADDYFILE_BACKUP=""
+CADDYFILE_REMOVAL_COMMITTED="no"
 
 usage() {
 	printf '%s\n' \
@@ -49,7 +54,7 @@ usage() {
 		"The child role is an alias for agent." \
 		"By default, the selected role's state is permanently removed." \
 		"Use --keep-data to retain state and its service account for recovery." \
-		"Master removal deletes only Theatropolis' Caddy snippet; it does not uninstall Caddy."
+		"Master removal cleans up Theatropolis' Caddy snippets and import line; it stops Caddy if no other sites remain, and does not uninstall the Caddy package."
 }
 
 fail() {
@@ -61,21 +66,32 @@ cleanup() {
 	STATUS="$?"
 	trap - EXIT HUP INT TERM
 	set +e
+	RESTORED_CADDY="no"
+	if [ -n "$CADDYFILE_BACKUP" ] &&
+		[ "$CADDYFILE_REMOVAL_COMMITTED" != "yes" ] &&
+		[ -f "$CADDYFILE_BACKUP" ]; then
+		cp -p -- "$CADDYFILE_BACKUP" "$CADDYFILE"
+		RESTORED_CADDY="yes"
+	fi
 	if [ -n "$CADDY_BACKUP" ] &&
 		[ "$CADDY_REMOVAL_COMMITTED" != "yes" ] &&
 		{ [ -e "$CADDY_BACKUP" ] || [ -L "$CADDY_BACKUP" ]; }; then
+		mkdir -p -- "$CADDY_CONF_DIR"
 		mv -f -- "$CADDY_BACKUP" "$CADDY_SNIPPET"
-		if systemctl is-active --quiet caddy; then
-			systemctl reload caddy >/dev/null 2>&1 || true
-		fi
+		RESTORED_CADDY="yes"
 	fi
 	if [ -n "$CADDY_RELAY_BACKUP" ] &&
 		[ "$CADDY_RELAY_REMOVAL_COMMITTED" != "yes" ] &&
 		{ [ -e "$CADDY_RELAY_BACKUP" ] || [ -L "$CADDY_RELAY_BACKUP" ]; }; then
+		mkdir -p -- "$CADDY_CONF_DIR"
 		mv -f -- "$CADDY_RELAY_BACKUP" "$CADDY_RELAY_SNIPPET"
-		if systemctl is-active --quiet caddy; then
-			systemctl reload caddy >/dev/null 2>&1 || true
-		fi
+		RESTORED_CADDY="yes"
+	fi
+	if [ "$RESTORED_CADDY" = "yes" ] && systemctl is-active --quiet caddy; then
+		systemctl reload caddy >/dev/null 2>&1 || true
+	fi
+	if [ -n "$CADDY_BACKUP_DIR" ] && [ -d "$CADDY_BACKUP_DIR" ]; then
+		rm -rf -- "$CADDY_BACKUP_DIR"
 	fi
 	exit "$STATUS"
 }
@@ -231,49 +247,109 @@ remove_service_user() {
 	fi
 }
 
+ensure_caddy_backup_dir() {
+	if [ -z "$CADDY_BACKUP_DIR" ]; then
+		CADDY_BACKUP_DIR="$(mktemp -d)" || fail "could not create temporary Caddy backup directory"
+	fi
+}
+
+caddy_conf_dir_has_entries() {
+	[ -d "$CADDY_CONF_DIR" ] || return 1
+	for ENTRY in "$CADDY_CONF_DIR"/* "$CADDY_CONF_DIR"/.[!.]* "$CADDY_CONF_DIR"/..?*; do
+		if [ -e "$ENTRY" ] || [ -L "$ENTRY" ]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+caddyfile_has_config() {
+	[ -f "$CADDYFILE" ] && grep -Eq '^[[:space:]]*[^[:space:]#]' "$CADDYFILE"
+}
+
+strip_theatropolis_caddy_import() {
+	[ -f "$CADDYFILE" ] && [ ! -L "$CADDYFILE" ] || return 0
+	grep -Fqx "$CADDY_IMPORT_LINE" "$CADDYFILE" || return 0
+	ensure_caddy_backup_dir
+	CADDYFILE_BACKUP="${CADDY_BACKUP_DIR}/Caddyfile"
+	cp -p -- "$CADDYFILE" "$CADDYFILE_BACKUP"
+	CADDYFILE_FILTERED="${CADDY_BACKUP_DIR}/Caddyfile.filtered"
+	grep -Fvx "$CADDY_IMPORT_LINE" "$CADDYFILE_BACKUP" >"$CADDYFILE_FILTERED" || true
+	if ! grep -Eq '^[[:space:]]*[^[:space:]#]' "$CADDYFILE_FILTERED"; then
+		: >"$CADDYFILE_FILTERED"
+	fi
+	cat -- "$CADDYFILE_FILTERED" >"$CADDYFILE"
+	rm -f -- "$CADDYFILE_FILTERED"
+}
+
 remove_master_caddy_entry() {
-	if [ ! -e "$CADDY_SNIPPET" ] && [ ! -L "$CADDY_SNIPPET" ] &&
-		[ ! -e "$CADDY_RELAY_SNIPPET" ] && [ ! -L "$CADDY_RELAY_SNIPPET" ]; then
+	HAS_SNIPPET="no"
+	HAS_RELAY="no"
+	HAS_IMPORT="no"
+	if [ -e "$CADDY_SNIPPET" ] || [ -L "$CADDY_SNIPPET" ]; then
+		HAS_SNIPPET="yes"
+	fi
+	if [ -e "$CADDY_RELAY_SNIPPET" ] || [ -L "$CADDY_RELAY_SNIPPET" ]; then
+		HAS_RELAY="yes"
+	fi
+	if [ -f "$CADDYFILE" ] && [ ! -L "$CADDYFILE" ] && grep -Fqx "$CADDY_IMPORT_LINE" "$CADDYFILE"; then
+		HAS_IMPORT="yes"
+	fi
+
+	if [ "$HAS_SNIPPET" = "no" ] && [ "$HAS_RELAY" = "no" ] && [ "$HAS_IMPORT" = "no" ]; then
+		if [ -d "$CADDY_CONF_DIR" ] && ! caddy_conf_dir_has_entries; then
+			rmdir -- "$CADDY_CONF_DIR" >/dev/null 2>&1 || true
+		fi
 		remove_path "$ACME_HTTP01_RELAY_MARKER"
 		return
 	fi
-	if [ -e "$CADDY_SNIPPET" ] || [ -L "$CADDY_SNIPPET" ]; then
+
+	ensure_caddy_backup_dir
+	if [ "$HAS_SNIPPET" = "yes" ]; then
 		if [ ! -f "$CADDY_SNIPPET" ] && [ ! -L "$CADDY_SNIPPET" ]; then
 			fail "the Theatropolis Caddy entry is not a regular file or symbolic link"
 		fi
-		CADDY_BACKUP="${CADDY_SNIPPET}.uninstall.$$"
-		if [ -e "$CADDY_BACKUP" ] || [ -L "$CADDY_BACKUP" ]; then
-			fail "temporary Caddy backup path already exists: $CADDY_BACKUP"
-		fi
+		CADDY_BACKUP="${CADDY_BACKUP_DIR}/theatropolis.caddy"
 		mv -- "$CADDY_SNIPPET" "$CADDY_BACKUP"
 	fi
-	if [ -e "$CADDY_RELAY_SNIPPET" ] || [ -L "$CADDY_RELAY_SNIPPET" ]; then
+	if [ "$HAS_RELAY" = "yes" ]; then
 		if [ ! -f "$CADDY_RELAY_SNIPPET" ] || [ -L "$CADDY_RELAY_SNIPPET" ]; then
 			fail "the Theatropolis Agent ACME relay entry is not a regular file"
 		fi
-		CADDY_RELAY_BACKUP="${CADDY_RELAY_SNIPPET}.uninstall.$$"
-		if [ -e "$CADDY_RELAY_BACKUP" ] || [ -L "$CADDY_RELAY_BACKUP" ]; then
-			fail "temporary Caddy relay backup path already exists: $CADDY_RELAY_BACKUP"
-		fi
+		CADDY_RELAY_BACKUP="${CADDY_BACKUP_DIR}/theatropolis-agent-acme.caddy"
 		mv -- "$CADDY_RELAY_SNIPPET" "$CADDY_RELAY_BACKUP"
 	fi
+	if ! caddy_conf_dir_has_entries; then
+		strip_theatropolis_caddy_import
+	fi
 
-	if [ -f "$CADDYFILE" ] && command -v caddy >/dev/null 2>&1; then
-		if ! caddy validate --config "$CADDYFILE" --adapter caddyfile; then
-			fail "Caddy rejected the configuration without Theatropolis; the entries were restored"
+	if caddyfile_has_config; then
+		if command -v caddy >/dev/null 2>&1; then
+			if ! caddy validate --config "$CADDYFILE" --adapter caddyfile; then
+				fail "Caddy rejected the configuration without Theatropolis; the entries were restored"
+			fi
 		fi
-	fi
-	if systemctl is-active --quiet caddy; then
-		if ! systemctl reload caddy; then
-			fail "Caddy could not reload without Theatropolis; the entries were restored"
+		if systemctl is-active --quiet caddy; then
+			if ! systemctl reload caddy; then
+				fail "Caddy could not reload without Theatropolis; the entries were restored"
+			fi
 		fi
+	else
+		if systemctl is-active --quiet caddy; then
+			systemctl stop caddy >/dev/null 2>&1 || true
+		fi
+		systemctl disable caddy >/dev/null 2>&1 || true
 	fi
-	[ -z "$CADDY_BACKUP" ] || rm -f -- "$CADDY_BACKUP"
-	CADDY_BACKUP=""
+
 	CADDY_REMOVAL_COMMITTED="yes"
-	[ -z "$CADDY_RELAY_BACKUP" ] || rm -f -- "$CADDY_RELAY_BACKUP"
-	CADDY_RELAY_BACKUP=""
 	CADDY_RELAY_REMOVAL_COMMITTED="yes"
+	CADDYFILE_REMOVAL_COMMITTED="yes"
+	CADDY_BACKUP=""
+	CADDY_RELAY_BACKUP=""
+	CADDYFILE_BACKUP=""
+	if [ -d "$CADDY_CONF_DIR" ] && ! caddy_conf_dir_has_entries; then
+		rmdir -- "$CADDY_CONF_DIR" >/dev/null 2>&1 || true
+	fi
 	remove_path "$ACME_HTTP01_RELAY_MARKER"
 }
 
@@ -285,25 +361,24 @@ remove_agent_acme_relay_entry() {
 	if [ ! -f "$CADDY_RELAY_SNIPPET" ] || [ -L "$CADDY_RELAY_SNIPPET" ]; then
 		fail "the Theatropolis Agent ACME relay entry is not a regular file"
 	fi
-	CADDY_RELAY_BACKUP="${CADDY_RELAY_SNIPPET}.uninstall.$$"
-	if [ -e "$CADDY_RELAY_BACKUP" ] || [ -L "$CADDY_RELAY_BACKUP" ]; then
-		fail "temporary Caddy relay backup path already exists: $CADDY_RELAY_BACKUP"
-	fi
+	ensure_caddy_backup_dir
+	CADDY_RELAY_BACKUP="${CADDY_BACKUP_DIR}/theatropolis-agent-acme.caddy"
 	mv -- "$CADDY_RELAY_SNIPPET" "$CADDY_RELAY_BACKUP"
 
-	if [ -f "$CADDYFILE" ] && command -v caddy >/dev/null 2>&1; then
-		if ! caddy validate --config "$CADDYFILE" --adapter caddyfile; then
-			fail "Caddy rejected the configuration without the Agent ACME relay; the entry was restored"
+	if caddyfile_has_config; then
+		if command -v caddy >/dev/null 2>&1; then
+			if ! caddy validate --config "$CADDYFILE" --adapter caddyfile; then
+				fail "Caddy rejected the configuration without the Agent ACME relay; the entry was restored"
+			fi
+		fi
+		if systemctl is-active --quiet caddy; then
+			if ! systemctl reload caddy; then
+				fail "Caddy could not reload without the Agent ACME relay; the entry was restored"
+			fi
 		fi
 	fi
-	if systemctl is-active --quiet caddy; then
-		if ! systemctl reload caddy; then
-			fail "Caddy could not reload without the Agent ACME relay; the entry was restored"
-		fi
-	fi
-	rm -f -- "$CADDY_RELAY_BACKUP"
-	CADDY_RELAY_BACKUP=""
 	CADDY_RELAY_REMOVAL_COMMITTED="yes"
+	CADDY_RELAY_BACKUP=""
 	remove_path "$ACME_HTTP01_RELAY_MARKER"
 }
 

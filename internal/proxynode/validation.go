@@ -811,10 +811,10 @@ func validateRule(rule Rule) error {
 		return errors.New("all-traffic Rule cannot contain match values")
 	}
 	if rule.Match != MatchNone && len(rule.Values) == 0 {
-		return errors.New("routing Rule requires match values")
+		return errors.New("routing Rule requires a match value")
 	}
-	if (rule.Match == MatchGeosite || rule.Match == MatchGeoIP) && len(rule.Values) != 1 {
-		return errors.New("geosite and geoip Rules accept one value")
+	if rule.Match != MatchNone && len(rule.Values) != 1 {
+		return errors.New("routing Rule accepts only one value")
 	}
 	for _, value := range rule.Values {
 		if value == "" || len(value) > maxValueBytes || strings.ContainsRune(value, '\x00') {

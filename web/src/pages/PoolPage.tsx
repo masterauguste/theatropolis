@@ -3,12 +3,13 @@ import { ApiError } from "../api/client";
 import type { PoolInboundView } from "../api/types";
 import { AppLayout } from "../components/AppLayout";
 import { AsyncState } from "../components/AsyncState";
+import { ConfirmButton } from "../components/ConfirmButton";
 import { Modal } from "../components/Modal";
 import { useApp, useDirtyForm } from "../context/AppContext";
 import { usePageData } from "../hooks/usePageData";
 
 export const PoolPage: React.FC = () => {
-  const { t, submitMutation } = useApp();
+  const { t, submitMutation, showToast } = useApp();
   const { data: shellData, reload: reloadShell } = usePageData("/pool");
   const { data: contentData, loading: contentLoading, error: contentError, reload: reloadContent } =
     usePageData("/pool/content");
@@ -19,7 +20,6 @@ export const PoolPage: React.FC = () => {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const [deleteConfirm, setDeleteConfirm] = useState<Record<string, boolean>>({});
   const [selectedInbound, setSelectedInbound] = useState<PoolInboundView | null>(null);
   const [overrideV4, setOverrideV4] = useState("");
   const [overrideV6, setOverrideV6] = useState("");
@@ -41,6 +41,7 @@ export const PoolPage: React.FC = () => {
       setName("");
       setRemark("");
       setOutboundJSON("");
+      showToast(t("Pool entry saved."));
       await Promise.all([reloadShell(), reloadContent()]);
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : t("Could not save pool entry."));
@@ -50,11 +51,12 @@ export const PoolPage: React.FC = () => {
   };
 
   const handleDeleteManual = async (entryName: string) => {
-    if (!deleteConfirm[entryName] || saving) return;
+    if (saving) return;
     setSaving(true);
     setFormError("");
     try {
       await submitMutation("/pool/delete", { name: entryName, confirm_delete: "yes" });
+      showToast(t("Pool entry deleted."));
       await Promise.all([reloadShell(), reloadContent()]);
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : t("Could not delete pool entry."));
@@ -74,6 +76,7 @@ export const PoolPage: React.FC = () => {
         override_ipv6: overrideV6.trim(),
       });
       setSelectedInbound(null);
+      showToast(t("Address overrides saved."));
       await reloadContent();
     } catch (err) {
       setOverrideError(err instanceof ApiError ? err.message : t("Could not save address overrides."));
@@ -120,7 +123,7 @@ export const PoolPage: React.FC = () => {
           >
             {fleetPool?.Diagnostics && fleetPool.Diagnostics.length > 0 && (
               <small className="field-warning">
-                Some pool entries were skipped: {fleetPool.Diagnostics.join("; ")}
+                {t("Some pool entries were skipped:")} {fleetPool.Diagnostics.join("; ")}
               </small>
             )}
             {inbounds.length > 0 ? (
@@ -203,24 +206,12 @@ export const PoolPage: React.FC = () => {
                       </td>
                       <td>
                         <div className="pool-delete-form">
-                          <label className="danger-confirm">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(deleteConfirm[entry.Name])}
-                              onChange={(e) =>
-                                setDeleteConfirm((prev) => ({ ...prev, [entry.Name]: e.target.checked }))
-                              }
-                            />
-                            <span>{t("Confirm")}</span>
-                          </label>
-                          <button
-                            type="button"
-                            className="button-link button-link--danger"
-                            disabled={!deleteConfirm[entry.Name] || saving}
-                            onClick={() => void handleDeleteManual(entry.Name)}
-                          >
-                            {t("Delete")}
-                          </button>
+                          <ConfirmButton
+                            label={t("Delete")}
+                            confirmLabel={t("Confirm delete")}
+                            disabled={saving}
+                            onConfirm={() => void handleDeleteManual(entry.Name)}
+                          />
                         </div>
                       </td>
                     </tr>

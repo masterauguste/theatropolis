@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, fetchPage, submitForm } from "../api/client";
-import { endpointDraftToFields, endpointToDraft } from "../components/ListenerEditor";
+import { endpointDraftToFields, endpointToDraft, suggestFreePort } from "../components/ListenerEditor";
+import { parseTimestamp } from "../components/LocalTime";
 import { planDraftToFields, planToDraft } from "../components/MembershipPlanFields";
 import { computeDropIndex, isNoOpSameListDrop, moveBetweenLists, reorderList } from "../utils/dragSort";
 
@@ -172,5 +173,57 @@ describe("Direction-sensitive drag sorting", () => {
       inactive: ["c"],
       changed: true,
     });
+  });
+});
+
+describe("Timestamp normalization and free-port suggestion", () => {
+  it("parses ISO, Go UTC+8, and localized Chinese timestamps", () => {
+    expect(parseTimestamp("2026-12-09T04:30:00Z")?.toISOString()).toBe("2026-12-09T04:30:00.000Z");
+    expect(parseTimestamp("2026-12-09 12:30 UTC+8")?.toISOString()).toBe("2026-12-09T04:30:00.000Z");
+    expect(parseTimestamp("9 Dec 2026, 12:30:15 UTC+8")?.toISOString()).toBe("2026-12-09T04:30:15.000Z");
+    expect(parseTimestamp("Dec 9, 2026 12:30 (UTC+8)")?.toISOString()).toBe("2026-12-09T04:30:00.000Z");
+    expect(parseTimestamp("2026年12月9日 12:30 (UTC+8)")?.toISOString()).toBe("2026-12-09T04:30:00.000Z");
+    expect(parseTimestamp("not-a-date")).toBeNull();
+  });
+
+  it("suggests an unused non-reserved port on the target agent", () => {
+    const port = suggestFreePort(
+      "agent-1",
+      "anytls",
+      "::",
+      [
+        {
+          ID: "lst-1",
+          AgentID: "agent-1",
+          Label: "AnyTLS :20000",
+          Protocol: "anytls",
+          ProtocolLabel: "AnyTLS",
+          Listen: "::",
+          ListenPort: 20000,
+          Method: "",
+          MuxPadding: false,
+          MuxBrutal: false,
+          MuxBrutalUp: 0,
+          MuxBrutalDown: 0,
+          TLSMode: "self_signed",
+          ServerName: "edge.example",
+          Email: "",
+          CertificatePath: "",
+          KeyPath: "",
+          UpMbps: 0,
+          DownMbps: 0,
+          ObfsType: "",
+          ReferenceCount: 1,
+        },
+      ],
+      "",
+      443,
+    );
+    expect(port).toBeGreaterThanOrEqual(10000);
+    expect(port).toBeLessThanOrEqual(59999);
+    expect(port).not.toBe(80);
+    expect(port).not.toBe(20045);
+    expect(port).not.toBe(20000);
+    expect(port).not.toBe(443);
   });
 });

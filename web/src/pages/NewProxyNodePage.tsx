@@ -20,7 +20,6 @@ export const NewProxyNodePage: React.FC = () => {
 
   const [name, setName] = useState("");
   const [agentId, setAgentId] = useState("");
-  const [terminal, setTerminal] = useState("direct");
   const [endpoint, setEndpoint] = useState<EndpointDraft>(() => endpointToDraft());
   const [listenerConflict, setListenerConflict] = useState("");
   const [formError, setFormError] = useState("");
@@ -48,7 +47,7 @@ export const NewProxyNodePage: React.FC = () => {
       const res = await submitMutation("/proxy-nodes", {
         name: name.trim(),
         agent_id: agentId,
-        terminal,
+        terminal: "direct",
         ...endpointDraftToFields(endpoint),
       });
       if (res.redirect) {
@@ -124,22 +123,6 @@ export const NewProxyNodePage: React.FC = () => {
               catalog={data.ListenerOptions || []}
               onConflictChange={setListenerConflict}
             />
-
-            <fieldset className="builder-subsection">
-              <legend>{t("Exit")}</legend>
-              <label className="field">
-                <span>{t("Unmatched traffic")}</span>
-                <SelectBox
-                  searchable={false}
-                  value={terminal}
-                  onChange={setTerminal}
-                  options={[
-                    { value: "direct", label: t("Direct") },
-                    { value: "reject", label: t("Reject") },
-                  ]}
-                />
-              </label>
-            </fieldset>
 
             <div className="configuration-form__actions">
               <Link className="button button--secondary" to="/proxy-nodes">

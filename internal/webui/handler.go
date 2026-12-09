@@ -336,6 +336,8 @@ type agentDetailView struct {
 	SubscriptionDomainV6  string
 	IPv4                  string
 	IPv6                  string
+	OverrideV4            string
+	OverrideV6            string
 	EntranceAllocated     string
 	EntranceUsed          string
 	EntranceUnlimited     int
@@ -2227,6 +2229,7 @@ func (h *Handler) serverPageData(
 	if registry := h.controller.PoolRegistry(); registry != nil {
 		detail.SubscriptionDomainV4, detail.SubscriptionDomainV6 = registry.SubscriptionDomains(snapshot.ID)
 		detail.IPv4, detail.IPv6 = h.poolAddresses(snapshot.ID)
+		detail.OverrideV4, detail.OverrideV6 = registry.Overrides(snapshot.ID)
 	}
 	if h.proxyNodes != nil {
 		detail.ReverseOnly = h.proxyNodes.AgentReverseOnly(snapshot.ID)

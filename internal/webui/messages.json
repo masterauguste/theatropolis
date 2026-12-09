@@ -4386,5 +4386,193 @@
   "View Nodes": {
     "en": "View Nodes",
     "zh-CN": "查看全部节点"
+  },
+  "%s will be signed out everywhere. The current password will stop working and a new invitation will be created.": {
+    "en": "%s will be signed out everywhere. The current password will stop working and a new invitation will be created.",
+    "zh-CN": "%s 将在所有设备上退出登录。当前密码将立即失效，并生成新的邀请链接。"
+  },
+  "Active public addresses used for relays and client subscriptions.": {
+    "en": "Active public addresses used for relays and client subscriptions.",
+    "zh-CN": "用于中继连接与客户端订阅的当前公网地址。"
+  },
+  "Address overrides saved.": {
+    "en": "Address overrides saved.",
+    "zh-CN": "已保存地址覆盖。"
+  },
+  "Advanced options": {
+    "en": "Advanced options",
+    "zh-CN": "高级选项"
+  },
+  "Agent update requested.": {
+    "en": "Agent update requested.",
+    "zh-CN": "已请求更新节点端。"
+  },
+  "Agent updates queued.": {
+    "en": "Agent updates queued.",
+    "zh-CN": "已将节点端更新加入队列。"
+  },
+  "Back to Relay": {
+    "en": "Back to Relay",
+    "zh-CN": "返回中继设置"
+  },
+  "Branch deleted.": {
+    "en": "Branch deleted.",
+    "zh-CN": "已删除分支。"
+  },
+  "Branch duplicated.": {
+    "en": "Branch duplicated.",
+    "zh-CN": "已复制分支。"
+  },
+  "Branch order updated.": {
+    "en": "Branch order updated.",
+    "zh-CN": "已更新分支顺序。"
+  },
+  "Branch sections": {
+    "en": "Branch sections",
+    "zh-CN": "分支分区"
+  },
+  "Confirm delete": {
+    "en": "Confirm delete",
+    "zh-CN": "确认删除"
+  },
+  "Confirm revoke": {
+    "en": "Confirm revoke",
+    "zh-CN": "确认撤销"
+  },
+  "Connectivity mode saved.": {
+    "en": "Connectivity mode saved.",
+    "zh-CN": "已保存连接模式。"
+  },
+  "Destination replaced.": {
+    "en": "Destination replaced.",
+    "zh-CN": "已替换目标服务器。"
+  },
+  "Entrance listener saved.": {
+    "en": "Entrance listener saved.",
+    "zh-CN": "已保存入口监听器。"
+  },
+  "Entrance server updated.": {
+    "en": "Entrance server updated.",
+    "zh-CN": "已更新入口服务器。"
+  },
+  "Fleet Updates": {
+    "en": "Fleet Updates",
+    "zh-CN": "批量更新"
+  },
+  "Hop moved.": {
+    "en": "Hop moved.",
+    "zh-CN": "已移动跳点。"
+  },
+  "Network & Domains": {
+    "en": "Network & Domains",
+    "zh-CN": "网络与域名"
+  },
+  "Pick an unused port on this Server": {
+    "en": "Pick an unused port on this Server",
+    "zh-CN": "在此服务器上随机选择未占用端口"
+  },
+  "Pool entry deleted.": {
+    "en": "Pool entry deleted.",
+    "zh-CN": "已删除节点池条目。"
+  },
+  "Pool entry saved.": {
+    "en": "Pool entry saved.",
+    "zh-CN": "已保存节点池条目。"
+  },
+  "Proxy group created.": {
+    "en": "Proxy group created.",
+    "zh-CN": "已创建代理组。"
+  },
+  "Proxy group saved.": {
+    "en": "Proxy group saved.",
+    "zh-CN": "已保存代理组。"
+  },
+  "Random": {
+    "en": "Random",
+    "zh-CN": "随机端口"
+  },
+  "Relay & Destination": {
+    "en": "Relay & Destination",
+    "zh-CN": "中继与目标"
+  },
+  "Relay settings saved.": {
+    "en": "Relay settings saved.",
+    "zh-CN": "已保存中继设置。"
+  },
+  "Replace & Remove": {
+    "en": "Replace & Remove",
+    "zh-CN": "替换与移除"
+  },
+  "Routing": {
+    "en": "Routing",
+    "zh-CN": "路由规则"
+  },
+  "Routing mode saved.": {
+    "en": "Routing mode saved.",
+    "zh-CN": "已保存路由模式。"
+  },
+  "Rule added.": {
+    "en": "Rule added.",
+    "zh-CN": "已添加规则。"
+  },
+  "Rule deleted.": {
+    "en": "Rule deleted.",
+    "zh-CN": "已删除规则。"
+  },
+  "Rule saved.": {
+    "en": "Rule saved.",
+    "zh-CN": "已保存规则。"
+  },
+  "Saved.": {
+    "en": "Saved.",
+    "zh-CN": "已保存。"
+  },
+  "Server renamed.": {
+    "en": "Server renamed.",
+    "zh-CN": "已重命名服务器。"
+  },
+  "Server sections": {
+    "en": "Server sections",
+    "zh-CN": "服务器分区"
+  },
+  "Software & Updates": {
+    "en": "Software & Updates",
+    "zh-CN": "软件与更新"
+  },
+  "Some pool entries were skipped:": {
+    "en": "Some pool entries were skipped:",
+    "zh-CN": "部分节点池条目已跳过："
+  },
+  "Subscription domains saved.": {
+    "en": "Subscription domains saved.",
+    "zh-CN": "已保存订阅域名。"
+  },
+  "sing-box update scheduled.": {
+    "en": "sing-box update scheduled.",
+    "zh-CN": "已安排 sing-box 更新。"
+  },
+  "sing-box updates queued.": {
+    "en": "sing-box updates queued.",
+    "zh-CN": "已将 sing-box 更新加入队列。"
+  },
+  "not detected": {
+    "en": "not detected",
+    "zh-CN": "未检测到"
+  },
+  "unknown version": {
+    "en": "unknown version",
+    "zh-CN": "未知版本"
+  },
+  "Value": {
+    "en": "Value",
+    "zh-CN": "匹配值"
+  },
+  "Single match value": {
+    "en": "Single match value",
+    "zh-CN": "单个匹配值"
+  },
+  "Enter a single value per branch.": {
+    "en": "Enter a single value per branch.",
+    "zh-CN": "每条分支仅填写一个匹配值。"
   }
 }

@@ -4,6 +4,7 @@ import { ApiError } from "../api/client";
 import type { UserProxyAccessView } from "../api/types";
 import { AppLayout } from "../components/AppLayout";
 import { AsyncState } from "../components/AsyncState";
+import { ConfirmButton } from "../components/ConfirmButton";
 import { CopyButton } from "../components/CopyButton";
 import { DailyUsageTable } from "../components/DailyUsageTable";
 import { LocalTime } from "../components/LocalTime";
@@ -21,7 +22,7 @@ import { usePageData } from "../hooks/usePageData";
 export const UserDetailPage: React.FC = () => {
   const { userId = "" } = useParams();
   const navigate = useNavigate();
-  const { t, countLabel, submitMutation } = useApp();
+  const { t, countLabel, submitMutation, showToast } = useApp();
   const { data, loading, error, reload } = usePageData(`/users/${encodeURIComponent(userId)}`);
   const user = data?.EndUser;
 
@@ -80,6 +81,7 @@ export const UserDetailPage: React.FC = () => {
         return;
       }
       options?.onDone?.();
+      showToast(res.notice || t("Saved."));
       await reload();
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : t("Request failed.");
@@ -172,7 +174,7 @@ export const UserDetailPage: React.FC = () => {
                   <code>{user.Login.Invitation.URL}</code>
                   <CopyButton value={user.Login.Invitation.URL} />
                   <small>
-                    {t("Expires")} {user.Login.Invitation.ExpiresAt}
+                    {t("Expires")} <LocalTime dateTime={user.Login.Invitation.ExpiresAt} />
                   </small>
                 </div>
               )}
@@ -203,7 +205,7 @@ export const UserDetailPage: React.FC = () => {
                     {t("Reset Registration Token")}
                   </button>
                   <span className="form-help">
-                    {t("Registration link expires")} {user.Login.InviteExpiresAt}
+                    {t("Registration link expires")} <LocalTime dateTime={user.Login.InviteExpiresAt} />
                   </span>
                 </div>
               ) : (
@@ -370,11 +372,13 @@ export const UserDetailPage: React.FC = () => {
                     <Link className="button button--secondary" to={activeAccess.ProxyURL}>
                       {t("Open Proxy Node")}
                     </Link>
-                    <button
-                      type="button"
+                    <ConfirmButton
+                      label={t("Revoke access")}
+                      confirmLabel={t("Confirm revoke")}
                       className="button button--danger"
+                      confirmClassName="button button--danger"
                       disabled={Boolean(busy)}
-                      onClick={() =>
+                      onConfirm={() =>
                         void runAction(
                           "revoke-access",
                           `/users/${encodeURIComponent(user.ID)}/access/remove`,
@@ -382,9 +386,7 @@ export const UserDetailPage: React.FC = () => {
                           { modalTarget: true, onDone: () => setActiveAccess(null) },
                         )
                       }
-                    >
-                      {t("Revoke access")}
-                    </button>
+                    />
                     <button type="button" className="button button--secondary" onClick={() => setActiveAccess(null)}>
                       {t("Close")}
                     </button>
@@ -784,8 +786,10 @@ export const UserDetailPage: React.FC = () => {
             >
               <div className="modal__body">
                 <p>
-                  {user.Login.LoginUsername}
-                  {t(" will be signed out everywhere. The current password will stop working and a new invitation will be created.")}
+                  {t("%s will be signed out everywhere. The current password will stop working and a new invitation will be created.").replace(
+                    "%s",
+                    user.Login.LoginUsername,
+                  )}
                 </p>
               </div>
             </Modal>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../api/client";
 import type { NodeUserAccessView, ProxyNodeDetailView } from "../api/types";
+import { ConfirmButton } from "./ConfirmButton";
 import { LocalTime } from "./LocalTime";
 import {
   MembershipPlanFields,
@@ -31,7 +32,7 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
   onClose,
   onReload,
 }) => {
-  const { t, countLabel, submitMutation } = useApp();
+  const { t, countLabel, submitMutation, showToast } = useApp();
 
   const [subModal, setSubModal] = useState<
     | { kind: "roster" }
@@ -129,8 +130,9 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
     setBusy(key);
     setModalError("");
     try {
-      await submitMutation(url, fields);
+      const res = await submitMutation(url, fields);
       after?.();
+      showToast(res.notice || t("Saved."));
       await onReload();
     } catch (err) {
       setModalError(err instanceof ApiError ? err.message : t("Request failed."));
@@ -206,11 +208,13 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
               {u.System ? t("Open My Subscription") : t("Open User")}
             </Link>
             {!u.System && (
-              <button
-                type="button"
+              <ConfirmButton
+                label={t("Revoke access")}
+                confirmLabel={t("Confirm revoke")}
                 className="button button--danger"
+                confirmClassName="button button--danger"
                 disabled={Boolean(busy)}
-                onClick={() =>
+                onConfirm={() =>
                   void runAction(
                     "remove-user",
                     `/proxy-nodes/${encodeURIComponent(node.ID)}/users/${encodeURIComponent(u.UserID)}/remove`,
@@ -218,9 +222,7 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
                     () => setSubModal({ kind: "roster" }),
                   )
                 }
-              >
-                {t("Revoke Access")}
-              </button>
+              />
             )}
             <button type="button" className="button button--secondary" onClick={() => setSubModal({ kind: "roster" })}>
               {t("Close")}
@@ -277,7 +279,7 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
               >
                 <MembershipPlanFields value={planDraft} onChange={setPlanDraft} />
                 <button type="submit" className="button button--primary" disabled={Boolean(busy)}>
-                  {t("Save Allowance")}
+                  {t("Save allowance")}
                 </button>
               </form>
 
@@ -322,7 +324,7 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
                       />
                     </label>
                     <button type="submit" className="button button--secondary" disabled={Boolean(busy)}>
-                      {t("Extend Subscription")}
+                      {t("Extend subscription")}
                     </button>
                   </form>
                 )}

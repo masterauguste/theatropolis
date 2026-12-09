@@ -10,7 +10,7 @@ import { useApp } from "../context/AppContext";
 import { usePageData } from "../hooks/usePageData";
 
 export const ServersPage: React.FC = () => {
-  const { t, countLabel, submitMutation } = useApp();
+  const { t, countLabel, submitMutation, showToast } = useApp();
   const { data: shellData } = usePageData("/servers");
   const { data: contentData, loading, refreshing, error, reload } = usePageData("/servers/content");
 
@@ -59,6 +59,7 @@ export const ServersPage: React.FC = () => {
     try {
       const res = await submitMutation("/servers/agent-update-all", {});
       if (res.notice) setNotice(res.notice);
+      showToast(res.notice || t("Agent updates queued."));
       setSettingsOpen(false);
       await reload();
     } catch (err) {
@@ -76,6 +77,7 @@ export const ServersPage: React.FC = () => {
     try {
       const res = await submitMutation("/servers/sing-box-update-all", { target_version: selectedSB });
       if (res.notice) setNotice(res.notice);
+      showToast(res.notice || t("sing-box updates queued."));
       setSettingsOpen(false);
       await reload();
     } catch (err) {
@@ -116,7 +118,7 @@ export const ServersPage: React.FC = () => {
               setSettingsOpen(true);
             }}
           >
-            {t("Server settings")}
+            {t("Fleet Updates")}
           </button>
           <Link className="button button--primary" to="/servers/new">
             <span aria-hidden="true">+</span> {t("Add server")}
@@ -260,7 +262,7 @@ export const ServersPage: React.FC = () => {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         eyebrow={t("Fleet maintenance")}
-        title={t("Server settings")}
+        title={t("Fleet Updates")}
         className="fleet-settings-dialog"
         footer={
           <button type="button" className="button button--secondary" onClick={() => setSettingsOpen(false)}>

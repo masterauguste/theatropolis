@@ -76,7 +76,9 @@ func TestAdminAndEndUserPortalNodesAndSingleNodeURIs(t *testing.T) {
 			len(got.Addresses) != 1 || got.Addresses[0] != "jp.edge.example" ||
 			len(got.URIs) != 1 || got.URIs[0].Family != "IPv4" ||
 			!strings.HasPrefix(got.URIs[0].URI, "anytls://") ||
-			!strings.Contains(got.URIs[0].URI, "@jp.edge.example:8443?") {
+			!strings.Contains(got.URIs[0].URI, "@jp.edge.example:8443?") ||
+			!strings.HasSuffix(got.URIs[0].URI, "#Tokyo%20AnyTLS") ||
+			strings.Contains(got.URIs[0].URI, "Administrator") {
 			t.Fatalf("admin %s node = %+v", path, got)
 		}
 	}

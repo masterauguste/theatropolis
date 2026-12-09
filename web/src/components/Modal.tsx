@@ -11,6 +11,7 @@ interface ModalProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   hideClose?: boolean;
+  closeOnBackdrop?: boolean;
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -23,10 +24,12 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   footer,
   hideClose = false,
+  closeOnBackdrop = true,
 }) => {
   const { t } = useApp();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const backdropPressRef = useRef(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -64,6 +67,16 @@ export const Modal: React.FC<ModalProps> = ({
       ref={dialogRef}
       tabIndex={-1}
       className={`modal ${className}`.trim()}
+      onMouseDown={(event) => {
+        backdropPressRef.current = event.target === dialogRef.current;
+      }}
+      onClick={(event) => {
+        const startedOnBackdrop = backdropPressRef.current;
+        backdropPressRef.current = false;
+        if (closeOnBackdrop && startedOnBackdrop && event.target === dialogRef.current) {
+          onClose();
+        }
+      }}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

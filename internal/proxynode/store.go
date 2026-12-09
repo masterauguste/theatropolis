@@ -187,6 +187,19 @@ func Open(path string, build BuildInfo) (*Store, error) {
 	if stored.SchemaVersion == 18 {
 		stored.SchemaVersion = 19
 	}
+	if stored.SchemaVersion == 19 {
+		changed, err := migrateSchemaV19(&stored.Data, store.now().UTC())
+		if err != nil {
+			return nil, fmt.Errorf("%w: migrate schema version 19: %v", ErrInvalidState, err)
+		}
+		if changed {
+			if stored.Data.Revision == ^uint64(0) {
+				return nil, fmt.Errorf("%w: topology revision is exhausted", ErrInvalidState)
+			}
+			stored.Data.Revision++
+		}
+		stored.SchemaVersion = 20
+	}
 	if stored.SchemaVersion != SchemaVersion {
 		return nil, fmt.Errorf("%w: unsupported schema version %d", ErrInvalidState, stored.SchemaVersion)
 	}
@@ -1913,6 +1926,7 @@ func cloneLinkBranch(node ProxyNode, root Link, now time.Time) (Link, []Hop, []L
 			clonedLink.ParentHopID = newHopID
 			clonedLink.ChildHopID = newChildID
 			clonedLink.Credential = credential
+			clonedLink.WireGuard = nil
 			clonedLink.CreatedAt = now
 			clonedLink.UpdatedAt = now
 			clonedLink.Rules = append([]Rule(nil), oldLink.Rules...)
@@ -1943,6 +1957,7 @@ func cloneLinkBranch(node ProxyNode, root Link, now time.Time) (Link, []Hop, []L
 	clonedRoot.ID = linkID
 	clonedRoot.ChildHopID = childID
 	clonedRoot.Credential = credential
+	clonedRoot.WireGuard = nil
 	clonedRoot.CreatedAt = now
 	clonedRoot.UpdatedAt = now
 	return clonedRoot, clonedHops, clonedLinks, clonedBlocks, nil
@@ -2189,4 +2204,173 @@ func migrateSchemaV3(state *State) error {
 		normalizeRuleOrders(node)
 	}
 	return nil
+}
+
+// Schema v20 enforces a single match value per routing Rule so every displayed
+// branch corresponds to one explicit condition. Legacy multi-value Link Rules
+// are split into sibling Link branches (cloning their downstream subtrees with
+// fresh credentials), and multi-value Block branches are split into sibling
+// Block branches while preserving exact first-match priority order.
+func migrateSchemaV19(state *State, now time.Time) (bool, error) {
+	prevState := cloneState(*state)
+	desiredChanged, err := splitMultiValueProxyNodeRules(state.ProxyNodes, now)
+	if err != nil {
+		return false, err
+	}
+	appliedChanged, err := splitMultiValueProxyNodeRules(state.AppliedProxyNodes, now)
+	if err != nil {
+		return false, err
+	}
+	if desiredChanged {
+		if err := reconcileReverseLinks(state, prevState); err != nil {
+			return false, err
+		}
+	}
+	if appliedChanged {
+		appliedState := State{
+			ProxyNodes:        state.AppliedProxyNodes,
+			AppliedProxyNodes: state.ProxyNodes,
+		}
+		prevApplied := State{ProxyNodes: prevState.AppliedProxyNodes}
+		if err := reconcileReverseLinks(&appliedState, prevApplied); err != nil {
+			return false, err
+		}
+		state.AppliedProxyNodes = appliedState.ProxyNodes
+	}
+	return desiredChanged, nil
+}
+
+func splitMultiValueProxyNodeRules(nodes []ProxyNode, now time.Time) (bool, error) {
+	anyChanged := false
+	for nodeIndex := range nodes {
+		node := &nodes[nodeIndex]
+		nodeChanged := false
+
+		// Split multi-value Link Rules into cloned sibling Link branches.
+		for {
+			if len(node.Hops)+len(node.Links) > maxTopologyEntities {
+				return false, fmt.Errorf("Proxy Node %q exceeds migration entity limit", node.Name)
+			}
+			linkIndex := slices.IndexFunc(node.Links, func(link Link) bool {
+				return len(link.Rules) > 0 && len(link.Rules[0].Values) > 1
+			})
+			if linkIndex < 0 {
+				break
+			}
+			nodeChanged = true
+			original := node.Links[linkIndex]
+			origRule := original.Rules[0]
+			values := append([]string(nil), origRule.Values...)
+			extra := len(values) - 1
+
+			node.Links[linkIndex].Rules[0].Values = []string{values[0]}
+			node.Links[linkIndex].UpdatedAt = now
+
+			for siblingIndex := range node.Links {
+				if node.Links[siblingIndex].ParentHopID != original.ParentHopID {
+					continue
+				}
+				if node.Links[siblingIndex].Order > original.Order {
+					node.Links[siblingIndex].Order += extra
+				}
+				for ruleIdx := range node.Links[siblingIndex].Rules {
+					if node.Links[siblingIndex].Rules[ruleIdx].Order > origRule.Order {
+						node.Links[siblingIndex].Rules[ruleIdx].Order += extra
+					}
+				}
+			}
+			for blockIndex := range node.BlockBranches {
+				if node.BlockBranches[blockIndex].ParentHopID == original.ParentHopID &&
+					node.BlockBranches[blockIndex].Rule.Order > origRule.Order {
+					node.BlockBranches[blockIndex].Rule.Order += extra
+				}
+			}
+
+			for valueIndex := 1; valueIndex < len(values); valueIndex++ {
+				clonedRoot, clonedHops, clonedLinks, clonedBlocks, err := cloneLinkBranch(*node, original, now)
+				if err != nil {
+					return false, err
+				}
+				ruleID, err := randomID("rul")
+				if err != nil {
+					return false, err
+				}
+				clonedRoot.Order = original.Order + valueIndex
+				clonedRoot.Rules = []Rule{{
+					ID:     ruleID,
+					Order:  origRule.Order + valueIndex,
+					Match:  origRule.Match,
+					Values: []string{values[valueIndex]},
+				}}
+				node.Hops = append(node.Hops, clonedHops...)
+				node.Links = append(node.Links, clonedRoot)
+				node.Links = append(node.Links, clonedLinks...)
+				node.BlockBranches = append(node.BlockBranches, clonedBlocks...)
+			}
+		}
+
+		// Split multi-value BlockBranch Rules into sibling BlockBranches.
+		for {
+			if len(node.Hops)+len(node.Links)+len(node.BlockBranches) > maxTopologyEntities {
+				return false, fmt.Errorf("Proxy Node %q exceeds migration entity limit", node.Name)
+			}
+			blockIndex := slices.IndexFunc(node.BlockBranches, func(branch BlockBranch) bool {
+				return len(branch.Rule.Values) > 1
+			})
+			if blockIndex < 0 {
+				break
+			}
+			nodeChanged = true
+			original := node.BlockBranches[blockIndex]
+			origOrder := original.Rule.Order
+			values := append([]string(nil), original.Rule.Values...)
+			extra := len(values) - 1
+
+			node.BlockBranches[blockIndex].Rule.Values = []string{values[0]}
+			node.BlockBranches[blockIndex].UpdatedAt = now
+
+			for linkIdx := range node.Links {
+				if node.Links[linkIdx].ParentHopID != original.ParentHopID {
+					continue
+				}
+				for ruleIdx := range node.Links[linkIdx].Rules {
+					if node.Links[linkIdx].Rules[ruleIdx].Order > origOrder {
+						node.Links[linkIdx].Rules[ruleIdx].Order += extra
+					}
+				}
+			}
+			for siblingIdx := range node.BlockBranches {
+				if node.BlockBranches[siblingIdx].ParentHopID == original.ParentHopID &&
+					node.BlockBranches[siblingIdx].Rule.Order > origOrder {
+					node.BlockBranches[siblingIdx].Rule.Order += extra
+				}
+			}
+
+			for valueIndex := 1; valueIndex < len(values); valueIndex++ {
+				ruleID, err := randomID("rul")
+				if err != nil {
+					return false, err
+				}
+				node.BlockBranches = append(node.BlockBranches, BlockBranch{
+					ParentHopID: original.ParentHopID,
+					Rule: Rule{
+						ID:     ruleID,
+						Order:  origOrder + valueIndex,
+						Match:  original.Rule.Match,
+						Values: []string{values[valueIndex]},
+					},
+					CreatedAt: original.CreatedAt,
+					UpdatedAt: now,
+				})
+			}
+		}
+
+		if nodeChanged {
+			anyChanged = true
+			normalizeLinkOrders(node)
+			normalizeRuleOrders(node)
+			node.UpdatedAt = now
+		}
+	}
+	return anyChanged, nil
 }

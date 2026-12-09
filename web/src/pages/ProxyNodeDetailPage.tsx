@@ -13,6 +13,7 @@ import type {
 } from "../api/types";
 import { AppLayout } from "../components/AppLayout";
 import { AsyncState } from "../components/AsyncState";
+import { ConfirmButton } from "../components/ConfirmButton";
 import { LatencyChart } from "../components/LatencyChart";
 import {
   endpointDraftToFields,
@@ -135,7 +136,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
   const { proxyId = "" } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { t, countLabel, submitMutation, setAppNotice } = useApp();
+  const { t, countLabel, submitMutation, setAppNotice, showToast } = useApp();
 
   const { data, loading, error, reload } = usePageData(`/proxy-nodes/${encodeURIComponent(proxyId)}/manage`);
   const node = data?.ProxyNode;
@@ -154,24 +155,22 @@ export const ProxyNodeDetailPage: React.FC = () => {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [usersOpen, setUsersOpen] = useState(false);
   const [entranceOpen, setEntranceOpen] = useState(false);
+  const [entranceTab, setEntranceTab] = useState<"listener" | "server">("listener");
 
   // Inspector & child action dialogs
   const [inspectorId, setInspectorId] = useState<string | null>(null);
+  const [branchTab, setBranchTab] = useState<"routing" | "relay" | "monitor">("routing");
+  const [replaceDestOpen, setReplaceDestOpen] = useState(false);
   const [addBranchDialog, setAddBranchDialog] = useState<{ hop: ProxyTreeHopView; defaultMatch: string } | null>(null);
   const [duplicateRuleLink, setDuplicateRuleLink] = useState<ProxyTreeLinkView | null>(null);
-  const [editRelayLink, setEditRelayLink] = useState<ProxyTreeLinkView | null>(null);
-  const [replaceDestLink, setReplaceDestLink] = useState<ProxyTreeLinkView | null>(null);
-  const [monitorLink, setMonitorLink] = useState<ProxyTreeLinkView | null>(null);
 
   // Form states for active modal
   const [entranceEndpoint, setEntranceEndpoint] = useState<EndpointDraft>(() => endpointToDraft());
   const [entranceAgentId, setEntranceAgentId] = useState("");
-  const [entranceFinal, setEntranceFinal] = useState("direct");
 
   const [hopMoveAgent, setHopMoveAgent] = useState("");
   const [hopFinalTarget, setHopFinalTarget] = useState("direct");
   const [linkMode, setLinkMode] = useState("conditional");
-  const [linkChildFinal, setLinkChildFinal] = useState("direct");
   const [ruleMatch, setRuleMatch] = useState("domain");
   const [ruleValues, setRuleValues] = useState("");
 
@@ -181,12 +180,10 @@ export const ProxyNodeDetailPage: React.FC = () => {
   const [branchOutcome, setBranchOutcome] = useState<"relay" | "block">("relay");
   const [branchChildAgent, setBranchChildAgent] = useState("");
   const [branchEndpoint, setBranchEndpoint] = useState<EndpointDraft>(() => endpointToDraft());
-  const [branchChildTerminal, setBranchChildTerminal] = useState("direct");
 
   // Edit/Replace relay state
   const [relayEndpoint, setRelayEndpoint] = useState<EndpointDraft>(() => endpointToDraft());
   const [replaceAgentId, setReplaceAgentId] = useState("");
-  const [replaceTerminal, setReplaceTerminal] = useState("direct");
 
   const [listenerConflict, setListenerConflict] = useState("");
   const [modalError, setModalError] = useState("");
@@ -259,20 +256,27 @@ export const ProxyNodeDetailPage: React.FC = () => {
     if (!node?.Tree) return;
     setEntranceEndpoint(endpointToDraft(node.Entrance));
     setEntranceAgentId(node.Tree.AgentID);
-    setEntranceFinal(node.Tree.Final || "direct");
+    setEntranceTab("listener");
     setModalError("");
     setListenerConflict("");
     setEntranceOpen(true);
   };
 
+  const defaultMatchForHop = (hop: ProxyTreeHopView): string => {
+    const hasAllTraffic = (hop.Branches || []).some((b) => b.Fallback);
+    return hasAllTraffic ? "domain_suffix" : "none";
+  };
+
   const openInspector = (id: string) => {
     setModalError("");
+    setListenerConflict("");
+    setBranchTab("routing");
+    setReplaceDestOpen(false);
     setInspectorId(id);
     if (id.startsWith("hop-")) {
       const hop = treeIndex.hops.get(id.slice(4));
       if (hop) {
         setHopMoveAgent(hop.AgentOptions?.find((a) => a.Selected && !a.Deleted)?.ID || "");
-        setHopFinalTarget(hop.Final || "direct");
       }
     } else if (treeIndex.fallbacks.has(id)) {
       const fb = treeIndex.fallbacks.get(id)!;
@@ -285,45 +289,31 @@ export const ProxyNodeDetailPage: React.FC = () => {
       const link = treeIndex.links.get(id.slice(5));
       if (link) {
         setLinkMode(link.Fallback ? "fallback" : "conditional");
-        setLinkChildFinal(link.Child?.Final || "direct");
+        setRelayEndpoint(endpointToDraft(link.Endpoint));
+        setReplaceAgentId(link.DestinationAgentOptions?.find((a) => a.Selected && !a.Deleted)?.ID || "");
       }
     } else if (treeIndex.rules.has(id)) {
-      const { rule } = treeIndex.rules.get(id)!;
+      const { rule, link } = treeIndex.rules.get(id)!;
       setRuleMatch(rule.Match || "domain");
       setRuleValues(rule.FormValues || "");
+      setLinkMode(link.Fallback ? "fallback" : "conditional");
+      setRelayEndpoint(endpointToDraft(link.Endpoint));
+      setReplaceAgentId(link.DestinationAgentOptions?.find((a) => a.Selected && !a.Deleted)?.ID || "");
     }
   };
 
-  const openAddBranch = (hop: ProxyTreeHopView, defaultMatch: string) => {
+  const openAddBranch = (hop: ProxyTreeHopView, defaultMatch?: string) => {
+    const chosenMatch = defaultMatch ?? defaultMatchForHop(hop);
     setInspectorId(null);
     setEntranceOpen(false);
-    setBranchMatch(defaultMatch);
+    setBranchMatch(chosenMatch);
     setBranchValues("");
     setBranchOutcome("relay");
     setBranchChildAgent("");
     setBranchEndpoint(endpointToDraft(hop.NewLinkEndpoint));
-    setBranchChildTerminal("direct");
     setModalError("");
     setListenerConflict("");
-    setAddBranchDialog({ hop, defaultMatch });
-  };
-
-  const openEditRelay = (link: ProxyTreeLinkView) => {
-    setInspectorId(null);
-    setRelayEndpoint(endpointToDraft(link.Endpoint));
-    setModalError("");
-    setListenerConflict("");
-    setEditRelayLink(link);
-  };
-
-  const openReplaceDest = (link: ProxyTreeLinkView) => {
-    setInspectorId(null);
-    setRelayEndpoint(endpointToDraft(link.Endpoint));
-    setReplaceAgentId(link.DestinationAgentOptions?.find((a) => a.Selected && !a.Deleted)?.ID || "");
-    setReplaceTerminal("direct");
-    setModalError("");
-    setListenerConflict("");
-    setReplaceDestLink(link);
+    setAddBranchDialog({ hop, defaultMatch: chosenMatch });
   };
 
   const openDuplicateRule = (link: ProxyTreeLinkView) => {
@@ -338,7 +328,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
     key: string,
     url: string,
     fields: Record<string, string>,
-    options?: { closeAll?: boolean; followRedirect?: boolean },
+    options?: { closeAll?: boolean; followRedirect?: boolean; successMessage?: string },
   ) => {
     if (busy) return;
     setBusy(key);
@@ -346,6 +336,9 @@ export const ProxyNodeDetailPage: React.FC = () => {
     try {
       const res = await submitMutation(url, fields);
       if (options?.followRedirect && res.redirect) {
+        if (options.successMessage || res.notice) {
+          showToast(res.notice || options.successMessage || "");
+        }
         navigate(res.redirect);
         return;
       }
@@ -355,11 +348,11 @@ export const ProxyNodeDetailPage: React.FC = () => {
         setDeleteOpen(false);
         setEntranceOpen(false);
         setInspectorId(null);
+        setReplaceDestOpen(false);
         setAddBranchDialog(null);
         setDuplicateRuleLink(null);
-        setEditRelayLink(null);
-        setReplaceDestLink(null);
       }
+      showToast(res.notice || options?.successMessage || t("Saved."));
       await reload();
     } catch (err) {
       setModalError(err instanceof ApiError ? err.message : t("Request failed."));
@@ -380,6 +373,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
       await submitMutation(`/proxy-nodes/${encodeURIComponent(node.ID)}/hops/${encodeURIComponent(hopId)}/rules/reorder`, {
         rule_ids: merged.join(","),
       });
+      showToast(t("Branch order updated."));
       await reload();
     } catch {
       setAppNotice(t("The new branch order could not be saved. The previous order was restored."));
@@ -393,11 +387,12 @@ export const ProxyNodeDetailPage: React.FC = () => {
   const inspectedBlock = inspectorId ? treeIndex.blockRules.get(inspectorId) || null : null;
   const inspectedLink = inspectorId?.startsWith("link-") ? treeIndex.links.get(inspectorId.slice(5)) || null : null;
   const inspectedRule = inspectorId ? treeIndex.rules.get(inspectorId) || null : null;
+  const inspectedBranchLink = inspectedRule?.link || inspectedLink || null;
 
   const selectedBranchDestAgent = addBranchDialog?.hop.DestinationAgentOptions?.find(
     (a) => a.ID === branchChildAgent,
   );
-  const selectedReplaceDestAgent = replaceDestLink?.DestinationAgentOptions?.find(
+  const selectedReplaceDestAgent = inspectedBranchLink?.DestinationAgentOptions?.find(
     (a) => a.ID === replaceAgentId,
   );
 
@@ -561,6 +556,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                       locked={locked}
                       onOpenEntrance={openEntrance}
                       onOpenInspector={openInspector}
+                      onAddBranch={(hop) => openAddBranch(hop)}
                       onReorderHopRules={handleReorderHopRules}
                     />
                   )}
@@ -686,74 +682,90 @@ export const ProxyNodeDetailPage: React.FC = () => {
               eyebrow={t("Entrance")}
               title={node.Tree?.Name || ""}
               className="resource-modal proxy-entrance-modal"
-              footer={
-                <button type="button" className="button button--secondary" onClick={() => setEntranceOpen(false)}>
-                  {t("Close")}
-                </button>
-              }
             >
               {node.Tree && (
-                <div className="modal__body stack proxy-entrance-editor">
-                  {modalError && <div className="notice notice--error">{modalError}</div>}
-                  <dl className="proxy-inspector__facts">
-                    <div>
-                      <dt>{t("Protocol")}</dt>
-                      <dd>{node.Entrance.ProtocolLabel}</dd>
-                    </div>
-                    <div>
-                      <dt>{t("Listener")}</dt>
-                      <dd>
-                        {node.Entrance.Listen}:{node.Entrance.ListenPort}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{t("Default route")}</dt>
-                      <dd>{node.EntranceFallback}</dd>
-                    </div>
-                  </dl>
+                <>
+                  <div className="modal__body stack proxy-entrance-editor">
+                    {modalError && <div className="notice notice--error">{modalError}</div>}
+                    <dl className="proxy-inspector__facts">
+                      <div>
+                        <dt>{t("Protocol")}</dt>
+                        <dd>{node.Entrance.ProtocolLabel}</dd>
+                      </div>
+                      <div>
+                        <dt>{t("Listener")}</dt>
+                        <dd>
+                          {node.Entrance.Listen}:{node.Entrance.ListenPort}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{t("Default route")}</dt>
+                        <dd>{node.EntranceFallback}</dd>
+                      </div>
+                    </dl>
 
-                  <section className="proxy-entrance-editor__listener">
-                    <header>
-                      <h3>{t("Listener and protocol")}</h3>
-                    </header>
-                    <form
-                      className="stack"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (listenerConflict) {
-                          setModalError(listenerConflict);
-                          return;
-                        }
-                        void runMutation(
-                          "save-entrance",
-                          `/proxy-nodes/${encodeURIComponent(node.ID)}/entrance`,
-                          endpointDraftToFields(entranceEndpoint),
-                        );
-                      }}
-                      noValidate
-                    >
-                      <ListenerEditor
-                        value={entranceEndpoint}
-                        onChange={setEntranceEndpoint}
-                        agentId={node.Entrance.AgentID}
-                        currentListenerId={node.Entrance.ListenerID}
-                        allowReverse={false}
-                        showFamilyAndMux={false}
-                        catalog={catalog}
-                        onConflictChange={setListenerConflict}
-                      />
-                      <button type="submit" className="button button--primary" disabled={locked || Boolean(busy)}>
-                        {t("Save Entrance")}
+                    <div className="modal-tabs" role="tablist" aria-label={t("Entrance")}>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={entranceTab === "listener"}
+                        className={`modal-tabs__item ${entranceTab === "listener" ? "is-active" : ""}`}
+                        onClick={() => {
+                          setModalError("");
+                          setEntranceTab("listener");
+                        }}
+                      >
+                        {t("Listener and protocol")}
                       </button>
-                    </form>
-                  </section>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={entranceTab === "server"}
+                        className={`modal-tabs__item ${entranceTab === "server" ? "is-active" : ""}`}
+                        onClick={() => {
+                          setModalError("");
+                          setEntranceTab("server");
+                        }}
+                      >
+                        {t("Entrance server")}
+                      </button>
+                    </div>
 
-                  <div className="proxy-inspector__editor-grid">
-                    <section className="proxy-inspector__editor-card">
-                      <header>
-                        <h3>{t("Entrance server")}</h3>
-                      </header>
+                    {entranceTab === "listener" && (
                       <form
+                        id="entrance-listener-form"
+                        className="stack"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (listenerConflict) {
+                            setModalError(listenerConflict);
+                            return;
+                          }
+                          void runMutation(
+                            "save-entrance",
+                            `/proxy-nodes/${encodeURIComponent(node.ID)}/entrance`,
+                            endpointDraftToFields(entranceEndpoint),
+                            { successMessage: t("Entrance listener saved.") },
+                          );
+                        }}
+                        noValidate
+                      >
+                        <ListenerEditor
+                          value={entranceEndpoint}
+                          onChange={setEntranceEndpoint}
+                          agentId={node.Entrance.AgentID}
+                          currentListenerId={node.Entrance.ListenerID}
+                          allowReverse={false}
+                          showFamilyAndMux={false}
+                          catalog={catalog}
+                          onConflictChange={setListenerConflict}
+                        />
+                      </form>
+                    )}
+
+                    {entranceTab === "server" && (
+                      <form
+                        id="entrance-server-form"
                         className="stack"
                         onSubmit={(e) => {
                           e.preventDefault();
@@ -761,6 +773,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                             "move-entrance",
                             `/proxy-nodes/${encodeURIComponent(node.ID)}/hops/${encodeURIComponent(node.Tree!.ID)}`,
                             { agent_id: entranceAgentId },
+                            { successMessage: t("Entrance server updated.") },
                           );
                         }}
                         noValidate
@@ -777,63 +790,42 @@ export const ProxyNodeDetailPage: React.FC = () => {
                             }))}
                           />
                         </label>
-                        <button type="submit" className="button button--secondary" disabled={locked || Boolean(busy)}>
-                          {t("Move Hop")}
-                        </button>
                       </form>
-                    </section>
-
-                    <section className="proxy-inspector__editor-card">
-                      <header>
-                        <h3>{t("Default route")}</h3>
-                      </header>
-                      <form
-                        className="stack"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void runMutation(
-                            "entrance-final",
-                            `/proxy-nodes/${encodeURIComponent(node.ID)}/hops/${encodeURIComponent(node.Tree!.ID)}/final`,
-                            { return_to: "", target: entranceFinal },
-                          );
-                        }}
-                        noValidate
-                      >
-                        <label className="field">
-                          <span>{t("Unmatched Traffic")}</span>
-                          <SelectBox
-                            searchable={false}
-                            value={entranceFinal}
-                            onChange={setEntranceFinal}
-                            options={[
-                              { value: "direct", label: t("Direct") },
-                              { value: "reject", label: t("Reject") },
-                            ]}
-                          />
-                        </label>
-                        <button type="submit" className="button button--secondary" disabled={locked || Boolean(busy)}>
-                          {t("Save Exit")}
-                        </button>
-                      </form>
-                    </section>
-
-                    <section className="proxy-inspector__editor-card">
-                      <header>
-                        <h3>{t("Branch")}</h3>
-                      </header>
-                      <div className="proxy-inspector__editor-card-body">
-                        <button
-                          type="button"
-                          className="button button--primary"
-                          disabled={locked}
-                          onClick={() => openAddBranch(node.Tree!, "protocol")}
-                        >
-                          {t("Create Branch")}
-                        </button>
-                      </div>
-                    </section>
+                    )}
                   </div>
-                </div>
+                  <footer className="modal__footer">
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      disabled={locked}
+                      onClick={() => openAddBranch(node.Tree!)}
+                    >
+                      {t("Create Branch")}
+                    </button>
+                    <button type="button" className="button button--secondary" onClick={() => setEntranceOpen(false)}>
+                      {t("Cancel")}
+                    </button>
+                    {entranceTab === "listener" ? (
+                      <button
+                        type="submit"
+                        form="entrance-listener-form"
+                        className="button button--primary"
+                        disabled={locked || Boolean(busy)}
+                      >
+                        {busy === "save-entrance" ? t("Saving…") : t("Save Entrance")}
+                      </button>
+                    ) : (
+                      <button
+                        type="submit"
+                        form="entrance-server-form"
+                        className="button button--primary"
+                        disabled={locked || Boolean(busy)}
+                      >
+                        {busy === "move-entrance" ? t("Saving…") : t("Move Hop")}
+                      </button>
+                    )}
+                  </footer>
+                </>
               )}
             </Modal>
 
@@ -841,8 +833,25 @@ export const ProxyNodeDetailPage: React.FC = () => {
             <Modal
               open={Boolean(inspectorId)}
               onClose={() => setInspectorId(null)}
-              eyebrow={t("Relay map")}
-              title={t("Details")}
+              eyebrow={
+                inspectedBranchLink?.Child
+                  ? inspectedRule
+                    ? `${t("Rule branch")} ${inspectedRule.rule.Position}`
+                    : t("Relay Branch")
+                  : t("Relay map")
+              }
+              title={
+                inspectedBranchLink?.Child
+                  ? inspectedBranchLink.Child.Name
+                  : inspectedHop
+                    ? inspectedHop.Name
+                    : inspectedBlock
+                      ? inspectedBlock.block.Rule.MatchLabel
+                      : inspectedFallback
+                        ? inspectedFallback.TargetLabel
+                        : t("Details")
+              }
+              size={inspectedBranchLink ? "form" : "default"}
               className="proxy-inspector"
               footer={
                 <button type="button" className="button button--secondary" onClick={() => setInspectorId(null)}>
@@ -856,8 +865,6 @@ export const ProxyNodeDetailPage: React.FC = () => {
                 {/* Relay Hop view */}
                 {inspectedHop && (
                   <section className="proxy-inspector__view">
-                    <p className="eyebrow">{t("Relay Hop")}</p>
-                    <h2>{inspectedHop.Name}</h2>
                     <dl className="proxy-inspector__facts">
                       <div>
                         <dt>{t("Inbound")}</dt>
@@ -885,6 +892,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                               "move-hop",
                               `/proxy-nodes/${encodeURIComponent(inspectedHop.ProxyID)}/hops/${encodeURIComponent(inspectedHop.ID)}`,
                               { agent_id: hopMoveAgent },
+                              { successMessage: t("Hop moved.") },
                             );
                           }}
                           noValidate
@@ -909,40 +917,6 @@ export const ProxyNodeDetailPage: React.FC = () => {
 
                       <section className="proxy-inspector__editor-card">
                         <header>
-                          <h3>{t("Terminal Exit")}</h3>
-                        </header>
-                        <form
-                          className="stack"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void runMutation(
-                              "hop-final",
-                              `/proxy-nodes/${encodeURIComponent(inspectedHop.ProxyID)}/hops/${encodeURIComponent(inspectedHop.ID)}/final`,
-                              { return_to: "hop", target: hopFinalTarget },
-                            );
-                          }}
-                          noValidate
-                        >
-                          <label className="field">
-                            <span>{t("Unmatched Traffic")}</span>
-                            <SelectBox
-                              searchable={false}
-                              value={hopFinalTarget}
-                              onChange={setHopFinalTarget}
-                              options={[
-                                { value: "direct", label: t("Direct") },
-                                { value: "reject", label: t("Reject") },
-                              ]}
-                            />
-                          </label>
-                          <button type="submit" className="button button--secondary" disabled={locked || Boolean(busy)}>
-                            {t("Save Exit")}
-                          </button>
-                        </form>
-                      </section>
-
-                      <section className="proxy-inspector__editor-card">
-                        <header>
                           <h3>{t("Branch")}</h3>
                         </header>
                         <div className="proxy-inspector__editor-card-body">
@@ -950,7 +924,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                             type="button"
                             className="button button--primary"
                             disabled={locked}
-                            onClick={() => openAddBranch(inspectedHop, "protocol")}
+                            onClick={() => openAddBranch(inspectedHop)}
                           >
                             {t("Create Branch")}
                           </button>
@@ -963,8 +937,6 @@ export const ProxyNodeDetailPage: React.FC = () => {
                 {/* Fallback terminal view */}
                 {inspectedFallback && (
                   <section className="proxy-inspector__view">
-                    <p className="eyebrow">{t("All Traffic")}</p>
-                    <h2>{inspectedFallback.TargetLabel}</h2>
                     <dl className="proxy-inspector__facts">
                       <div>
                         <dt>{t("Agent")}</dt>
@@ -1019,10 +991,6 @@ export const ProxyNodeDetailPage: React.FC = () => {
                 {/* Block rule view */}
                 {inspectedBlock && (
                   <section className="proxy-inspector__view">
-                    <p className="eyebrow">
-                      {t("Reject branch")} {inspectedBlock.block.Rule.Position}
-                    </p>
-                    <h2>{inspectedBlock.block.Rule.MatchLabel}</h2>
                     <dl className="proxy-inspector__facts">
                       <div>
                         <dt>{t("Action")}</dt>
@@ -1041,6 +1009,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                           "save-block",
                           `/proxy-nodes/${encodeURIComponent(inspectedBlock.hop.ProxyID)}/block-rules/${encodeURIComponent(inspectedBlock.block.Rule.ID)}`,
                           { match: ruleMatch, values: ruleValues },
+                          { successMessage: t("Rule saved.") },
                         );
                       }}
                       noValidate
@@ -1088,288 +1057,386 @@ export const ProxyNodeDetailPage: React.FC = () => {
                       >
                         ↓
                       </button>
-                      <button
-                        type="button"
-                        className="button-link button-link--danger"
+                      <ConfirmButton
+                        label={t("Delete rule")}
+                        confirmLabel={t("Confirm delete")}
                         disabled={locked || Boolean(busy)}
-                        onClick={() =>
+                        onConfirm={() =>
                           void runMutation(
                             "delete-block",
                             `/proxy-nodes/${encodeURIComponent(inspectedBlock.hop.ProxyID)}/block-rules/${encodeURIComponent(inspectedBlock.block.Rule.ID)}/delete`,
                             {},
+                            { successMessage: t("Rule deleted.") },
                           )
                         }
-                      >
-                        {t("Delete rule")}
-                      </button>
+                      />
                     </div>
                   </section>
                 )}
 
-                {/* Link view */}
-                {inspectedLink && inspectedLink.Child && (
-                  <section className="proxy-inspector__view">
-                    <p className="eyebrow">{t("Relay Branch")}</p>
-                    <h2>{inspectedLink.Child.Name}</h2>
+                {/* Unified Branch Inspector (covers both Rule and All Traffic / Link) */}
+                {inspectedBranchLink && inspectedBranchLink.Child && (
+                  <section className="proxy-inspector__view stack">
                     <dl className="proxy-inspector__facts">
-                      <div>
-                        <dt>{t("Protocol")}</dt>
-                        <dd>{inspectedLink.Protocol}</dd>
-                      </div>
                       <div>
                         <dt>{t("Destination")}</dt>
-                        <dd>{inspectedLink.Child.Name}</dd>
-                      </div>
-                      <div>
-                        <dt>{t("Listener")}</dt>
-                        <dd>{inspectedLink.Listener}</dd>
-                      </div>
-                      <div>
-                        <dt>{t("Address family")}</dt>
-                        <dd>{inspectedLink.Family}</dd>
-                      </div>
-                      <div>
-                        <dt>{t("Routing mode")}</dt>
-                        <dd>{inspectedLink.Fallback ? t("All Traffic") : t("Conditional")}</dd>
-                      </div>
-                    </dl>
-                    <div className="proxy-inspector__section">
-                      <h3>{t("Routing mode")}</h3>
-                      <form
-                        className="inline-form"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void runMutation("link-mode", `${inspectedLink.EditURL}/fallback`, { mode: linkMode });
-                        }}
-                        noValidate
-                      >
-                        <SelectBox
-                          searchable={false}
-                          value={linkMode}
-                          onChange={setLinkMode}
-                          options={[
-                            { value: "conditional", label: t("Conditional") },
-                            { value: "fallback", label: t("All Traffic") },
-                          ]}
-                        />
-                        <button type="submit" className="button button--secondary" disabled={locked || Boolean(busy)}>
-                          {t("Save")}
-                        </button>
-                      </form>
-                    </div>
-                    <div className="proxy-inspector__section">
-                      <h3>{t("Child exit")}</h3>
-                      <form
-                        className="inline-form"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void runMutation(
-                            "child-final",
-                            `/proxy-nodes/${encodeURIComponent(inspectedLink.Child!.ProxyID)}/hops/${encodeURIComponent(inspectedLink.Child!.ID)}/final`,
-                            { return_to: "", target: linkChildFinal },
-                          );
-                        }}
-                        noValidate
-                      >
-                        <SelectBox
-                          searchable={false}
-                          value={linkChildFinal}
-                          onChange={setLinkChildFinal}
-                          options={[
-                            { value: "direct", label: t("Direct") },
-                            { value: "reject", label: t("Reject") },
-                          ]}
-                        />
-                        <button type="submit" className="button button--secondary" disabled={locked || Boolean(busy)}>
-                          {t("Save")}
-                        </button>
-                      </form>
-                    </div>
-                    {inspectedLink.Rules && inspectedLink.Rules.length > 0 && (
-                      <div className="proxy-inspector__section">
-                        <h3>{t("Routing Rule")}</h3>
-                        <div className="proxy-rule-branch-list">
-                          {inspectedLink.Rules.map((r) => (
-                            <button
-                              key={r.ID}
-                              type="button"
-                              className="button button--secondary"
-                              onClick={() => openInspector(`rule-${r.ID}`)}
-                            >
-                              <span>{r.Position}</span>
-                              <strong>{r.MatchLabel}</strong>
-                              <small>{r.Values}</small>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    <div className="proxy-inspector__actions">
-                      {!inspectedLink.Fallback && (
-                        <button
-                          type="button"
-                          className="button button--primary"
-                          disabled={locked}
-                          onClick={() => openDuplicateRule(inspectedLink)}
-                        >
-                          {inspectedLink.Rules?.length ? t("Duplicate Branch") : t("Add Rule")}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="button button--secondary"
-                        onClick={() => {
-                          setInspectorId(null);
-                          setMonitorLink(inspectedLink);
-                        }}
-                      >
-                        {t("Link Monitor")}
-                      </button>
-                      <button
-                        type="button"
-                        className="button button--secondary"
-                        disabled={locked}
-                        onClick={() => openEditRelay(inspectedLink)}
-                      >
-                        {t("Edit Relay")}
-                      </button>
-                      <button
-                        type="button"
-                        className="button button--secondary"
-                        disabled={locked}
-                        onClick={() => openReplaceDest(inspectedLink)}
-                      >
-                        {t("Replace Destination")}
-                      </button>
-                      <button
-                        type="button"
-                        className="button-link button-link--danger"
-                        disabled={locked || Boolean(busy)}
-                        onClick={() =>
-                          void runMutation(
-                            "delete-link",
-                            `/proxy-nodes/${encodeURIComponent(inspectedLink.Child!.ProxyID)}/hops/${encodeURIComponent(inspectedLink.ParentHopID)}/links/delete`,
-                            { link_id: inspectedLink.ID, confirm_delete: "yes" },
-                          )
-                        }
-                      >
-                        {t("Delete Branch")}
-                      </button>
-                    </div>
-                  </section>
-                )}
-
-                {/* Rule view */}
-                {inspectedRule && inspectedRule.link.Child && (
-                  <section className="proxy-inspector__view">
-                    <p className="eyebrow">
-                      {t("Rule branch")} {inspectedRule.rule.Position}
-                    </p>
-                    <h2>{inspectedRule.rule.MatchLabel}</h2>
-                    <dl className="proxy-inspector__facts">
-                      <div>
-                        <dt>{t("Routes to")}</dt>
-                        <dd>{inspectedRule.link.Child.Name}</dd>
+                        <dd>{inspectedBranchLink.Child.Name}</dd>
                       </div>
                       <div>
                         <dt>{t("Relay")}</dt>
                         <dd>
-                          {inspectedRule.link.Protocol} · {inspectedRule.link.Listener}
+                          {inspectedBranchLink.Protocol} · {inspectedBranchLink.Listener}
                         </dd>
                       </div>
+                      <div>
+                        <dt>{t("Routing mode")}</dt>
+                        <dd>{inspectedBranchLink.Fallback ? t("All Traffic") : t("Conditional")}</dd>
+                      </div>
                     </dl>
-                    <form
-                      className="stack proxy-rule-editor"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void runMutation(
-                          "save-rule",
-                          `${inspectedRule.link.EditURL}/rules/${encodeURIComponent(inspectedRule.rule.ID)}`,
-                          { match: ruleMatch, values: ruleValues },
-                        );
-                      }}
-                      noValidate
-                    >
-                      <ProxyRuleMatchFields
-                        match={ruleMatch}
-                        values={ruleValues}
-                        onMatchChange={setRuleMatch}
-                        onValuesChange={setRuleValues}
-                        allowAllFallback={false}
-                        includeLegacyRuleSet
-                      />
-                      <button type="submit" className="button button--primary" disabled={locked || Boolean(busy)}>
-                        {t("Save Rule")}
-                      </button>
-                    </form>
-                    <div className="proxy-inspector__actions">
+
+                    <div className="modal-tabs" role="tablist" aria-label={t("Branch sections")}>
                       <button
                         type="button"
-                        className="button button--secondary button--icon-only"
-                        disabled={!inspectedRule.rule.CanMoveUp || locked || Boolean(busy)}
-                        aria-label={t("Move Rule up")}
-                        onClick={() =>
-                          void runMutation("move-rule-up", `${inspectedRule.link.EditURL}/rules/move`, {
-                            rule_id: inspectedRule.rule.ID,
-                            direction: "up",
-                          })
-                        }
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        className="button button--secondary button--icon-only"
-                        disabled={!inspectedRule.rule.CanMoveDown || locked || Boolean(busy)}
-                        aria-label={t("Move Rule down")}
-                        onClick={() =>
-                          void runMutation("move-rule-down", `${inspectedRule.link.EditURL}/rules/move`, {
-                            rule_id: inspectedRule.rule.ID,
-                            direction: "down",
-                          })
-                        }
-                      >
-                        ↓
-                      </button>
-                      <button
-                        type="button"
-                        className="button button--secondary"
+                        role="tab"
+                        aria-selected={branchTab === "routing"}
+                        className={`modal-tabs__item ${branchTab === "routing" ? "is-active" : ""}`}
                         onClick={() => {
-                          setInspectorId(null);
-                          setMonitorLink(inspectedRule.link);
+                          setModalError("");
+                          setBranchTab("routing");
+                        }}
+                      >
+                        {t("Routing")}
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={branchTab === "relay"}
+                        className={`modal-tabs__item ${branchTab === "relay" ? "is-active" : ""}`}
+                        onClick={() => {
+                          setModalError("");
+                          setBranchTab("relay");
+                        }}
+                      >
+                        {t("Relay & Destination")}
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={branchTab === "monitor"}
+                        className={`modal-tabs__item ${branchTab === "monitor" ? "is-active" : ""}`}
+                        onClick={() => {
+                          setModalError("");
+                          setBranchTab("monitor");
                         }}
                       >
                         {t("Link Monitor")}
                       </button>
-                      <button
-                        type="button"
-                        className="button button--secondary"
-                        disabled={locked}
-                        onClick={() => openEditRelay(inspectedRule.link)}
-                      >
-                        {t("Edit Relay")}
-                      </button>
-                      <button
-                        type="button"
-                        className="button button--secondary"
-                        disabled={locked}
-                        onClick={() => openReplaceDest(inspectedRule.link)}
-                      >
-                        {t("Replace Destination")}
-                      </button>
-                      <button
-                        type="button"
-                        className="button-link button-link--danger"
-                        disabled={locked || Boolean(busy)}
-                        onClick={() =>
-                          void runMutation("delete-rule", `${inspectedRule.link.EditURL}/rules/delete`, {
-                            rule_id: inspectedRule.rule.ID,
-                          })
-                        }
-                      >
-                        {t("Delete branch")}
-                      </button>
                     </div>
+
+                    {branchTab === "routing" && (
+                      <div className="stack">
+                        {inspectedRule ? (
+                          <>
+                            <form
+                              className="stack proxy-rule-editor"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void runMutation(
+                                  "save-rule",
+                                  `${inspectedRule.link.EditURL}/rules/${encodeURIComponent(inspectedRule.rule.ID)}`,
+                                  { match: ruleMatch, values: ruleValues },
+                                  { successMessage: t("Rule saved.") },
+                                );
+                              }}
+                              noValidate
+                            >
+                              <ProxyRuleMatchFields
+                                match={ruleMatch}
+                                values={ruleValues}
+                                onMatchChange={setRuleMatch}
+                                onValuesChange={setRuleValues}
+                                allowAllFallback={false}
+                                includeLegacyRuleSet
+                              />
+                              <button type="submit" className="button button--primary" disabled={locked || Boolean(busy)}>
+                                {busy === "save-rule" ? t("Saving…") : t("Save Rule")}
+                              </button>
+                            </form>
+                            <div className="proxy-inspector__actions">
+                              <button
+                                type="button"
+                                className="button button--secondary button--icon-only"
+                                disabled={!inspectedRule.rule.CanMoveUp || locked || Boolean(busy)}
+                                aria-label={t("Move Rule up")}
+                                onClick={() =>
+                                  void runMutation("move-rule-up", `${inspectedRule.link.EditURL}/rules/move`, {
+                                    rule_id: inspectedRule.rule.ID,
+                                    direction: "up",
+                                  })
+                                }
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                className="button button--secondary button--icon-only"
+                                disabled={!inspectedRule.rule.CanMoveDown || locked || Boolean(busy)}
+                                aria-label={t("Move Rule down")}
+                                onClick={() =>
+                                  void runMutation("move-rule-down", `${inspectedRule.link.EditURL}/rules/move`, {
+                                    rule_id: inspectedRule.rule.ID,
+                                    direction: "down",
+                                  })
+                                }
+                              >
+                                ↓
+                              </button>
+                              <button
+                                type="button"
+                                className="button button--secondary"
+                                disabled={locked}
+                                onClick={() => openDuplicateRule(inspectedRule.link)}
+                              >
+                                {t("Duplicate Branch")}
+                              </button>
+                              <ConfirmButton
+                                label={t("Delete branch")}
+                                confirmLabel={t("Confirm delete")}
+                                disabled={locked || Boolean(busy)}
+                                onConfirm={() =>
+                                  void runMutation(
+                                    "delete-rule",
+                                    `${inspectedRule.link.EditURL}/rules/delete`,
+                                    { rule_id: inspectedRule.rule.ID },
+                                    { successMessage: t("Branch deleted.") },
+                                  )
+                                }
+                              />
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="proxy-inspector__section">
+                              <h3>{t("Routing mode")}</h3>
+                              <form
+                                className="inline-form"
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  void runMutation(
+                                    "link-mode",
+                                    `${inspectedBranchLink.EditURL}/fallback`,
+                                    { mode: linkMode },
+                                    { successMessage: t("Routing mode saved.") },
+                                  );
+                                }}
+                                noValidate
+                              >
+                                <SelectBox
+                                  searchable={false}
+                                  value={linkMode}
+                                  onChange={setLinkMode}
+                                  options={[
+                                    { value: "conditional", label: t("Conditional") },
+                                    { value: "fallback", label: t("All Traffic") },
+                                  ]}
+                                />
+                                <button type="submit" className="button button--secondary" disabled={locked || Boolean(busy)}>
+                                  {t("Save")}
+                                </button>
+                              </form>
+                            </div>
+                            {inspectedBranchLink.Rules && inspectedBranchLink.Rules.length > 0 && (
+                              <div className="proxy-inspector__section">
+                                <h3>{t("Routing Rule")}</h3>
+                                <div className="proxy-rule-branch-list">
+                                  {inspectedBranchLink.Rules.map((r) => (
+                                    <button
+                                      key={r.ID}
+                                      type="button"
+                                      className="button button--secondary"
+                                      onClick={() => openInspector(`rule-${r.ID}`)}
+                                    >
+                                      <span>{r.Position}</span>
+                                      <strong>{r.MatchLabel}</strong>
+                                      <small>{r.Values}</small>
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            <div className="proxy-inspector__actions">
+                              {!inspectedBranchLink.Fallback && (
+                                <button
+                                  type="button"
+                                  className="button button--primary"
+                                  disabled={locked}
+                                  onClick={() => openDuplicateRule(inspectedBranchLink)}
+                                >
+                                  {inspectedBranchLink.Rules?.length ? t("Duplicate Branch") : t("Add Rule")}
+                                </button>
+                              )}
+                              <ConfirmButton
+                                label={t("Delete Branch")}
+                                confirmLabel={t("Confirm delete")}
+                                disabled={locked || Boolean(busy)}
+                                onConfirm={() =>
+                                  void runMutation(
+                                    "delete-link",
+                                    `/proxy-nodes/${encodeURIComponent(inspectedBranchLink.Child!.ProxyID)}/hops/${encodeURIComponent(inspectedBranchLink.ParentHopID)}/links/delete`,
+                                    { link_id: inspectedBranchLink.ID, confirm_delete: "yes" },
+                                    { successMessage: t("Branch deleted.") },
+                                  )
+                                }
+                              />
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {branchTab === "relay" && (
+                      <div className="stack">
+                        {!replaceDestOpen ? (
+                          <>
+                            <form
+                              className="stack"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                if (listenerConflict) {
+                                  setModalError(listenerConflict);
+                                  return;
+                                }
+                                void runMutation(
+                                  "edit-relay",
+                                  inspectedBranchLink.EditURL,
+                                  endpointDraftToFields(relayEndpoint),
+                                  { successMessage: t("Relay settings saved.") },
+                                );
+                              }}
+                              noValidate
+                            >
+                              <ListenerEditor
+                                value={relayEndpoint}
+                                onChange={setRelayEndpoint}
+                                agentId={inspectedBranchLink.Endpoint.AgentID}
+                                parentAgentId={inspectedBranchLink.Endpoint.ParentAgentID}
+                                allowReverse={inspectedBranchLink.Endpoint.AllowReverse}
+                                reverseOnlyDestination={inspectedBranchLink.Endpoint.Protocol === "reverse_wireguard"}
+                                currentListenerId={inspectedBranchLink.Endpoint.ListenerID}
+                                catalog={catalog}
+                                onConflictChange={setListenerConflict}
+                              />
+                              <LinkProbePanel
+                                probeUrl={inspectedBranchLink.ProbeURL}
+                                agentId={inspectedBranchLink.Endpoint.AgentID}
+                                endpoint={relayEndpoint}
+                              />
+                              <div className="proxy-inspector__actions">
+                                <button type="submit" className="button button--primary" disabled={locked || Boolean(busy)}>
+                                  {busy === "edit-relay" ? t("Saving…") : t("Save Relay")}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button button--secondary"
+                                  disabled={locked}
+                                  onClick={() => {
+                                    setModalError("");
+                                    setReplaceAgentId(
+                                      inspectedBranchLink.DestinationAgentOptions?.find((a) => a.Selected && !a.Deleted)?.ID || "",
+                                    );
+                                    setReplaceDestOpen(true);
+                                  }}
+                                >
+                                  {t("Replace Destination")}
+                                </button>
+                              </div>
+                            </form>
+                          </>
+                        ) : (
+                          <form
+                            className="stack"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (listenerConflict) {
+                                setModalError(listenerConflict);
+                                return;
+                              }
+                              void runMutation(
+                                "replace-dest",
+                                `${inspectedBranchLink.EditURL}/destination`,
+                                {
+                                  confirm_replace: "yes",
+                                  agent_id: replaceAgentId,
+                                  terminal: "direct",
+                                  ...endpointDraftToFields(relayEndpoint),
+                                },
+                                { successMessage: t("Destination replaced.") },
+                              );
+                            }}
+                            noValidate
+                          >
+                            <div className="notice notice--error">
+                              <strong>
+                                {t("Replacing the destination deletes")} {inspectedBranchLink.Child.Name}{" "}
+                                {t("and its entire downstream subtree. To keep the subtree, move the child Hop instead.")}
+                              </strong>
+                            </div>
+                            <label className="field">
+                              <span>{t("Agent")}</span>
+                              <SelectBox
+                                value={replaceAgentId}
+                                onChange={setReplaceAgentId}
+                                options={(inspectedBranchLink.DestinationAgentOptions || []).map((a) => ({
+                                  value: a.Deleted ? "" : a.ID,
+                                  label: `${a.Name}${a.Deleted ? ` — ${t("deleted")}` : ""}`,
+                                  detail: t(a.LatencyDetail),
+                                  status: a.LatencyStatus,
+                                  disabled: a.Deleted,
+                                }))}
+                              />
+                            </label>
+                            <ListenerEditor
+                              value={relayEndpoint}
+                              onChange={setRelayEndpoint}
+                              agentId={replaceAgentId}
+                              parentAgentId={inspectedBranchLink.Endpoint.ParentAgentID}
+                              allowReverse={inspectedBranchLink.Endpoint.AllowReverse}
+                              reverseOnlyDestination={Boolean(selectedReplaceDestAgent?.ReverseOnly)}
+                              catalog={catalog}
+                              onConflictChange={setListenerConflict}
+                            />
+                            <LinkProbePanel
+                              probeUrl={inspectedBranchLink.ProbeURL}
+                              agentId={replaceAgentId}
+                              endpoint={relayEndpoint}
+                            />
+                            <div className="proxy-inspector__actions">
+                              <button
+                                type="button"
+                                className="button button--secondary"
+                                onClick={() => {
+                                  setModalError("");
+                                  setReplaceDestOpen(false);
+                                }}
+                              >
+                                {t("Back to Relay")}
+                              </button>
+                              <button
+                                type="submit"
+                                className="button button--danger"
+                                disabled={locked || Boolean(busy) || !replaceAgentId}
+                              >
+                                {busy === "replace-dest" ? t("Saving…") : t("Replace Destination")}
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    )}
+
+                    {branchTab === "monitor" && (
+                      <LatencyChart historyUrl={inspectedBranchLink.HistoryURL} />
+                    )}
                   </section>
                 )}
               </div>
@@ -1401,7 +1468,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                           match: branchMatch,
                           values: branchMatch === "none" ? "" : branchValues,
                           child_agent: branchChildAgent,
-                          child_terminal: branchChildTerminal,
+                          child_terminal: "direct",
                           ...endpointDraftToFields(branchEndpoint),
                         };
                     void runMutation("create-branch", url, fields);
@@ -1481,22 +1548,6 @@ export const ProxyNodeDetailPage: React.FC = () => {
                             endpoint={branchEndpoint}
                           />
                         </fieldset>
-
-                        <fieldset className="builder-subsection">
-                          <legend>5. {t("Exit")}</legend>
-                          <label className="field">
-                            <span>{t("Unmatched Traffic")}</span>
-                            <SelectBox
-                              searchable={false}
-                              value={branchChildTerminal}
-                              onChange={setBranchChildTerminal}
-                              options={[
-                                { value: "direct", label: t("Direct") },
-                                { value: "reject", label: t("Reject") },
-                              ]}
-                            />
-                          </label>
-                        </fieldset>
                       </>
                     )}
                   </div>
@@ -1516,7 +1567,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
             <Modal
               open={Boolean(duplicateRuleLink)}
               onClose={() => setDuplicateRuleLink(null)}
-              eyebrow={duplicateRuleLink?.Child ? `${t("Route")} to ${duplicateRuleLink.Child.Name}` : ""}
+              eyebrow={duplicateRuleLink?.Child ? `${t("Route")} · ${duplicateRuleLink.Child.Name}` : ""}
               title={duplicateRuleLink?.Rules?.length ? t("Duplicate Branch") : t("Add Rule")}
               className="resource-modal"
             >
@@ -1524,10 +1575,15 @@ export const ProxyNodeDetailPage: React.FC = () => {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void runMutation("dup-branch", `${duplicateRuleLink.EditURL}/rules`, {
-                      match: ruleMatch,
-                      values: ruleValues,
-                    });
+                    void runMutation(
+                      "dup-branch",
+                      `${duplicateRuleLink.EditURL}/rules`,
+                      {
+                        match: ruleMatch,
+                        values: ruleValues,
+                      },
+                      { successMessage: t("Branch duplicated.") },
+                    );
                   }}
                   noValidate
                 >
@@ -1550,164 +1606,6 @@ export const ProxyNodeDetailPage: React.FC = () => {
                     </button>
                   </footer>
                 </form>
-              )}
-            </Modal>
-
-            {/* Edit Relay Modal */}
-            <Modal
-              open={Boolean(editRelayLink)}
-              onClose={() => setEditRelayLink(null)}
-              eyebrow={editRelayLink?.Child ? `${t("Branch")} to ${editRelayLink.Child.Name}` : ""}
-              title={t("Edit Relay")}
-              className="resource-modal proxy-add-link"
-            >
-              {editRelayLink && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (listenerConflict) {
-                      setModalError(listenerConflict);
-                      return;
-                    }
-                    void runMutation("edit-relay", editRelayLink.EditURL, endpointDraftToFields(relayEndpoint));
-                  }}
-                  noValidate
-                >
-                  <div className="modal__body stack">
-                    {modalError && <div className="notice notice--error">{modalError}</div>}
-                    <ListenerEditor
-                      value={relayEndpoint}
-                      onChange={setRelayEndpoint}
-                      agentId={editRelayLink.Endpoint.AgentID}
-                      parentAgentId={editRelayLink.Endpoint.ParentAgentID}
-                      allowReverse={editRelayLink.Endpoint.AllowReverse}
-                      reverseOnlyDestination={editRelayLink.Endpoint.Protocol === "reverse_wireguard"}
-                      currentListenerId={editRelayLink.Endpoint.ListenerID}
-                      catalog={catalog}
-                      onConflictChange={setListenerConflict}
-                    />
-                    <LinkProbePanel
-                      probeUrl={editRelayLink.ProbeURL}
-                      agentId={editRelayLink.Endpoint.AgentID}
-                      endpoint={relayEndpoint}
-                    />
-                  </div>
-                  <footer className="modal__footer">
-                    <button type="button" className="button button--secondary" onClick={() => setEditRelayLink(null)}>
-                      {t("Cancel")}
-                    </button>
-                    <button type="submit" className="button button--primary" disabled={locked || Boolean(busy)}>
-                      {t("Save Relay")}
-                    </button>
-                  </footer>
-                </form>
-              )}
-            </Modal>
-
-            {/* Replace Destination Modal */}
-            <Modal
-              open={Boolean(replaceDestLink)}
-              onClose={() => setReplaceDestLink(null)}
-              eyebrow={replaceDestLink?.Child ? `${t("Branch")} to ${replaceDestLink.Child.Name}` : ""}
-              title={t("Replace Destination")}
-              className="resource-modal proxy-add-link"
-            >
-              {replaceDestLink && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (listenerConflict) {
-                      setModalError(listenerConflict);
-                      return;
-                    }
-                    void runMutation("replace-dest", `${replaceDestLink.EditURL}/destination`, {
-                      confirm_replace: "yes",
-                      agent_id: replaceAgentId,
-                      terminal: replaceTerminal,
-                      ...endpointDraftToFields(relayEndpoint),
-                    });
-                  }}
-                  noValidate
-                >
-                  <div className="modal__body stack">
-                    {modalError && <div className="notice notice--error">{modalError}</div>}
-                    <div className="notice notice--error">
-                      <strong>
-                        {t("Replacing the destination deletes")} {replaceDestLink.Child?.Name}{" "}
-                        {t("and its entire downstream subtree. To keep the subtree, move the child Hop instead.")}
-                      </strong>
-                    </div>
-                    <label className="field">
-                      <span>{t("Agent")}</span>
-                      <SelectBox
-                        value={replaceAgentId}
-                        onChange={setReplaceAgentId}
-                        options={(replaceDestLink.DestinationAgentOptions || []).map((a) => ({
-                          value: a.Deleted ? "" : a.ID,
-                          label: `${a.Name}${a.Deleted ? ` — ${t("deleted")}` : ""}`,
-                          detail: t(a.LatencyDetail),
-                          status: a.LatencyStatus,
-                          disabled: a.Deleted,
-                        }))}
-                      />
-                    </label>
-                    <ListenerEditor
-                      value={relayEndpoint}
-                      onChange={setRelayEndpoint}
-                      agentId={replaceAgentId}
-                      parentAgentId={replaceDestLink.Endpoint.ParentAgentID}
-                      allowReverse={replaceDestLink.Endpoint.AllowReverse}
-                      reverseOnlyDestination={Boolean(selectedReplaceDestAgent?.ReverseOnly)}
-                      catalog={catalog}
-                      onConflictChange={setListenerConflict}
-                    />
-                    <LinkProbePanel
-                      probeUrl={replaceDestLink.ProbeURL}
-                      agentId={replaceAgentId}
-                      endpoint={relayEndpoint}
-                    />
-                    <label className="field">
-                      <span>{t("Terminal Exit")}</span>
-                      <SelectBox
-                        searchable={false}
-                        value={replaceTerminal}
-                        onChange={setReplaceTerminal}
-                        options={[
-                          { value: "direct", label: t("Direct") },
-                          { value: "reject", label: t("Reject") },
-                        ]}
-                      />
-                    </label>
-                  </div>
-                  <footer className="modal__footer">
-                    <button type="button" className="button button--secondary" onClick={() => setReplaceDestLink(null)}>
-                      {t("Cancel")}
-                    </button>
-                    <button type="submit" className="button button--danger" disabled={locked || Boolean(busy) || !replaceAgentId}>
-                      {t("Replace Destination")}
-                    </button>
-                  </footer>
-                </form>
-              )}
-            </Modal>
-
-            {/* Link Monitor Modal */}
-            <Modal
-              open={Boolean(monitorLink)}
-              onClose={() => setMonitorLink(null)}
-              eyebrow={monitorLink?.Child?.Name}
-              title={t("Link Monitor")}
-              className="resource-modal link-monitor-modal"
-              footer={
-                <button type="button" className="button button--secondary" onClick={() => setMonitorLink(null)}>
-                  {t("Close")}
-                </button>
-              }
-            >
-              {monitorLink && (
-                <div className="modal__body">
-                  <LatencyChart historyUrl={monitorLink.HistoryURL} />
-                </div>
               )}
             </Modal>
 

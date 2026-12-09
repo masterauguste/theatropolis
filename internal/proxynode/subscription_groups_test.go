@@ -42,7 +42,7 @@ func TestSchemaEighteenSubscriptionPolicyMigrationPreservesRouting(t *testing.T)
 	if err := json.Unmarshal(data, &saved); err != nil {
 		t.Fatal(err)
 	}
-	if saved.SchemaVersion != 19 || saved.Data.SubscriptionPolicy.DefaultAction != SubscriptionDirect {
+	if saved.SchemaVersion != SchemaVersion || saved.Data.SubscriptionPolicy.DefaultAction != SubscriptionDirect {
 		t.Fatal("new schema did not preserve existing default")
 	}
 }

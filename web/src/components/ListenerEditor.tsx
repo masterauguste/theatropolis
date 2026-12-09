@@ -91,6 +91,40 @@ function listenerClaims(agent: string, protocol: string, listen: string, port: n
   return networks.map((network) => `${agent}/${network}/${listen}:${port}`);
 }
 
+export function suggestFreePort(
+  ownerAgent: string,
+  protocol: string,
+  listen: string,
+  catalog: readonly ListenerOptionView[],
+  currentListenerId = "",
+  currentPort = 0,
+): number {
+  const others = catalog.filter((preset) => preset.AgentID === ownerAgent && preset.ID !== currentListenerId);
+  const isAvailable = (port: number): boolean => {
+    if (port < 1024 || port > 65535 || port === 80 || port === 20045 || port === currentPort) return false;
+    const claims = new Set(listenerClaims(ownerAgent, protocol, listen || "::", port));
+    return !others.some(
+      (preset) =>
+        listenerClaims(ownerAgent, preset.Protocol, preset.Listen, preset.ListenPort).some((c) => claims.has(c)) ||
+        (port === preset.ListenPort &&
+          (protocol === "reverse_wireguard" || preset.Protocol === "reverse_wireguard") &&
+          protocol !== "anytls" &&
+          preset.Protocol !== "anytls"),
+    );
+  };
+
+  const min = protocol === "reverse_wireguard" ? 51820 : 10000;
+  const max = protocol === "reverse_wireguard" ? 60000 : 59999;
+  for (let i = 0; i < 64; i++) {
+    const candidate = min + Math.floor(Math.random() * (max - min + 1));
+    if (isAvailable(candidate)) return candidate;
+  }
+  for (let port = min; port <= max; port++) {
+    if (isAvailable(port)) return port;
+  }
+  return protocol === "reverse_wireguard" ? 51820 : 443;
+}
+
 function normalizeCandidate(d: EndpointDraft) {
   const tlsMode = d.tls_mode;
   return {
@@ -397,21 +431,56 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
   const showHy2 = value.protocol === "hysteria2";
   const showRevWG = value.protocol === "reverse_wireguard";
 
+  const hasCustomAdvanced = Boolean(
+    (value.listen && value.listen !== "::") ||
+      (showFamilyAndMux && value.family && value.family !== "auto") ||
+      (showFamilyAndMux && showSS && value.mux_enabled === "1") ||
+      (showHy2 && (value.up_mbps || value.down_mbps || value.obfs_type)),
+  );
+  const [advancedOpen, setAdvancedOpen] = useState(hasCustomAdvanced);
+
+  useEffect(() => {
+    if (hasCustomAdvanced) setAdvancedOpen(true);
+  }, [hasCustomAdvanced]);
+
+  const advancedSummaryParts: string[] = [];
+  if (!selectedPreset) {
+    advancedSummaryParts.push(value.listen || "::");
+  }
+  if (showFamilyAndMux) {
+    advancedSummaryParts.push(
+      value.family === "ipv4" ? "IPv4" : value.family === "ipv6" ? "IPv6" : t("Automatic"),
+    );
+    if (showSS && value.mux_enabled === "1") {
+      advancedSummaryParts.push("smux");
+    }
+  }
+  if (!selectedPreset && showHy2) {
+    if (value.obfs_type) advancedSummaryParts.push(value.obfs_type);
+    if (value.up_mbps || value.down_mbps) {
+      advancedSummaryParts.push(`${value.up_mbps || "—"}↑/${value.down_mbps || "—"}↓ Mbps`);
+    }
+  }
+
+  const showAdvancedSection = !selectedPreset || showFamilyAndMux;
+
   return (
     <>
       <div className="proxy-listener-editor">
         <div className="proxy-listener-picker">
-          <label className="field">
-            <span>{t("Physical listener")}</span>
-            <SelectBox
-              value={selectedPresetId}
-              onChange={applyPreset}
-              options={[
-                { value: "manual", label: t("Configure manually") },
-                ...availablePresets.map((p) => ({ value: p.ID, label: p.Label })),
-              ]}
-            />
-          </label>
+          {availablePresets.length > 0 && (
+            <label className="field">
+              <span>{t("Physical listener")}</span>
+              <SelectBox
+                value={selectedPresetId}
+                onChange={applyPreset}
+                options={[
+                  { value: "manual", label: t("Configure manually") },
+                  ...availablePresets.map((p) => ({ value: p.ID, label: p.Label })),
+                ]}
+              />
+            </label>
+          )}
           <div
             className={`proxy-listener-status ${statusInfo.kind ? `is-${statusInfo.kind}` : ""}`}
             role="status"
@@ -456,25 +525,35 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
                 />
               </label>
               <label className="field">
-                <span>{t("Listen address")}</span>
-                <input
-                  value={value.listen}
-                  readOnly={showRevWG}
-                  onChange={(e) => onChange({ ...value, listen: e.target.value })}
-                  placeholder="::"
-                  required
-                />
-              </label>
-              <label className="field">
                 <span>{t(showRevWG ? "Parent WireGuard UDP port" : "Listen port")}</span>
-                <input
-                  type="number"
-                  min={showRevWG ? 1024 : 1}
-                  max={65535}
-                  value={value.listen_port}
-                  onChange={(e) => onChange({ ...value, listen_port: e.target.value })}
-                  required
-                />
+                <div className="input-with-action">
+                  <input
+                    type="number"
+                    min={showRevWG ? 1024 : 1}
+                    max={65535}
+                    value={value.listen_port}
+                    onChange={(e) => onChange({ ...value, listen_port: e.target.value })}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="button button--secondary button--small"
+                    title={t("Pick an unused port on this Server")}
+                    onClick={() => {
+                      const nextPort = suggestFreePort(
+                        ownerAgent,
+                        value.protocol,
+                        value.listen || "::",
+                        catalog,
+                        currentListenerId,
+                        Number(value.listen_port || 0),
+                      );
+                      onChange({ ...value, listen_port: String(nextPort) });
+                    }}
+                  >
+                    {t("Random")}
+                  </button>
+                </div>
                 <small>{t("Ports 80 (ACME) and 20045 (latency probe) are reserved.")}</small>
               </label>
             </div>
@@ -486,136 +565,129 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
             )}
 
             {showSS && (
-              <fieldset className="builder-subsection">
-                <legend>Shadowsocks 2022 listener</legend>
-                <label className="field">
-                  <span>{t("Method")}</span>
-                  <SelectBox
-                    searchable={false}
-                    value={value.method}
-                    onChange={(method) => onChange({ ...value, method })}
-                    options={[
-                      { value: "2022-blake3-aes-128-gcm", label: "AES-128-GCM" },
-                      { value: "2022-blake3-aes-256-gcm", label: "AES-256-GCM" },
-                      { value: "2022-blake3-chacha20-poly1305", label: "ChaCha20-Poly1305" },
-                    ]}
-                  />
-                </label>
-              </fieldset>
+              <label className="field">
+                <span>{t("Method")}</span>
+                <SelectBox
+                  searchable={false}
+                  value={value.method}
+                  onChange={(method) => onChange({ ...value, method })}
+                  options={[
+                    { value: "2022-blake3-aes-128-gcm", label: "AES-128-GCM" },
+                    { value: "2022-blake3-aes-256-gcm", label: "AES-256-GCM" },
+                    { value: "2022-blake3-chacha20-poly1305", label: "ChaCha20-Poly1305" },
+                  ]}
+                />
+              </label>
             )}
 
             {showTLS && (
-              <fieldset className="builder-subsection">
-                <legend>{t("TLS listener")}</legend>
-                <div className="builder-fields">
+              <div className="builder-fields">
+                <label className="field">
+                  <span>{t("Certificate mode")}</span>
+                  <SelectBox
+                    searchable={false}
+                    value={value.tls_mode}
+                    onChange={(tls_mode) => onChange({ ...value, tls_mode })}
+                    options={[
+                      { value: "acme", label: "ACME (Let's Encrypt)" },
+                      { value: "self_signed", label: t("Self-signed by Agent") },
+                      ...(value.tls_mode === "files"
+                        ? [{ value: "files", label: t("Legacy file certificate"), hidden: true }]
+                        : []),
+                    ]}
+                  />
+                </label>
+                <label className="field">
+                  <span>{t("TLS Certificate Domain/IP")}</span>
+                  <input
+                    value={value.server_name}
+                    onChange={(e) => onChange({ ...value, server_name: e.target.value })}
+                    placeholder="proxy.example.com"
+                    required={value.tls_mode === "acme" || value.tls_mode === "self_signed"}
+                  />
+                </label>
+                {value.tls_mode === "acme" && (
                   <label className="field">
-                    <span>{t("Certificate mode")}</span>
-                    <SelectBox
-                      searchable={false}
-                      value={value.tls_mode}
-                      onChange={(tls_mode) => onChange({ ...value, tls_mode })}
-                      options={[
-                        { value: "acme", label: "ACME (Let's Encrypt)" },
-                        { value: "self_signed", label: t("Self-signed by Agent") },
-                        ...(value.tls_mode === "files"
-                          ? [{ value: "files", label: t("Legacy file certificate"), hidden: true }]
-                          : []),
-                      ]}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>{t("TLS Certificate Domain/IP")}</span>
+                    <span>{t("ACME email")}</span>
                     <input
-                      value={value.server_name}
-                      onChange={(e) => onChange({ ...value, server_name: e.target.value })}
-                      placeholder="proxy.example.com"
-                      required={value.tls_mode === "acme" || value.tls_mode === "self_signed"}
+                      type="email"
+                      value={value.email}
+                      onChange={(e) => onChange({ ...value, email: e.target.value })}
+                      placeholder="admin@example.com"
+                      required
                     />
                   </label>
-                  {value.tls_mode === "acme" && (
-                    <label className="field">
-                      <span>{t("ACME email")}</span>
-                      <input
-                        type="email"
-                        value={value.email}
-                        onChange={(e) => onChange({ ...value, email: e.target.value })}
-                        placeholder="admin@example.com"
-                        required
-                      />
-                    </label>
-                  )}
-                </div>
-              </fieldset>
-            )}
-
-            {showHy2 && (
-              <fieldset className="builder-subsection">
-                <legend>Hysteria2 listener</legend>
-                <div className="builder-fields">
-                  <label className="field">
-                    <span>
-                      {t("Upload Mbps")} <span className="field__optional">{t("Optional")}</span>
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={1000000}
-                      value={value.up_mbps}
-                      onChange={(e) => onChange({ ...value, up_mbps: e.target.value })}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>
-                      {t("Download Mbps")} <span className="field__optional">{t("Optional")}</span>
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={1000000}
-                      value={value.down_mbps}
-                      onChange={(e) => onChange({ ...value, down_mbps: e.target.value })}
-                    />
-                  </label>
-                  <label className="field">
-                    <span>{t("Obfuscation")}</span>
-                    <SelectBox
-                      searchable={false}
-                      value={value.obfs_type}
-                      onChange={(obfs_type) => onChange({ ...value, obfs_type })}
-                      options={[
-                        { value: "", label: t("Disabled") },
-                        { value: "salamander", label: "Salamander" },
-                        { value: "gecko", label: "Gecko" },
-                      ]}
-                    />
-                  </label>
-                </div>
-              </fieldset>
+                )}
+              </div>
             )}
           </div>
         )}
       </div>
 
-      {showFamilyAndMux && (
-        <div className="builder-fields proxy-link-options">
-          <label className="field">
-            <span>{t("Relay address family")}</span>
-            <SelectBox
-              searchable={false}
-              value={value.family}
-              onChange={(family) => onChange({ ...value, family })}
-              options={[
-                { value: "auto", label: t("Automatic") },
-                { value: "ipv4", label: "IPv4" },
-                { value: "ipv6", label: "IPv6" },
-              ]}
-            />
-          </label>
-          {showSS && (
-            <fieldset className="builder-subsection proxy-link-options__mux">
-              <legend>{t("Link multiplex")}</legend>
+      {showAdvancedSection && (
+        <details
+          className="listener-advanced"
+          open={advancedOpen}
+          onToggle={(e) => setAdvancedOpen((e.currentTarget as HTMLDetailsElement).open)}
+        >
+          <summary>
+            <span>{t("Advanced options")}</span>
+            {advancedSummaryParts.length > 0 && (
+              <small className="muted">{advancedSummaryParts.join(" · ")}</small>
+            )}
+          </summary>
+          <div className="listener-advanced__body stack">
+            {!selectedPreset && (
+              <div className="builder-fields">
+                <label className="field">
+                  <span>{t("Listen address")}</span>
+                  <input
+                    value={value.listen}
+                    readOnly={showRevWG}
+                    onChange={(e) => onChange({ ...value, listen: e.target.value })}
+                    placeholder="::"
+                    required
+                  />
+                </label>
+                {showFamilyAndMux && (
+                  <label className="field">
+                    <span>{t("Relay address family")}</span>
+                    <SelectBox
+                      searchable={false}
+                      value={value.family}
+                      onChange={(family) => onChange({ ...value, family })}
+                      options={[
+                        { value: "auto", label: t("Automatic") },
+                        { value: "ipv4", label: "IPv4" },
+                        { value: "ipv6", label: "IPv6" },
+                      ]}
+                    />
+                  </label>
+                )}
+              </div>
+            )}
+
+            {selectedPreset && showFamilyAndMux && (
+              <div className="builder-fields">
+                <label className="field">
+                  <span>{t("Relay address family")}</span>
+                  <SelectBox
+                    searchable={false}
+                    value={value.family}
+                    onChange={(family) => onChange({ ...value, family })}
+                    options={[
+                      { value: "auto", label: t("Automatic") },
+                      { value: "ipv4", label: "IPv4" },
+                      { value: "ipv6", label: "IPv6" },
+                    ]}
+                  />
+                </label>
+              </div>
+            )}
+
+            {showFamilyAndMux && showSS && (
               <label className="field">
-                <span>{t("Multiplex")}</span>
+                <span>{t("Link multiplex")}</span>
                 <SelectBox
                   searchable={false}
                   value={value.mux_enabled}
@@ -626,9 +698,51 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
                   ]}
                 />
               </label>
-            </fieldset>
-          )}
-        </div>
+            )}
+
+            {!selectedPreset && showHy2 && (
+              <div className="builder-fields">
+                <label className="field">
+                  <span>
+                    {t("Upload Mbps")} <span className="field__optional">{t("Optional")}</span>
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1000000}
+                    value={value.up_mbps}
+                    onChange={(e) => onChange({ ...value, up_mbps: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>
+                    {t("Download Mbps")} <span className="field__optional">{t("Optional")}</span>
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1000000}
+                    value={value.down_mbps}
+                    onChange={(e) => onChange({ ...value, down_mbps: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>{t("Obfuscation")}</span>
+                  <SelectBox
+                    searchable={false}
+                    value={value.obfs_type}
+                    onChange={(obfs_type) => onChange({ ...value, obfs_type })}
+                    options={[
+                      { value: "", label: t("Disabled") },
+                      { value: "salamander", label: "Salamander" },
+                      { value: "gecko", label: "Gecko" },
+                    ]}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+        </details>
       )}
     </>
   );
