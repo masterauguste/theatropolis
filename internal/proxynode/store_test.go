@@ -2404,19 +2404,30 @@ func TestCompileTranslatesReflectedPublicIPsToLocalBindAddresses(t *testing.T) {
 		t.Fatalf("Compile() error = %v", err)
 	}
 	var parsed struct {
+		DNS struct {
+			Strategy string `json:"strategy"`
+		} `json:"dns"`
 		Inbounds []struct {
 			Tag    string `json:"tag"`
 			Listen string `json:"listen"`
 		} `json:"inbounds"`
 		Outbounds []struct {
 			Type             string `json:"type"`
+			Tag              string `json:"tag"`
 			Server           string `json:"server"`
 			Inet4BindAddress string `json:"inet4_bind_address"`
 			Inet6BindAddress string `json:"inet6_bind_address"`
+			DomainResolver   struct {
+				Server   string `json:"server"`
+				Strategy string `json:"strategy"`
+			} `json:"domain_resolver"`
 		} `json:"outbounds"`
 	}
 	if err := json.Unmarshal(compiled.Configs["edge-oci"], &parsed); err != nil {
 		t.Fatal(err)
+	}
+	if parsed.DNS.Strategy != "prefer_ipv4" {
+		t.Fatalf("dns.strategy = %q, want prefer_ipv4", parsed.DNS.Strategy)
 	}
 	listens := make(map[string]bool)
 	for _, in := range parsed.Inbounds {
@@ -2425,16 +2436,25 @@ func TestCompileTranslatesReflectedPublicIPsToLocalBindAddresses(t *testing.T) {
 	if !listens["10.0.0.10"] || !listens["2001:db8:1::1"] {
 		t.Fatalf("edge-oci inbounds = %+v, want translated local 10.0.0.10 and direct 2001:db8:1::1", parsed.Inbounds)
 	}
-	var foundDirect, foundRelay bool
+	var foundDefaultDirect, foundDirect, foundRelay bool
 	for _, ob := range parsed.Outbounds {
+		if ob.Type == "direct" && ob.Tag == "tp-direct" {
+			if ob.DomainResolver.Server != "tp-local-dns" || ob.DomainResolver.Strategy != "prefer_ipv4" {
+				t.Fatalf("tp-direct domain_resolver = %+v, want tp-local-dns / prefer_ipv4", ob.DomainResolver)
+			}
+			foundDefaultDirect = true
+		}
 		if ob.Type == "direct" && ob.Inet4BindAddress == "10.0.0.11" && ob.Inet6BindAddress == "2001:db8:1::2" {
+			if ob.DomainResolver.Server != "tp-local-dns" || ob.DomainResolver.Strategy != "prefer_ipv4" {
+				t.Fatalf("pinned direct domain_resolver = %+v, want tp-local-dns / prefer_ipv4", ob.DomainResolver)
+			}
 			foundDirect = true
 		}
 		if ob.Type == "shadowsocks" && ob.Server == "198.51.100.20" && ob.Inet4BindAddress == "10.0.0.12" {
 			foundRelay = true
 		}
 	}
-	if !foundDirect || !foundRelay {
-		t.Fatalf("edge-oci outbounds = %+v (foundDirect=%v foundRelay=%v)", parsed.Outbounds, foundDirect, foundRelay)
+	if !foundDefaultDirect || !foundDirect || !foundRelay {
+		t.Fatalf("edge-oci outbounds = %+v (foundDefaultDirect=%v foundDirect=%v foundRelay=%v)", parsed.Outbounds, foundDefaultDirect, foundDirect, foundRelay)
 	}
 }

@@ -291,12 +291,19 @@ func compileAppliedTopology(state State, resolver AddressResolver) (CompileResul
 	return CompileAppliedUsers(state, resolver)
 }
 
+func directDomainResolver() map[string]any {
+	return map[string]any{
+		"server":   "tp-local-dns",
+		"strategy": "prefer_ipv4",
+	}
+}
+
 func ensureAgentRender(rendered map[string]*agentRender, agentID string) *agentRender {
 	if rendered[agentID] == nil {
 		rendered[agentID] = &agentRender{
 			agentID: agentID,
 			outbounds: []map[string]any{
-				{"type": "direct", "tag": "tp-direct"},
+				{"type": "direct", "tag": "tp-direct", "domain_resolver": directDomainResolver()},
 				{"type": "block", "tag": "tp-reject"},
 			},
 			directOutbounds: map[string]bool{"tp-direct": true},
@@ -314,7 +321,11 @@ func directOutboundTagForHop(render *agentRender, hop *Hop, resolver AddressReso
 	bindV6 := resolveLocalBindAddress(resolver, hop.AgentID, hop.OutboundV6)
 	tag := "tp-direct-" + shortDigest(bindV4+"|"+bindV6)
 	if !render.directOutbounds[tag] {
-		outbound := map[string]any{"type": "direct", "tag": tag}
+		outbound := map[string]any{
+			"type":            "direct",
+			"tag":             tag,
+			"domain_resolver": directDomainResolver(),
+		}
 		if bindV4 != "" {
 			outbound["inet4_bind_address"] = bindV4
 		}
@@ -448,9 +459,12 @@ func renderAgentConfig(render *agentRender) ([]byte, error) {
 		route["rule_set"] = ruleSets
 	}
 	config := map[string]any{
-		"dns": map[string]any{"servers": []map[string]any{{
-			"type": "local", "tag": "tp-local-dns",
-		}}},
+		"dns": map[string]any{
+			"strategy": "prefer_ipv4",
+			"servers": []map[string]any{{
+				"type": "local", "tag": "tp-local-dns",
+			}},
+		},
 		"inbounds":  inbounds,
 		"outbounds": render.outbounds,
 		"route":     route,
