@@ -134,6 +134,7 @@ export const NewProxyNodePage: React.FC = () => {
               catalog={data.ListenerOptions || []}
               interfaceV4={selectedAgent?.InterfaceV4}
               interfaceV6={selectedAgent?.InterfaceV6}
+              interfaceBindings={selectedAgent?.InterfaceBindings}
               onConflictChange={setListenerConflict}
             />
 
@@ -150,6 +151,7 @@ export const NewProxyNodePage: React.FC = () => {
                   onChangeV6={setOutboundV6}
                   interfaceV4={selectedAgent?.InterfaceV4}
                   interfaceV6={selectedAgent?.InterfaceV6}
+                  interfaceBindings={selectedAgent?.InterfaceBindings}
                 />
               </>
             ) : null}

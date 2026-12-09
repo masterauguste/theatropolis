@@ -135,6 +135,21 @@ func globallyRoutable(addr netip.Addr) bool {
 		!reserved240Prefix.Contains(addr) // 240.0.0.0/4
 }
 
+// isBindableUnicast reports whether addr may be bound locally on a host
+// network interface (including private RFC 1918, ULA, and CGNAT addresses used
+// on cloud 1:1 NAT VNICs, while rejecting loopback, link-local, multicast,
+// unspecified, and reserved 240/4 space).
+func isBindableUnicast(addr netip.Addr) bool {
+	return addr.IsGlobalUnicast() && !reserved240Prefix.Contains(addr)
+}
+
+// ReflectedAddress pairs one globally routable public IP discovered via
+// reflection with the local interface IP bound on the host that maps to it.
+type ReflectedAddress struct {
+	Public string
+	Local  string
+}
+
 func validComponent(component string) bool {
 	return componentPattern.MatchString(component)
 }
@@ -161,6 +176,7 @@ type agentRecord struct {
 	observed             string
 	probedV4             []string
 	probedV6             []string
+	probedBindings       map[string]string
 	overrideV4           string
 	overrideV6           string
 	subscriptionDomainV4 string
@@ -479,11 +495,13 @@ func (r *Registry) SetReported(agentID string, v4, v6 []string) (bool, error) {
 	if len(normalizedV6) > 0 {
 		probedV6 = nil
 	}
+	probedBindings := filterProbedBindings(previous.probedBindings, probedV4, probedV6)
 	if existed &&
 		stringSlicesEqual(previous.reportedV4, normalizedV4) &&
 		stringSlicesEqual(previous.reportedV6, normalizedV6) &&
 		stringSlicesEqual(previous.probedV4, probedV4) &&
-		stringSlicesEqual(previous.probedV6, probedV6) {
+		stringSlicesEqual(previous.probedV6, probedV6) &&
+		stringMapsEqual(previous.probedBindings, probedBindings) {
 		return false, nil
 	}
 	if !existed && len(normalizedV4) == 0 && len(normalizedV6) == 0 {
@@ -496,6 +514,7 @@ func (r *Registry) SetReported(agentID string, v4, v6 []string) (bool, error) {
 		observed:             previous.observed,
 		probedV4:             probedV4,
 		probedV6:             probedV6,
+		probedBindings:       probedBindings,
 		overrideV4:           previous.overrideV4,
 		overrideV6:           previous.overrideV6,
 		subscriptionDomainV4: previous.subscriptionDomainV4,
@@ -545,9 +564,11 @@ func (r *Registry) SetProbed(agentID string, v4, v6 []string) (bool, error) {
 	if len(previous.reportedV6) > 0 {
 		normalizedV6 = nil
 	}
+	probedBindings := filterProbedBindings(previous.probedBindings, normalizedV4, normalizedV6)
 	if existed &&
 		stringSlicesEqual(previous.probedV4, normalizedV4) &&
-		stringSlicesEqual(previous.probedV6, normalizedV6) {
+		stringSlicesEqual(previous.probedV6, normalizedV6) &&
+		stringMapsEqual(previous.probedBindings, probedBindings) {
 		return false, nil
 	}
 	if !existed && len(normalizedV4) == 0 && len(normalizedV6) == 0 {
@@ -560,6 +581,122 @@ func (r *Registry) SetProbed(agentID string, v4, v6 []string) (bool, error) {
 		observed:             previous.observed,
 		probedV4:             normalizedV4,
 		probedV6:             normalizedV6,
+		probedBindings:       probedBindings,
+		overrideV4:           previous.overrideV4,
+		overrideV6:           previous.overrideV6,
+		subscriptionDomainV4: previous.subscriptionDomainV4,
+		subscriptionDomainV6: previous.subscriptionDomainV6,
+		updatedAt:            r.now(),
+	}
+	previousVersion := r.poolVersion
+	r.poolVersion++
+	if err := r.persistLocked(); err != nil {
+		if existed {
+			r.agents[agentID] = previous
+		} else {
+			delete(r.agents, agentID)
+		}
+		r.poolVersion = previousVersion
+		return false, err
+	}
+	return true, nil
+}
+
+// SetProbedReflected atomically replaces one family's probed public addresses
+// and their local interface bind addresses (1:1 NAT / cloud IP reflection).
+// When the agent already has directly-bound routable interface addresses for
+// that family, the probe update is ignored.
+func (r *Registry) SetProbedReflected(agentID string, family Family, reflected []ReflectedAddress) (bool, error) {
+	if !validComponent(agentID) {
+		return false, ErrInvalidName
+	}
+	if family != FamilyIPv4 && family != FamilyIPv6 {
+		return false, ErrInvalidAddress
+	}
+	wantV4 := family == FamilyIPv4
+	publics := make([]string, 0, len(reflected))
+	seen := make(map[string]struct{}, len(reflected))
+	familyBindings := make(map[string]string, len(reflected))
+	for _, entry := range reflected {
+		pub, err := netip.ParseAddr(strings.TrimSpace(entry.Public))
+		if err != nil {
+			return false, ErrInvalidAddress
+		}
+		pub = pub.Unmap()
+		if pub.Is4() != wantV4 {
+			return false, ErrInvalidAddress
+		}
+		if !globallyRoutable(pub) {
+			continue
+		}
+		pubStr := pub.String()
+		if _, dup := seen[pubStr]; dup {
+			continue
+		}
+		if len(publics) >= MaxAddressesPerFamily {
+			break
+		}
+		localStr := strings.TrimSpace(entry.Local)
+		if localStr != "" {
+			localAddr, localErr := netip.ParseAddr(localStr)
+			if localErr != nil {
+				return false, ErrInvalidAddress
+			}
+			localAddr = localAddr.Unmap()
+			if localAddr.Is4() != wantV4 || !isBindableUnicast(localAddr) {
+				return false, ErrInvalidAddress
+			}
+			localStr = localAddr.String()
+		}
+		seen[pubStr] = struct{}{}
+		publics = append(publics, pubStr)
+		if localStr != "" {
+			familyBindings[pubStr] = localStr
+		}
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	previous, existed := r.agents[agentID]
+	if (wantV4 && len(previous.reportedV4) > 0) || (!wantV4 && len(previous.reportedV6) > 0) {
+		return false, nil
+	}
+	probedV4 := previous.probedV4
+	probedV6 := previous.probedV6
+	if wantV4 {
+		probedV4 = publics
+	} else {
+		probedV6 = publics
+	}
+	mergedBindings := make(map[string]string, len(previous.probedBindings)+len(familyBindings))
+	for pub, loc := range previous.probedBindings {
+		if parsed, err := netip.ParseAddr(pub); err == nil && parsed.Unmap().Is4() != wantV4 {
+			mergedBindings[pub] = loc
+		}
+	}
+	for pub, loc := range familyBindings {
+		mergedBindings[pub] = loc
+	}
+	mergedBindings = filterProbedBindings(mergedBindings, probedV4, probedV6)
+
+	if existed &&
+		stringSlicesEqual(previous.probedV4, probedV4) &&
+		stringSlicesEqual(previous.probedV6, probedV6) &&
+		stringMapsEqual(previous.probedBindings, mergedBindings) {
+		return false, nil
+	}
+	if !existed && len(probedV4) == 0 && len(probedV6) == 0 {
+		return false, nil
+	}
+
+	r.agents[agentID] = agentRecord{
+		reportedV4:           previous.reportedV4,
+		reportedV6:           previous.reportedV6,
+		observed:             previous.observed,
+		probedV4:             probedV4,
+		probedV6:             probedV6,
+		probedBindings:       mergedBindings,
 		overrideV4:           previous.overrideV4,
 		overrideV6:           previous.overrideV6,
 		subscriptionDomainV4: previous.subscriptionDomainV4,
@@ -622,6 +759,7 @@ func (r *Registry) SetObserved(agentID, addr string) (bool, error) {
 		record.reportedV6 = previous.reportedV6
 		record.probedV4 = previous.probedV4
 		record.probedV6 = previous.probedV6
+		record.probedBindings = cloneStringMap(previous.probedBindings)
 		record.overrideV4 = previous.overrideV4
 		record.overrideV6 = previous.overrideV6
 		record.subscriptionDomainV4 = previous.subscriptionDomainV4
@@ -683,6 +821,7 @@ func (r *Registry) SetOverrides(agentID, v4, v6 string) error {
 		record.observed = previous.observed
 		record.probedV4 = previous.probedV4
 		record.probedV6 = previous.probedV6
+		record.probedBindings = cloneStringMap(previous.probedBindings)
 		record.subscriptionDomainV4 = previous.subscriptionDomainV4
 		record.subscriptionDomainV6 = previous.subscriptionDomainV6
 	}
@@ -732,7 +871,9 @@ func (r *Registry) Overrides(agentID string) (v4, v6 string) {
 }
 
 // InterfaceAddresses returns the globally routable IPv4 and IPv6 addresses
-// directly bound to the agent's network interfaces (as reported by the agent).
+// usable as per-IP bind targets on the agent: directly-bound interface
+// addresses reported by the agent, or 1:1 NAT reflected public addresses whose
+// local interface bind IP has been discovered.
 func (r *Registry) InterfaceAddresses(agentID string) (v4, v6 []string) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -740,7 +881,75 @@ func (r *Registry) InterfaceAddresses(agentID string) (v4, v6 []string) {
 	if !ok {
 		return nil, nil
 	}
-	return append([]string(nil), record.reportedV4...), append([]string(nil), record.reportedV6...)
+	if len(record.reportedV4) > 0 {
+		v4 = append([]string(nil), record.reportedV4...)
+	} else {
+		for _, ip := range record.probedV4 {
+			if record.probedBindings[ip] != "" {
+				v4 = append(v4, ip)
+			}
+		}
+	}
+	if len(record.reportedV6) > 0 {
+		v6 = append([]string(nil), record.reportedV6...)
+	} else {
+		for _, ip := range record.probedV6 {
+			if record.probedBindings[ip] != "" {
+				v6 = append(v6, ip)
+			}
+		}
+	}
+	return v4, v6
+}
+
+// BindAddress translates a selected public IP into the local interface IP that
+// sing-box or the agent should bind on agentID. For directly-bound public IPs,
+// it returns publicIP unchanged; for 1:1 NAT reflected public IPs, it returns
+// the corresponding local private interface IP.
+func (r *Registry) BindAddress(agentID, publicIP string) string {
+	publicIP = strings.TrimSpace(publicIP)
+	if publicIP == "" {
+		return ""
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	record, ok := r.agents[agentID]
+	if !ok {
+		return publicIP
+	}
+	if local := record.probedBindings[publicIP]; local != "" {
+		return local
+	}
+	return publicIP
+}
+
+// InterfaceBindings returns the reflected public -> local bind IP map for
+// agentID (only entries where the local bind IP differs from the public IP).
+func (r *Registry) InterfaceBindings(agentID string) map[string]string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	record, ok := r.agents[agentID]
+	if !ok || len(record.probedBindings) == 0 {
+		return nil
+	}
+	var out map[string]string
+	add := func(list []string) {
+		for _, pub := range list {
+			if loc := record.probedBindings[pub]; loc != "" && loc != pub {
+				if out == nil {
+					out = make(map[string]string)
+				}
+				out[pub] = loc
+			}
+		}
+	}
+	if len(record.reportedV4) == 0 {
+		add(record.probedV4)
+	}
+	if len(record.reportedV6) == 0 {
+		add(record.probedV6)
+	}
+	return out
 }
 
 // NormalizeSubscriptionDomain validates and canonicalizes an optional DNS
@@ -1144,18 +1353,104 @@ func validateDiskAgent(agent diskAgent) (agentRecord, error) {
 			}
 		}
 	}
+	probedBindings := normalizeDiskProbedBindings(agent.ProbedBindings, probedV4, probedV6)
 	return agentRecord{
 		reportedV4:           v4,
 		reportedV6:           v6,
 		observed:             observed,
 		probedV4:             probedV4,
 		probedV6:             probedV6,
+		probedBindings:       probedBindings,
 		overrideV4:           overrideV4,
 		overrideV6:           overrideV6,
 		subscriptionDomainV4: subscriptionDomainV4,
 		subscriptionDomainV6: subscriptionDomainV6,
 		updatedAt:            agent.UpdatedAt.UTC(),
 	}, nil
+}
+
+func normalizeDiskProbedBindings(raw map[string]string, probedV4, probedV6 []string) map[string]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	allowed := make(map[string]bool, len(probedV4)+len(probedV6))
+	for _, ip := range probedV4 {
+		allowed[ip] = true
+	}
+	for _, ip := range probedV6 {
+		allowed[ip] = false
+	}
+	var clean map[string]string
+	for rawPub, rawLoc := range raw {
+		pub, err := netip.ParseAddr(strings.TrimSpace(rawPub))
+		if err != nil {
+			continue
+		}
+		pub = pub.Unmap()
+		wantV4, exists := allowed[pub.String()]
+		if !exists {
+			continue
+		}
+		loc, err := netip.ParseAddr(strings.TrimSpace(rawLoc))
+		if err != nil {
+			continue
+		}
+		loc = loc.Unmap()
+		if loc.Is4() != wantV4 || !isBindableUnicast(loc) {
+			continue
+		}
+		if clean == nil {
+			clean = make(map[string]string)
+		}
+		clean[pub.String()] = loc.String()
+	}
+	return clean
+}
+
+func filterProbedBindings(bindings map[string]string, probedV4, probedV6 []string) map[string]string {
+	if len(bindings) == 0 {
+		return nil
+	}
+	allowed := make(map[string]struct{}, len(probedV4)+len(probedV6))
+	for _, ip := range probedV4 {
+		allowed[ip] = struct{}{}
+	}
+	for _, ip := range probedV6 {
+		allowed[ip] = struct{}{}
+	}
+	var out map[string]string
+	for pub, loc := range bindings {
+		if _, ok := allowed[pub]; ok && loc != "" {
+			if out == nil {
+				out = make(map[string]string)
+			}
+			out[pub] = loc
+		}
+	}
+	return out
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func stringMapsEqual(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
 }
 
 func normalizeDiskOverride(addr string, family Family) (string, error) {
@@ -1210,8 +1505,9 @@ type diskAgent struct {
 	ReportedV4        []string `json:"reported_v4"`
 	ReportedV6        []string `json:"reported_v6"`
 	ObservedAddress   string   `json:"observed_address,omitempty"`
-	ProbedV4          []string `json:"probed_v4,omitempty"`
-	ProbedV6          []string `json:"probed_v6,omitempty"`
+	ProbedV4          []string          `json:"probed_v4,omitempty"`
+	ProbedV6          []string          `json:"probed_v6,omitempty"`
+	ProbedBindings    map[string]string `json:"probed_bindings,omitempty"`
 	AddressOverride   string   `json:"address_override,omitempty"` // legacy single-family field
 	AddressOverrideV4 string   `json:"address_override_v4,omitempty"`
 	AddressOverrideV6 string   `json:"address_override_v6,omitempty"`
@@ -1302,6 +1598,7 @@ func (r *Registry) marshalLocked() ([]byte, error) {
 			ObservedAddress:      record.observed,
 			ProbedV4:             append([]string(nil), record.probedV4...),
 			ProbedV6:             append([]string(nil), record.probedV6...),
+			ProbedBindings:       cloneStringMap(record.probedBindings),
 			AddressOverrideV4:    record.overrideV4,
 			AddressOverrideV6:    record.overrideV6,
 			SubscriptionDomainV4: record.subscriptionDomainV4,

@@ -256,6 +256,13 @@ message ProbeAddresses {
   string family = 1;
 }
 
+message ReflectedAddress {
+  // Globally routable public IP discovered via reflection.
+  string public_address = 1;
+  // Local interface IP bound on the host that maps 1:1 to public_address.
+  string local_address = 2;
+}
+
 message AddressProbeReport {
   // Echoes the requested family (even when it was unsupported).
   string family = 1;
@@ -263,6 +270,10 @@ message AddressProbeReport {
   string address = 2;
   // Failure reason; empty on success.
   string error = 3;
+  // Optional full set of 1:1 NAT reflected public -> local interface bindings
+  // discovered for this family. When non-empty, the Master replaces the
+  // family's probed list and stores each local bind address.
+  repeated ReflectedAddress reflected_addresses = 4;
 }
 
 enum LinkLatencyStatus {

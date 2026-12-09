@@ -258,3 +258,92 @@ func TestGloballyRoutable(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectPrivateInterfaceAddressesFiltersVirtualInterfaces(t *testing.T) {
+	ifaces := []net.Interface{
+		{Name: "lo", Flags: net.FlagUp | net.FlagLoopback},
+		{Name: "docker0", Flags: net.FlagUp},
+		{Name: "wg0", Flags: net.FlagUp},
+		{Name: "ens3", Flags: net.FlagUp},
+		{Name: "ens4", Flags: 0}, // down
+	}
+	addrsByName := map[string][]net.Addr{
+		"lo":      {&net.IPAddr{IP: net.ParseIP("127.0.0.1")}},
+		"docker0": {&net.IPAddr{IP: net.ParseIP("172.17.0.1")}},
+		"wg0":     {&net.IPAddr{IP: net.ParseIP("10.99.0.1")}},
+		"ens3": {
+			&net.IPAddr{IP: net.ParseIP("10.0.0.11")},
+			&net.IPAddr{IP: net.ParseIP("10.0.0.10")},
+			&net.IPAddr{IP: net.ParseIP("169.254.1.2")}, // link-local, skipped
+			&net.IPAddr{IP: net.ParseIP("203.0.113.5")}, // public, skipped
+			&net.IPAddr{IP: net.ParseIP("2001:db8::1")}, // v6, skipped
+		},
+		"ens4": {&net.IPAddr{IP: net.ParseIP("10.0.0.99")}},
+	}
+	got := collectPrivateInterfaceAddresses(ifaces, func(iface net.Interface) ([]net.Addr, error) {
+		return addrsByName[iface.Name], nil
+	}, false)
+	if len(got) != 2 || got[0] != netip.MustParseAddr("10.0.0.10") || got[1] != netip.MustParseAddr("10.0.0.11") {
+		t.Fatalf("collectPrivateInterfaceAddresses = %v, want [10.0.0.10 10.0.0.11]", got)
+	}
+}
+
+func TestProbeReflectedMultiLocalInterfaceBindings(t *testing.T) {
+	reflectedByLocal := map[netip.Addr]string{
+		netip.MustParseAddr("10.0.0.10"): "203.0.113.1",
+		netip.MustParseAddr("10.0.0.11"): "203.0.113.2",
+		netip.MustParseAddr("10.0.0.12"): "203.0.113.1", // duplicate public IP should deduplicate
+		netip.MustParseAddr("10.0.0.13"): "203.0.113.4",
+	}
+	servers := make(map[netip.Addr]*httptest.Server)
+	for local, pub := range reflectedByLocal {
+		body := pub
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprintln(w, body)
+		}))
+		t.Cleanup(srv.Close)
+		servers[local] = srv
+	}
+	reporter := &AddressReporter{
+		EndpointsV4: []string{"http://probe.invalid"},
+		LocalAddresses: func(is6 bool) []netip.Addr {
+			if is6 {
+				return nil
+			}
+			return []netip.Addr{
+				netip.MustParseAddr("10.0.0.10"),
+				netip.MustParseAddr("10.0.0.11"),
+				netip.MustParseAddr("10.0.0.12"),
+				netip.MustParseAddr("10.0.0.13"),
+			}
+		},
+		BoundClient: func(_ bool, local netip.Addr) (*http.Client, func()) {
+			srv := servers[local]
+			base := srv.Client()
+			return &http.Client{
+				Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					clone := req.Clone(req.Context())
+					clone.URL.Scheme = "http"
+					clone.URL.Host = strings.TrimPrefix(srv.URL, "http://")
+					return base.Transport.RoundTrip(clone)
+				}),
+			}, nil
+		},
+	}
+	got, err := reporter.ProbeReflected(context.Background(), false)
+	if err != nil {
+		t.Fatalf("ProbeReflected() error = %v", err)
+	}
+	want := []ReflectedAddress{
+		{Public: netip.MustParseAddr("203.0.113.1"), Local: netip.MustParseAddr("10.0.0.10")},
+		{Public: netip.MustParseAddr("203.0.113.2"), Local: netip.MustParseAddr("10.0.0.11")},
+		{Public: netip.MustParseAddr("203.0.113.4"), Local: netip.MustParseAddr("10.0.0.13")},
+	}
+	if !reflectedSlicesEqual(got, want) {
+		t.Fatalf("ProbeReflected() = %+v, want %+v", got, want)
+	}
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }

@@ -340,6 +340,7 @@ type agentDetailView struct {
 	OverrideV6            string
 	InterfaceV4           []string
 	InterfaceV6           []string
+	InterfaceBindings     map[string]string `json:",omitempty"`
 	EntranceAllocated     string
 	EntranceUsed          string
 	EntranceUnlimited     int
@@ -2235,6 +2236,7 @@ func (h *Handler) serverPageData(
 		detail.IPv4, detail.IPv6 = h.poolAddresses(snapshot.ID)
 		detail.OverrideV4, detail.OverrideV6 = registry.Overrides(snapshot.ID)
 		detail.InterfaceV4, detail.InterfaceV6 = registry.InterfaceAddresses(snapshot.ID)
+		detail.InterfaceBindings = registry.InterfaceBindings(snapshot.ID)
 	}
 	if h.proxyNodes != nil {
 		detail.ReverseOnly = h.proxyNodes.AgentReverseOnly(snapshot.ID)

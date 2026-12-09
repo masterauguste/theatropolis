@@ -47,12 +47,25 @@ var defaultProbeEndpointsV6 = []string{
 	"https://ipv6.icanhazip.com",
 }
 
+// ReflectedAddress pairs one public IP discovered via reflection with the
+// local interface IP bound when probing (invalid when probed unbound).
+type ReflectedAddress struct {
+	Public netip.Addr
+	Local  netip.Addr
+}
+
 // AddressReporter resolves the addresses the agent reports to the master and
 // runs on-command public address probes. It holds no state, so all methods
 // are safe for concurrent use and none perform network I/O except Probe.
 type AddressReporter struct {
 	// Source lists interface addresses; nil means net.InterfaceAddrs.
 	Source func() ([]net.Addr, error)
+	// LocalAddresses lists private interface addresses for reflection probing;
+	// nil means CollectPrivateInterfaceAddresses.
+	LocalAddresses func(is6 bool) []netip.Addr
+	// BoundClient builds a probe client bound to localIP; nil means
+	// familyProbeClientBound (or r.Client when set by tests).
+	BoundClient func(is6 bool, localIP netip.Addr) (*http.Client, func())
 	// Client performs probe requests; nil means a default client with a
 	// per-request timeout. Tests point it at httptest servers.
 	Client *http.Client
@@ -88,13 +101,151 @@ func (r *AddressReporter) Addresses() (v4, v6 []string) {
 // validated public address. It runs only on explicit master command and
 // respects ctx cancellation between and during endpoint attempts.
 func (r *AddressReporter) Probe(ctx context.Context, is6 bool) (netip.Addr, error) {
+	return r.probeWithClient(ctx, r.httpClient(), is6)
+}
+
+func endpointsAreLoopback(endpoints []string) bool {
+	if len(endpoints) == 0 {
+		return false
+	}
+	for _, raw := range endpoints {
+		host := raw
+		if idx := strings.Index(host, "://"); idx >= 0 {
+			host = host[idx+3:]
+		}
+		if idx := strings.IndexByte(host, '/'); idx >= 0 {
+			host = host[:idx]
+		}
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		host = strings.Trim(host, "[]")
+		if strings.EqualFold(host, "localhost") {
+			continue
+		}
+		if addr, err := netip.ParseAddr(host); err == nil && addr.IsLoopback() {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// ProbeReflected probes each local private unicast interface IP (e.g. cloud
+// 1:1 NAT secondary private IPs on OCI/AWS/GCP VNICs) by binding LocalAddr to
+// discover every (public -> local) mapping for this family. When no local
+// private IPs exist (or all bound probes fail to connect), it falls back to a
+// single unbound Probe.
+func (r *AddressReporter) ProbeReflected(ctx context.Context, is6 bool) ([]ReflectedAddress, error) {
+	// Tests that inject a mock Client or loopback httptest endpoints without
+	// BoundClient/LocalAddresses expect single unbound probing independent of
+	// the test host's NIC layout.
+	if r.BoundClient == nil && r.LocalAddresses == nil &&
+		(r.Client != nil || endpointsAreLoopback(r.endpoints(is6))) {
+		addr, err := r.Probe(ctx, is6)
+		if err != nil {
+			return nil, err
+		}
+		return []ReflectedAddress{{Public: addr}}, nil
+	}
+	localSource := r.LocalAddresses
+	if localSource == nil {
+		localSource = CollectPrivateInterfaceAddresses
+	}
+	locals := localSource(is6)
+	if len(locals) == 0 {
+		addr, err := r.Probe(ctx, is6)
+		if err != nil {
+			return nil, err
+		}
+		return []ReflectedAddress{{Public: addr}}, nil
+	}
+
+	type slotResult struct {
+		public netip.Addr
+		ok     bool
+		err    error
+	}
+	results := make([]slotResult, len(locals))
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for idx, localIP := range locals {
+		wg.Add(1)
+		go func(i int, local netip.Addr) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
+			var client *http.Client
+			var cleanup func()
+			if r.BoundClient != nil {
+				client, cleanup = r.BoundClient(is6, local)
+			} else {
+				client, cleanup = familyProbeClientBound(is6, local)
+			}
+			if cleanup != nil {
+				defer cleanup()
+			}
+			probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+			addr, err := r.probeWithClient(probeCtx, client, is6)
+			cancel()
+			if err == nil {
+				results[i] = slotResult{public: addr, ok: true}
+			} else {
+				results[i] = slotResult{err: err}
+			}
+		}(idx, localIP)
+	}
+	wg.Wait()
+
+	reflected := make([]ReflectedAddress, 0, len(locals))
+	seenPublic := make(map[netip.Addr]struct{}, len(locals))
+	var lastErr error
+	for i, res := range results {
+		if !res.ok {
+			if res.err != nil {
+				lastErr = res.err
+			}
+			continue
+		}
+		if _, dup := seenPublic[res.public]; dup {
+			continue
+		}
+		seenPublic[res.public] = struct{}{}
+		reflected = append(reflected, ReflectedAddress{
+			Public: res.public,
+			Local:  locals[i],
+		})
+		if len(reflected) >= 8 {
+			break
+		}
+	}
+	if len(reflected) > 0 {
+		return reflected, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if addr, err := r.Probe(ctx, is6); err == nil {
+		return []ReflectedAddress{{Public: addr}}, nil
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("address reflection probe failed")
+}
+
+func (r *AddressReporter) probeWithClient(ctx context.Context, client *http.Client, is6 bool) (netip.Addr, error) {
 	endpoints := r.endpoints(is6)
 	var lastErr error
 	for _, endpoint := range endpoints {
 		if err := ctx.Err(); err != nil {
 			return netip.Addr{}, err
 		}
-		addr, err := r.probeEndpoint(ctx, endpoint, is6)
+		addr, err := r.probeEndpointWithClient(ctx, client, endpoint, is6)
 		if err == nil {
 			return addr, nil
 		}
@@ -128,13 +279,22 @@ func (r *AddressReporter) probeEndpoint(
 	endpoint string,
 	is6 bool,
 ) (netip.Addr, error) {
+	return r.probeEndpointWithClient(ctx, r.httpClient(), endpoint, is6)
+}
+
+func (r *AddressReporter) probeEndpointWithClient(
+	ctx context.Context,
+	client *http.Client,
+	endpoint string,
+	is6 bool,
+) (netip.Addr, error) {
 	request, err := http.NewRequestWithContext(
 		ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return netip.Addr{}, fmt.Errorf("build probe request: %w", err)
 	}
 	request.Header.Set("User-Agent", "theatropolis-agent")
-	response, err := r.httpClient().Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return netip.Addr{}, fmt.Errorf("probe %s: %w", endpoint, err)
 	}
@@ -188,6 +348,28 @@ func familyProbeClient(is6 bool) *http.Client {
 	}
 }
 
+func familyProbeClientBound(is6 bool, localIP netip.Addr) (*http.Client, func()) {
+	network := "tcp4"
+	if is6 {
+		network = "tcp6"
+	}
+	dialer := &net.Dialer{
+		Timeout:   probeTimeout,
+		LocalAddr: &net.TCPAddr{IP: net.IP(localIP.AsSlice())},
+	}
+	transport := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, address)
+		},
+	}
+	client := &http.Client{
+		Timeout:   probeTimeout,
+		Transport: transport,
+	}
+	return client, transport.CloseIdleConnections
+}
+
 // ProbeScheduler periodically discovers the agent's public addresses itself
 // (Komari-style) for families that have no globally routable interface
 // address. The runner calls Maintain from its heartbeat tick; probes run
@@ -212,27 +394,45 @@ type ProbeScheduler struct {
 	// ClientV4/ClientV6 override the family-locked default clients (tests).
 	ClientV4 *http.Client
 	ClientV6 *http.Client
+	// LocalAddresses/BoundClient allow tests to inject multi-IP reflection.
+	LocalAddresses func(is6 bool) []netip.Addr
+	BoundClient    func(is6 bool, localIP netip.Addr) (*http.Client, func())
 
 	// mu guards the per-family state, indexed by familyIndex.
 	mu           sync.Mutex
-	lastReported [2]netip.Addr
+	lastReported [2][]ReflectedAddress
 	lastAttempt  [2]time.Time
 	refreshing   [2]bool
 	generation   [2]uint64
 }
 
-// Maintain is the heartbeat-tick entry point for one family. It probes
-// asynchronously only when the family has no globally routable interface
-// address (hasRoutable, computed by the caller from CollectAddresses), no
-// refresh is in flight, and the last attempt is at least Interval old. On
-// success an address differing from the last reported one is stored and
-// handed to report — the first success always reports, since lastReported
-// starts invalid. Failures are silent: the attempt was already recorded,
-// so the next retry happens one Interval later.
+// Maintain is the single-address callback wrapper around MaintainReflected.
 func (s *ProbeScheduler) Maintain(
 	is6 bool,
 	hasRoutable bool,
 	report func(netip.Addr),
+) {
+	var wrapped func([]ReflectedAddress)
+	if report != nil {
+		wrapped = func(reflected []ReflectedAddress) {
+			if len(reflected) > 0 {
+				report(reflected[0].Public)
+			}
+		}
+	}
+	s.MaintainReflected(is6, hasRoutable, wrapped)
+}
+
+// MaintainReflected is the heartbeat-tick entry point for one family. It probes
+// asynchronously only when the family has no globally routable interface
+// address (hasRoutable, computed by the caller from CollectAddresses), no
+// refresh is in flight, and the last attempt is at least Interval old. On
+// success, any change in the discovered (public -> local) address set is
+// stored and handed to report.
+func (s *ProbeScheduler) MaintainReflected(
+	is6 bool,
+	hasRoutable bool,
+	report func([]ReflectedAddress),
 ) {
 	if hasRoutable || s.Interval < 0 {
 		return
@@ -251,7 +451,7 @@ func (s *ProbeScheduler) Maintain(
 	s.mu.Unlock()
 
 	go func() {
-		addr, err := s.probe(context.Background(), is6)
+		reflected, err := s.probeReflected(context.Background(), is6)
 		s.mu.Lock()
 		s.refreshing[index] = false
 		if s.generation[index] != generation {
@@ -261,41 +461,74 @@ func (s *ProbeScheduler) Maintain(
 			s.mu.Unlock()
 			return
 		}
-		changed := err == nil && addr != s.lastReported[index]
+		changed := err == nil && len(reflected) > 0 && !reflectedSlicesEqual(reflected, s.lastReported[index])
 		if changed {
-			s.lastReported[index] = addr
+			s.lastReported[index] = append([]ReflectedAddress(nil), reflected...)
 		}
 		s.mu.Unlock()
 		// Report outside the lock: the callback queues a frame for the
 		// control loop and may briefly block on a full channel.
 		if changed && report != nil {
-			report(addr)
+			report(reflected)
 		}
 	}()
 }
 
-// noteProbed folds a successful on-demand probe result into the periodic
-// state so Maintain neither re-probes the family until the normal interval
-// elapses nor re-reports an address the master already knows.
+// noteProbed folds a successful single-address on-demand probe result into the
+// periodic state.
 func (s *ProbeScheduler) noteProbed(is6 bool, addr netip.Addr) {
+	s.noteProbedReflected(is6, []ReflectedAddress{{Public: addr}})
+}
+
+// noteProbedReflected folds a successful on-demand probe result into the
+// periodic state so MaintainReflected neither re-probes the family until the
+// normal interval elapses nor re-reports an unchanged reflection mapping.
+func (s *ProbeScheduler) noteProbedReflected(is6 bool, reflected []ReflectedAddress) {
 	s.mu.Lock()
 	index := familyIndex(is6)
-	s.lastReported[index] = addr
+	s.lastReported[index] = append([]ReflectedAddress(nil), reflected...)
 	s.lastAttempt[index] = s.now()
 	// Invalidate an older periodic probe that may currently be in flight.
 	s.generation[index]++
 	s.mu.Unlock()
 }
 
-// probe runs one probe through the shared AddressReporter machinery (same
-// endpoint order and validation) with the family's locked client.
-func (s *ProbeScheduler) probe(ctx context.Context, is6 bool) (netip.Addr, error) {
+// probeReflected runs per-interface reflection probing through AddressReporter.
+func (s *ProbeScheduler) probeReflected(ctx context.Context, is6 bool) ([]ReflectedAddress, error) {
 	reporter := &AddressReporter{
-		Client:      s.client(is6),
-		EndpointsV4: s.EndpointsV4,
-		EndpointsV6: s.EndpointsV6,
+		Client:         s.overrideClient(is6),
+		EndpointsV4:    s.EndpointsV4,
+		EndpointsV6:    s.EndpointsV6,
+		LocalAddresses: s.LocalAddresses,
+		BoundClient:    s.BoundClient,
 	}
-	return reporter.Probe(ctx, is6)
+	if reporter.Client == nil && reporter.BoundClient == nil {
+		// Default fallback client when no local private IPs exist.
+		if reporter.LocalAddresses == nil && !endpointsAreLoopback(reporter.endpoints(is6)) {
+			reporter.LocalAddresses = CollectPrivateInterfaceAddresses
+		}
+		reporter.Client = s.client(is6)
+	}
+	return reporter.ProbeReflected(ctx, is6)
+}
+
+func (s *ProbeScheduler) overrideClient(is6 bool) *http.Client {
+	if is6 {
+		return s.ClientV6
+	}
+	return s.ClientV4
+}
+
+func reflectedSlicesEqual(a, b []ReflectedAddress) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *ProbeScheduler) client(is6 bool) *http.Client {

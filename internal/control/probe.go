@@ -43,6 +43,10 @@ func globallyRoutable(addr netip.Addr) bool {
 		!reserved240Prefix.Contains(addr) // 240.0.0.0/4
 }
 
+func isBindableUnicast(addr netip.Addr) bool {
+	return addr.IsGlobalUnicast() && !reserved240Prefix.Contains(addr)
+}
+
 // RequestAddressProbe asks a connected, probe-capable agent to resolve its
 // public address for one explicit IP family; the agent answers with an
 // address_probe_report frame on its control stream. The command frame
@@ -100,6 +104,62 @@ func (s *Server) handleAddressProbeReport(
 		)
 		return nil
 	}
+	if s.poolRegistry == nil {
+		return nil
+	}
+	if rawReflected := report.GetReflectedAddresses(); len(rawReflected) > 0 {
+		reflected := make([]pool.ReflectedAddress, 0, len(rawReflected))
+		for _, item := range rawReflected {
+			pub, parseErr := netip.ParseAddr(strings.TrimSpace(item.GetPublicAddress()))
+			if parseErr != nil {
+				continue
+			}
+			pub = pub.Unmap()
+			if pub.Is4() != (family == pool.FamilyIPv4) || !globallyRoutable(pub) {
+				continue
+			}
+			locStr := strings.TrimSpace(item.GetLocalAddress())
+			if locStr != "" {
+				loc, locErr := netip.ParseAddr(locStr)
+				if locErr != nil {
+					continue
+				}
+				loc = loc.Unmap()
+				if loc.Is4() != (family == pool.FamilyIPv4) || !isBindableUnicast(loc) {
+					continue
+				}
+				locStr = loc.String()
+			}
+			reflected = append(reflected, pool.ReflectedAddress{
+				Public: pub.String(),
+				Local:  locStr,
+			})
+		}
+		if len(reflected) == 0 {
+			s.Logger.Warn(
+				"address probe report ignored",
+				"agent_id", agentID,
+				"family", family.String(),
+				"reason", "no valid reflected addresses",
+			)
+			return nil
+		}
+		changed, err := s.replaceProbedReflected(agentID, family, reflected)
+		if err != nil {
+			s.Logger.Error(
+				"outbound pool reflected-address persistence failed",
+				"agent_id", agentID,
+				"error", err,
+			)
+			return nil
+		}
+		if changed {
+			s.propagatePoolChange(ctx, "probed addresses changed", agentID)
+			s.notifyProxyNodeAddressChange()
+			s.TriggerPeerLatencySweep()
+		}
+		return nil
+	}
 	addr, err := netip.ParseAddr(strings.TrimSpace(report.GetAddress()))
 	if err != nil {
 		s.Logger.Warn(
@@ -131,9 +191,6 @@ func (s *Server) handleAddressProbeReport(
 		)
 		return nil
 	}
-	if s.poolRegistry == nil {
-		return nil
-	}
 	changed, err := s.mergeProbedAddress(agentID, family, addr.String())
 	if err != nil {
 		s.Logger.Error(
@@ -146,6 +203,7 @@ func (s *Server) handleAddressProbeReport(
 	if changed {
 		s.propagatePoolChange(ctx, "probed address changed", agentID)
 		s.notifyProxyNodeAddressChange()
+		s.TriggerPeerLatencySweep()
 	}
 	return nil
 }
@@ -222,5 +280,43 @@ func (s *Server) mergeProbedAddress(
 	}
 	state.v4 = v4
 	state.v6 = v6
+	return changed, nil
+}
+
+func (s *Server) replaceProbedReflected(
+	agentID string,
+	family pool.Family,
+	reflected []pool.ReflectedAddress,
+) (bool, error) {
+	s.probedMu.Lock()
+	defer s.probedMu.Unlock()
+
+	changed, err := s.poolRegistry.SetProbedReflected(agentID, family, reflected)
+	if err != nil {
+		return false, err
+	}
+	state := s.probedShadow[agentID]
+	if state == nil {
+		state = &probedAddressState{}
+		s.probedShadow[agentID] = state
+	}
+	state.seeded = true
+	publics := make([]string, 0, len(reflected))
+	seen := make(map[string]struct{}, len(reflected))
+	for _, entry := range reflected {
+		if _, dup := seen[entry.Public]; dup {
+			continue
+		}
+		if len(publics) >= pool.MaxAddressesPerFamily {
+			break
+		}
+		seen[entry.Public] = struct{}{}
+		publics = append(publics, entry.Public)
+	}
+	if family == pool.FamilyIPv6 {
+		state.v6 = publics
+	} else {
+		state.v4 = publics
+	}
 	return changed, nil
 }

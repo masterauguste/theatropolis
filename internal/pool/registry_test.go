@@ -1222,3 +1222,49 @@ func TestInterfaceAddressesReturnsCopy(t *testing.T) {
 		t.Fatalf("InterfaceAddresses() = (%v, %v)", ifV4, ifV6)
 	}
 }
+
+func TestSetProbedReflectedPersistsBindingsAndTranslatesBindAddress(t *testing.T) {
+	registry, path := openTestRegistry(t)
+	// OCI-style server: 4 direct public IPv6s on NIC, 0 public IPv4s directly on NIC.
+	if _, err := registry.SetReported(
+		"edge-oci",
+		nil,
+		[]string{"2001:db8:1::1", "2001:db8:1::2"},
+	); err != nil {
+		t.Fatalf("SetReported() error = %v", err)
+	}
+	changed, err := registry.SetProbedReflected("edge-oci", FamilyIPv4, []ReflectedAddress{
+		{Public: "203.0.113.1", Local: "10.0.0.10"},
+		{Public: "203.0.113.2", Local: "10.0.0.11"},
+		{Public: "203.0.113.3", Local: "10.0.0.12"},
+		{Public: "203.0.113.4", Local: "10.0.0.13"},
+	})
+	if err != nil || !changed {
+		t.Fatalf("SetProbedReflected() = (%v, %v), want (true, nil)", changed, err)
+	}
+
+	ifV4, ifV6 := registry.InterfaceAddresses("edge-oci")
+	if !slices.Equal(ifV4, []string{"203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4"}) ||
+		!slices.Equal(ifV6, []string{"2001:db8:1::1", "2001:db8:1::2"}) {
+		t.Fatalf("InterfaceAddresses() = (%v, %v)", ifV4, ifV6)
+	}
+	if got := registry.BindAddress("edge-oci", "203.0.113.2"); got != "10.0.0.11" {
+		t.Fatalf("BindAddress(203.0.113.2) = %q, want 10.0.0.11", got)
+	}
+	if got := registry.BindAddress("edge-oci", "2001:db8:1::1"); got != "2001:db8:1::1" {
+		t.Fatalf("BindAddress(2001:db8:1::1) = %q, want unchanged public v6", got)
+	}
+	bindings := registry.InterfaceBindings("edge-oci")
+	if len(bindings) != 4 || bindings["203.0.113.4"] != "10.0.0.13" {
+		t.Fatalf("InterfaceBindings() = %v", bindings)
+	}
+
+	reloaded := reopenTestRegistry(t, path)
+	reV4, reV6 := reloaded.InterfaceAddresses("edge-oci")
+	if !slices.Equal(reV4, ifV4) || !slices.Equal(reV6, ifV6) {
+		t.Fatalf("reloaded InterfaceAddresses() = (%v, %v)", reV4, reV6)
+	}
+	if got := reloaded.BindAddress("edge-oci", "203.0.113.3"); got != "10.0.0.12" {
+		t.Fatalf("reloaded BindAddress(203.0.113.3) = %q, want 10.0.0.12", got)
+	}
+}

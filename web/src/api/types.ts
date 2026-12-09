@@ -145,6 +145,7 @@ export interface AgentDetailView {
   OverrideV6?: string;
   InterfaceV4?: string[] | null;
   InterfaceV6?: string[] | null;
+  InterfaceBindings?: Record<string, string> | null;
   EntranceAllocated: string;
   EntranceUsed: string;
   EntranceUnlimited: number;
@@ -319,6 +320,7 @@ export interface AgentOptionView {
   LatencyLinkIDs: string;
   InterfaceV4?: string[] | null;
   InterfaceV6?: string[] | null;
+  InterfaceBindings?: Record<string, string> | null;
 }
 
 export interface EndpointView {
@@ -492,6 +494,7 @@ export interface ProxyTreeHopView {
   AgentID: string;
   InterfaceV4?: string[] | null;
   InterfaceV6?: string[] | null;
+  InterfaceBindings?: Record<string, string> | null;
   OutboundV4?: string;
   OutboundV6?: string;
   URL: string;

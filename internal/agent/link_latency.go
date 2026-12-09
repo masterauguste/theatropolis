@@ -215,7 +215,7 @@ func runLinkLatencyProbe(
 			return
 		}
 		parsedSource = parsedSource.Unmap()
-		if !globallyRoutable(parsedSource) || parsedSource.Is4() != address.Is4() {
+		if !isBindableUnicast(parsedSource) || parsedSource.Is4() != address.Is4() {
 			report.Status = controlv1.LinkLatencyStatus_LINK_LATENCY_STATUS_UNREACHABLE
 			select {
 			case output <- linkLatencyProbeResult{report: report}:

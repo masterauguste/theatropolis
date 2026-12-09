@@ -314,8 +314,9 @@ type agentOptionView struct {
 	LatencyDetail  string
 	LatencyStatus  string
 	LatencyLinkIDs string
-	InterfaceV4    []string
-	InterfaceV6    []string
+	InterfaceV4       []string
+	InterfaceV6       []string
+	InterfaceBindings map[string]string `json:",omitempty"`
 }
 
 type endpointView struct {
@@ -3212,16 +3213,18 @@ func (h *Handler) proxyAgentOptions(selected string) []agentOptionView {
 		}
 		reverseOnly := h.proxyNodes != nil && h.proxyNodes.AgentReverseOnly(snapshot.ID)
 		var ifV4, ifV6 []string
+		var ifBindings map[string]string
 		if registry != nil {
 			ifV4, ifV6 = registry.InterfaceAddresses(snapshot.ID)
+			ifBindings = registry.InterfaceBindings(snapshot.ID)
 		}
 		if snapshot.State != identity.AgentStateEnrolled {
 			if snapshot.ID == selected {
-				options = append(options, agentOptionView{ID: snapshot.ID, Name: snapshot.DisplayName, Selected: true, ReverseOnly: reverseOnly, InterfaceV4: ifV4, InterfaceV6: ifV6})
+				options = append(options, agentOptionView{ID: snapshot.ID, Name: snapshot.DisplayName, Selected: true, ReverseOnly: reverseOnly, InterfaceV4: ifV4, InterfaceV6: ifV6, InterfaceBindings: ifBindings})
 			}
 			continue
 		}
-		options = append(options, agentOptionView{ID: snapshot.ID, Name: snapshot.DisplayName, Selected: snapshot.ID == selected, Online: h.sessions.IsOnline(snapshot.ID), ReverseOnly: reverseOnly, InterfaceV4: ifV4, InterfaceV6: ifV6})
+		options = append(options, agentOptionView{ID: snapshot.ID, Name: snapshot.DisplayName, Selected: snapshot.ID == selected, Online: h.sessions.IsOnline(snapshot.ID), ReverseOnly: reverseOnly, InterfaceV4: ifV4, InterfaceV6: ifV6, InterfaceBindings: ifBindings})
 	}
 	if selected != "" && !selectedFound {
 		options = append(options, agentOptionView{ID: selected, Name: selected, Selected: true, Deleted: true})

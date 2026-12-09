@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/netip"
 	"runtime"
 	"slices"
 	"strings"
@@ -721,12 +720,12 @@ func (r *Runner) runControlSession(
 			// routable interface address (1:1 NAT) probes its public
 			// address and reports changes; direct-attach families never
 			// generate probe traffic.
-			prober.Maintain(
+			prober.MaintainReflected(
 				false,
 				len(v4) > 0,
 				periodicProbeReporter(sessionContext, "ipv4", probeReports),
 			)
-			prober.Maintain(
+			prober.MaintainReflected(
 				true,
 				len(v6) > 0,
 				periodicProbeReporter(sessionContext, "ipv6", probeReports),
@@ -873,10 +872,29 @@ func probeFamilyIs6(family string) (is6, supported bool) {
 	return false, false
 }
 
+func buildAddressProbeReport(family string, reflected []ReflectedAddress) *controlv1.AddressProbeReport {
+	report := &controlv1.AddressProbeReport{Family: family}
+	if len(reflected) == 0 {
+		return report
+	}
+	report.Address = reflected[0].Public.String()
+	report.ReflectedAddresses = make([]*controlv1.ReflectedAddress, 0, len(reflected))
+	for _, entry := range reflected {
+		item := &controlv1.ReflectedAddress{
+			PublicAddress: entry.Public.String(),
+		}
+		if entry.Local.IsValid() {
+			item.LocalAddress = entry.Local.String()
+		}
+		report.ReflectedAddresses = append(report.ReflectedAddresses, item)
+	}
+	return report
+}
+
 // runAddressProbe executes a master-commanded probe off the control loop and
 // hands the report back through out. A successful result is also folded into
-// the periodic scheduler so it does not re-report the same address. The send
-// is bounded by ctx so a dead session cannot leak the goroutine.
+// the periodic scheduler so it does not re-report the same address set. The
+// send is bounded by ctx so a dead session cannot leak the goroutine.
 func runAddressProbe(
 	ctx context.Context,
 	prober *ProbeScheduler,
@@ -884,13 +902,16 @@ func runAddressProbe(
 	is6 bool,
 	out chan<- *controlv1.AddressProbeReport,
 ) {
-	report := &controlv1.AddressProbeReport{Family: family}
-	addr, err := reportedAddresses.Probe(ctx, is6)
+	reflected, err := reportedAddresses.ProbeReflected(ctx, is6)
+	var report *controlv1.AddressProbeReport
 	if err != nil {
-		report.Error = sanitizeProbeError(err)
+		report = &controlv1.AddressProbeReport{
+			Family: family,
+			Error:  sanitizeProbeError(err),
+		}
 	} else {
-		report.Address = addr.String()
-		prober.noteProbed(is6, addr)
+		report = buildAddressProbeReport(family, reflected)
+		prober.noteProbedReflected(is6, reflected)
 	}
 	select {
 	case out <- report:
@@ -898,20 +919,17 @@ func runAddressProbe(
 	}
 }
 
-// periodicProbeReporter returns the report callback ProbeScheduler.Maintain
-// invokes with a changed probed address: it queues an AddressProbeReport for
-// the control loop's probeReports case, exactly like an on-demand probe
+// periodicProbeReporter returns the report callback ProbeScheduler.MaintainReflected
+// invokes with a changed probed address set: it queues an AddressProbeReport
+// for the control loop's probeReports case, exactly like an on-demand probe
 // answer, bounded by the session context so a dead session drops it.
 func periodicProbeReporter(
 	ctx context.Context,
 	family string,
 	out chan<- *controlv1.AddressProbeReport,
-) func(netip.Addr) {
-	return func(addr netip.Addr) {
-		report := &controlv1.AddressProbeReport{
-			Family:  family,
-			Address: addr.String(),
-		}
+) func([]ReflectedAddress) {
+	return func(reflected []ReflectedAddress) {
+		report := buildAddressProbeReport(family, reflected)
 		select {
 		case out <- report:
 		case <-ctx.Done():

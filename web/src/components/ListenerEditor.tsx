@@ -259,6 +259,7 @@ interface ListenerEditorProps {
   catalog: ListenerOptionView[];
   interfaceV4?: string[] | null;
   interfaceV6?: string[] | null;
+  interfaceBindings?: Record<string, string> | null;
   parentInterfaceV4?: string[] | null;
   parentInterfaceV6?: string[] | null;
   peeringProbeUrl?: string;
@@ -278,6 +279,7 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
   catalog,
   interfaceV4,
   interfaceV6,
+  interfaceBindings,
   parentInterfaceV4,
   parentInterfaceV6,
   peeringProbeUrl,
@@ -532,6 +534,7 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
       }
       interfaceV4={detectedV4}
       interfaceV6={detectedV6}
+      interfaceBindings={interfaceBindings}
     />
   );
 
@@ -1059,6 +1062,7 @@ interface InboundIPFieldsProps {
   onChangeV6: (next: string) => void;
   interfaceV4?: string[] | null;
   interfaceV6?: string[] | null;
+  interfaceBindings?: Record<string, string> | null;
   disabled?: boolean;
 }
 
@@ -1069,6 +1073,7 @@ export const InboundIPFields: React.FC<InboundIPFieldsProps> = ({
   onChangeV6,
   interfaceV4,
   interfaceV6,
+  interfaceBindings,
   disabled = false,
 }) => {
   const { t } = useApp();
@@ -1094,7 +1099,11 @@ export const InboundIPFields: React.FC<InboundIPFieldsProps> = ({
                 value: "",
                 label: hasPinned && !listenV4 ? t("Disabled (not bound)") : t("All interfaces (::)"),
               },
-              ...detectedV4.map((ip) => ({ value: ip, label: ip })),
+              ...detectedV4.map((ip) => ({
+                value: ip,
+                label: ip,
+                detail: interfaceBindings?.[ip] || undefined,
+              })),
               ...(listenV4 && !detectedV4.includes(listenV4)
                 ? [{ value: listenV4, label: listenV4, detail: t("Unavailable") }]
                 : []),
@@ -1115,7 +1124,11 @@ export const InboundIPFields: React.FC<InboundIPFieldsProps> = ({
                 value: "",
                 label: hasPinned && !listenV6 ? t("Disabled (not bound)") : t("All interfaces (::)"),
               },
-              ...detectedV6.map((ip) => ({ value: ip, label: ip })),
+              ...detectedV6.map((ip) => ({
+                value: ip,
+                label: ip,
+                detail: interfaceBindings?.[ip] || undefined,
+              })),
               ...(listenV6 && !detectedV6.includes(listenV6)
                 ? [{ value: listenV6, label: listenV6, detail: t("Unavailable") }]
                 : []),
@@ -1134,6 +1147,7 @@ interface OutboundIPFieldsProps {
   onChangeV6: (next: string) => void;
   interfaceV4?: string[] | null;
   interfaceV6?: string[] | null;
+  interfaceBindings?: Record<string, string> | null;
   disabled?: boolean;
 }
 
@@ -1144,6 +1158,7 @@ export const OutboundIPFields: React.FC<OutboundIPFieldsProps> = ({
   onChangeV6,
   interfaceV4,
   interfaceV6,
+  interfaceBindings,
   disabled = false,
 }) => {
   const { t } = useApp();
@@ -1165,7 +1180,11 @@ export const OutboundIPFields: React.FC<OutboundIPFieldsProps> = ({
             onChange={onChangeV4}
             options={[
               { value: "", label: t("Automatic"), detail: t("OS default") },
-              ...detectedV4.map((ip) => ({ value: ip, label: ip })),
+              ...detectedV4.map((ip) => ({
+                value: ip,
+                label: ip,
+                detail: interfaceBindings?.[ip] || undefined,
+              })),
               ...(outboundV4 && !detectedV4.includes(outboundV4)
                 ? [{ value: outboundV4, label: outboundV4, detail: t("Unavailable") }]
                 : []),
@@ -1183,7 +1202,11 @@ export const OutboundIPFields: React.FC<OutboundIPFieldsProps> = ({
             onChange={onChangeV6}
             options={[
               { value: "", label: t("Automatic"), detail: t("OS default") },
-              ...detectedV6.map((ip) => ({ value: ip, label: ip })),
+              ...detectedV6.map((ip) => ({
+                value: ip,
+                label: ip,
+                detail: interfaceBindings?.[ip] || undefined,
+              })),
               ...(outboundV6 && !detectedV6.includes(outboundV6)
                 ? [{ value: outboundV6, label: outboundV6, detail: t("Unavailable") }]
                 : []),

@@ -2336,3 +2336,105 @@ func TestCompileStrictInboundAndOutboundIPSplit(t *testing.T) {
 		t.Fatalf("UsedBytes across split v4/v6 inbounds = %d, want 1500", got)
 	}
 }
+
+func TestCompileTranslatesReflectedPublicIPsToLocalBindAddresses(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "proxy-node-state.json"), BuildInfo{Component: "master", Version: "v0.6.10", Commit: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := pool.Open(filepath.Join(t.TempDir(), "outbound-pool.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// OCI-style server: 4 reflected IPv4s (1:1 NAT to 10.0.0.x) and direct public IPv6s.
+	if _, err := registry.SetReported("edge-oci", nil, []string{"2001:db8:1::1", "2001:db8:1::2"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.SetProbedReflected("edge-oci", pool.FamilyIPv4, []pool.ReflectedAddress{
+		{Public: "203.0.113.1", Local: "10.0.0.10"},
+		{Public: "203.0.113.2", Local: "10.0.0.11"},
+		{Public: "203.0.113.3", Local: "10.0.0.12"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.SetReported("edge-child", []string{"198.51.100.20"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	node, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name:       "OCI Node",
+		RootAgent:  "edge-oci",
+		OutboundV4: "203.0.113.2",
+		OutboundV6: "2001:db8:1::2",
+		Entrance: Endpoint{
+			Protocol:   ProtocolShadowsocks,
+			Listen:     "::",
+			ListenV4:   "203.0.113.1",
+			ListenV6:   "2001:db8:1::1",
+			ListenPort: 443,
+			Family:     "auto",
+			Method:     "2022-blake3-aes-128-gcm",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, _, err := store.AddLink(node.ID, AddLinkInput{
+		ParentHopID:   node.Entrance.HopID,
+		ChildAgent:    "edge-child",
+		SourceAddress: "203.0.113.3",
+		Endpoint: Endpoint{
+			Protocol:   ProtocolShadowsocks,
+			Listen:     "::",
+			ListenV4:   "198.51.100.20",
+			ListenPort: 8443,
+			Family:     "ipv4",
+			Method:     "2022-blake3-aes-128-gcm",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddRule(node.ID, AddRuleInput{LinkID: link.ID, Match: MatchDomainSuffix, Values: []string{"example.org"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	compiled, err := Compile(store.Snapshot(), registry)
+	if err != nil {
+		t.Fatalf("Compile() error = %v", err)
+	}
+	var parsed struct {
+		Inbounds []struct {
+			Tag    string `json:"tag"`
+			Listen string `json:"listen"`
+		} `json:"inbounds"`
+		Outbounds []struct {
+			Type             string `json:"type"`
+			Server           string `json:"server"`
+			Inet4BindAddress string `json:"inet4_bind_address"`
+			Inet6BindAddress string `json:"inet6_bind_address"`
+		} `json:"outbounds"`
+	}
+	if err := json.Unmarshal(compiled.Configs["edge-oci"], &parsed); err != nil {
+		t.Fatal(err)
+	}
+	listens := make(map[string]bool)
+	for _, in := range parsed.Inbounds {
+		listens[in.Listen] = true
+	}
+	if !listens["10.0.0.10"] || !listens["2001:db8:1::1"] {
+		t.Fatalf("edge-oci inbounds = %+v, want translated local 10.0.0.10 and direct 2001:db8:1::1", parsed.Inbounds)
+	}
+	var foundDirect, foundRelay bool
+	for _, ob := range parsed.Outbounds {
+		if ob.Type == "direct" && ob.Inet4BindAddress == "10.0.0.11" && ob.Inet6BindAddress == "2001:db8:1::2" {
+			foundDirect = true
+		}
+		if ob.Type == "shadowsocks" && ob.Server == "198.51.100.20" && ob.Inet4BindAddress == "10.0.0.12" {
+			foundRelay = true
+		}
+	}
+	if !foundDirect || !foundRelay {
+		t.Fatalf("edge-oci outbounds = %+v (foundDirect=%v foundRelay=%v)", parsed.Outbounds, foundDirect, foundRelay)
+	}
+}

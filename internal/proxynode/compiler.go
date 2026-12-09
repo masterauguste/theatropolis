@@ -18,6 +18,22 @@ type AddressResolver interface {
 	AgentAddressForFamily(agentID string, family pool.Family) (string, bool)
 }
 
+type bindAddressResolver interface {
+	BindAddress(agentID, publicIP string) string
+}
+
+func resolveLocalBindAddress(resolver AddressResolver, agentID, addr string) string {
+	if addr == "" || addr == "::" || addr == "0.0.0.0" {
+		return addr
+	}
+	if binder, ok := resolver.(bindAddressResolver); ok && binder != nil {
+		if local := binder.BindAddress(agentID, addr); local != "" {
+			return local
+		}
+	}
+	return addr
+}
+
 // ErrAgentAddressUnavailable marks a topology which is structurally valid but
 // cannot yet be rendered because a relay destination has no routable address.
 // Callers may keep that topology as a pending desired revision and retry after
@@ -163,12 +179,12 @@ func Compile(state State, resolver AddressResolver) (CompileResult, error) {
 		}
 	}
 
-	if err := groupListeners(byAgent, allCandidates); err != nil {
+	if err := groupListeners(byAgent, allCandidates, resolver); err != nil {
 		return CompileResult{}, err
 	}
 	for _, candidate := range allCandidates {
 		render := byAgent[candidate.hop.AgentID]
-		if err := renderHopRules(render, candidate); err != nil {
+		if err := renderHopRules(render, candidate, resolver); err != nil {
 			return CompileResult{}, err
 		}
 	}
@@ -187,7 +203,7 @@ func Compile(state State, resolver AddressResolver) (CompileResult, error) {
 				}
 				continue
 			}
-			outbound, err := renderLinkOutbound(*node, link, child, resolver)
+			outbound, err := renderLinkOutbound(*node, link, parent.AgentID, child, resolver)
 			if err != nil {
 				return CompileResult{}, err
 			}
@@ -290,18 +306,20 @@ func ensureAgentRender(rendered map[string]*agentRender, agentID string) *agentR
 	return rendered[agentID]
 }
 
-func directOutboundTagForHop(render *agentRender, hop *Hop) string {
+func directOutboundTagForHop(render *agentRender, hop *Hop, resolver AddressResolver) string {
 	if hop == nil || (hop.OutboundV4 == "" && hop.OutboundV6 == "") {
 		return "tp-direct"
 	}
-	tag := "tp-direct-" + shortDigest(hop.OutboundV4+"|"+hop.OutboundV6)
+	bindV4 := resolveLocalBindAddress(resolver, hop.AgentID, hop.OutboundV4)
+	bindV6 := resolveLocalBindAddress(resolver, hop.AgentID, hop.OutboundV6)
+	tag := "tp-direct-" + shortDigest(bindV4+"|"+bindV6)
 	if !render.directOutbounds[tag] {
 		outbound := map[string]any{"type": "direct", "tag": tag}
-		if hop.OutboundV4 != "" {
-			outbound["inet4_bind_address"] = hop.OutboundV4
+		if bindV4 != "" {
+			outbound["inet4_bind_address"] = bindV4
 		}
-		if hop.OutboundV6 != "" {
-			outbound["inet6_bind_address"] = hop.OutboundV6
+		if bindV6 != "" {
+			outbound["inet6_bind_address"] = bindV6
 		}
 		render.outbounds = append(render.outbounds, outbound)
 		render.directOutbounds[tag] = true
@@ -309,12 +327,12 @@ func directOutboundTagForHop(render *agentRender, hop *Hop) string {
 	return tag
 }
 
-func resolveListenerBindings(baseTag string, endpoint Endpoint) []listenerBinding {
+func resolveListenerBindings(baseTag, agentID string, endpoint Endpoint, resolver AddressResolver) []listenerBinding {
 	addrs := EndpointListenAddresses(endpoint)
 	if len(addrs) <= 1 {
 		listen := endpoint.Listen
 		if len(addrs) == 1 {
-			listen = addrs[0]
+			listen = resolveLocalBindAddress(resolver, agentID, addrs[0])
 		}
 		return []listenerBinding{{tag: baseTag, listen: listen}}
 	}
@@ -325,12 +343,15 @@ func resolveListenerBindings(baseTag string, endpoint Endpoint) []listenerBindin
 		if err == nil && parsed.Unmap().Is4() {
 			suffix = "-v4"
 		}
-		result = append(result, listenerBinding{tag: baseTag + suffix, listen: addr})
+		result = append(result, listenerBinding{
+			tag:    baseTag + suffix,
+			listen: resolveLocalBindAddress(resolver, agentID, addr),
+		})
 	}
 	return result
 }
 
-func groupListeners(byAgent map[string]*agentRender, candidates []*ingressCandidate) error {
+func groupListeners(byAgent map[string]*agentRender, candidates []*ingressCandidate, resolver AddressResolver) error {
 	groups := make(map[string]*listenerGroup)
 	portClaims := make(map[string][]claimedListener)
 	for _, candidate := range candidates {
@@ -363,7 +384,7 @@ func groupListeners(byAgent map[string]*agentRender, candidates []*ingressCandid
 				socket:   socket,
 				endpoint: candidate.endpoint,
 				tag:      baseTag,
-				bindings: resolveListenerBindings(baseTag, candidate.endpoint),
+				bindings: resolveListenerBindings(baseTag, candidate.hop.AgentID, candidate.endpoint, resolver),
 			}
 			groups[key] = group
 			byAgent[candidate.hop.AgentID].groups = append(byAgent[candidate.hop.AgentID].groups, group)
@@ -584,7 +605,7 @@ func renderInboundTLS(group *listenerGroup) (map[string]any, map[string]any) {
 	}
 }
 
-func renderHopRules(render *agentRender, candidate *ingressCandidate) error {
+func renderHopRules(render *agentRender, candidate *ingressCandidate, resolver AddressResolver) error {
 	allLabels := make([]string, 0, len(candidate.users))
 	for _, user := range candidate.users {
 		allLabels = append(allLabels, user.Name)
@@ -652,7 +673,7 @@ func renderHopRules(render *agentRender, candidate *ingressCandidate) error {
 		if !candidate.routeByInbound {
 			final["auth_user"] = allLabels
 		}
-		applyTarget(final, candidate.hop.Final, directOutboundTagForHop(render, candidate.hop))
+		applyTarget(final, candidate.hop.Final, directOutboundTagForHop(render, candidate.hop, resolver))
 		render.rules = append(render.rules, final)
 	}
 	return nil
@@ -789,7 +810,7 @@ func resolveEndpointDialAddress(endpoint Endpoint, agentID string, family pool.F
 	return resolver.AgentAddressForFamily(agentID, family)
 }
 
-func renderLinkOutbound(node ProxyNode, link Link, child Hop, resolver AddressResolver) (map[string]any, error) {
+func renderLinkOutbound(node ProxyNode, link Link, parentAgentID string, child Hop, resolver AddressResolver) (map[string]any, error) {
 	family, err := pool.ParseFamily(link.Endpoint.Family)
 	if err != nil {
 		return nil, err
@@ -807,7 +828,8 @@ func renderLinkOutbound(node ProxyNode, link Link, child Hop, resolver AddressRe
 		"server": address, "server_port": endpoint.ListenPort,
 	}
 	if link.SourceAddress != "" {
-		if parsed, parseErr := netip.ParseAddr(link.SourceAddress); parseErr == nil {
+		bindSource := resolveLocalBindAddress(resolver, parentAgentID, link.SourceAddress)
+		if parsed, parseErr := netip.ParseAddr(bindSource); parseErr == nil {
 			if parsed.Unmap().Is4() {
 				outbound["inet4_bind_address"] = parsed.Unmap().String()
 			} else {

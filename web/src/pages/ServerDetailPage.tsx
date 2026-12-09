@@ -511,13 +511,17 @@ export const ServerDetailPage: React.FC = () => {
                   </div>
                   <div className="server-ip-cards">
                     {detectedRows.length > 0 ? (
-                      detectedRows.map((row) => (
-                        <div key={`${row.family}-${row.ip}`} className="server-ip-row">
-                          <span className="protocol-badge">{row.family}</span>
-                          <code>{row.ip}</code>
-                          <CopyButton value={row.ip} />
-                        </div>
-                      ))
+                      detectedRows.map((row) => {
+                        const localBind = agent.InterfaceBindings?.[row.ip];
+                        return (
+                          <div key={`${row.family}-${row.ip}`} className="server-ip-row">
+                            <span className="protocol-badge">{row.family}</span>
+                            <code>{row.ip}</code>
+                            {localBind && <small className="muted">→ {localBind}</small>}
+                            <CopyButton value={row.ip} />
+                          </div>
+                        );
+                      })
                     ) : (
                       <div className="server-ip-row">
                         <span className="muted">{t("No public IP addresses detected yet.")}</span>

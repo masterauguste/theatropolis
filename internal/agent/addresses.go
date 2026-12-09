@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/netip"
 	"sort"
+	"strings"
 )
 
 // cgnatPrefix is the shared carrier-grade NAT space (RFC 6598) and
@@ -25,6 +26,98 @@ func globallyRoutable(addr netip.Addr) bool {
 		!addr.IsPrivate() && // RFC 1918 v4 + ULA fc00::/7
 		!cgnatPrefix.Contains(addr) && // 100.64.0.0/10
 		!reserved240Prefix.Contains(addr) // 240.0.0.0/4
+}
+
+// isBindableUnicast reports whether addr is a valid local unicast IP that can
+// be bound on a host interface (including RFC 1918, ULA, and CGNAT space used
+// on cloud 1:1 NAT VNICs, while excluding loopback, link-local, multicast,
+// unspecified, and reserved 240/4 ranges).
+func isBindableUnicast(addr netip.Addr) bool {
+	return addr.IsGlobalUnicast() && !reserved240Prefix.Contains(addr)
+}
+
+var ignoredPrivateInterfacePrefixes = []string{
+	"lo", "docker", "br-", "veth", "virbr", "cni", "flannel", "kube",
+	"podman", "cali", "weave", "tun", "tap", "wg", "tailscale", "zt",
+	"utun", "awdl", "llw", "anpi", "bridge",
+}
+
+func isIgnoredPrivateInterface(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	for _, prefix := range ignoredPrivateInterfacePrefixes {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// CollectPrivateInterfaceAddresses returns non-globally-routable bindable
+// unicast addresses on active, non-virtual host interfaces for one IP family
+// (e.g. cloud 1:1 NAT secondary private IPs on OCI/AWS/GCP VNICs).
+func CollectPrivateInterfaceAddresses(is6 bool) []netip.Addr {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	return collectPrivateInterfaceAddresses(ifaces, func(iface net.Interface) ([]net.Addr, error) {
+		return iface.Addrs()
+	}, is6)
+}
+
+func collectPrivateInterfaceAddresses(
+	ifaces []net.Interface,
+	addrsOf func(net.Interface) ([]net.Addr, error),
+	is6 bool,
+) []netip.Addr {
+	seen := make(map[netip.Addr]struct{})
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		if isIgnoredPrivateInterface(iface.Name) {
+			continue
+		}
+		addrs, err := addrsOf(iface)
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			var ip net.IP
+			switch value := addr.(type) {
+			case *net.IPNet:
+				ip = value.IP
+			case *net.IPAddr:
+				ip = value.IP
+			default:
+				continue
+			}
+			parsed, parseErr := netip.ParseAddr(ip.String())
+			if parseErr != nil {
+				continue
+			}
+			parsed = parsed.Unmap()
+			if parsed.Is6() != is6 || globallyRoutable(parsed) || !isBindableUnicast(parsed) {
+				continue
+			}
+			seen[parsed] = struct{}{}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]netip.Addr, 0, len(seen))
+	for addr := range seen {
+		out = append(out, addr)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Compare(out[j]) < 0
+	})
+	const maxPrivateProbeAddrs = 16
+	if len(out) > maxPrivateProbeAddrs {
+		out = out[:maxPrivateProbeAddrs]
+	}
+	return out
 }
 
 // CollectAddresses returns the globally routable IPv4 and IPv6 addresses

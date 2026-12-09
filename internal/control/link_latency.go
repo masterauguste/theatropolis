@@ -174,6 +174,9 @@ func (s *Server) RequestLinkLatencyProbe(ctx context.Context, agentID string, ta
 			return LinkLatencyState{}, ErrLinkLatencyProbeInvalid
 		}
 		sourceAddr = parsedSource.String()
+		if s.poolRegistry != nil {
+			sourceAddr = s.poolRegistry.BindAddress(agentID, sourceAddr)
+		}
 	}
 	if !s.Sessions.IsOnline(agentID) {
 		return LinkLatencyState{}, ErrAgentOffline

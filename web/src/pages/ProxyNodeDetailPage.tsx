@@ -804,6 +804,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                           catalog={catalog}
                           interfaceV4={entranceAgentOption?.InterfaceV4}
                           interfaceV6={entranceAgentOption?.InterfaceV6}
+                          interfaceBindings={entranceAgentOption?.InterfaceBindings}
                           onConflictChange={setListenerConflict}
                         />
                         {(entranceAgentOption?.InterfaceV4?.length ||
@@ -822,6 +823,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                               onChangeV6={setEntranceOutboundV6}
                               interfaceV4={entranceAgentOption?.InterfaceV4}
                               interfaceV6={entranceAgentOption?.InterfaceV6}
+                              interfaceBindings={entranceAgentOption?.InterfaceBindings}
                               disabled={locked}
                             />
                           </fieldset>
@@ -981,6 +983,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                               onChangeV6={setHopOutboundV6}
                               interfaceV4={inspectedHopAgentOption?.InterfaceV4}
                               interfaceV6={inspectedHopAgentOption?.InterfaceV6}
+                              interfaceBindings={inspectedHopAgentOption?.InterfaceBindings}
                               disabled={locked}
                             />
                             <div className="proxy-inspector__actions">
@@ -1681,6 +1684,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                           onChangeV6={setBranchChildOutboundV6}
                           interfaceV4={selectedBranchDestAgent?.InterfaceV4}
                           interfaceV6={selectedBranchDestAgent?.InterfaceV6}
+                          interfaceBindings={selectedBranchDestAgent?.InterfaceBindings}
                         />
                       ) : null}
                     </fieldset>

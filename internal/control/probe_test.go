@@ -266,3 +266,58 @@ func TestMergeProbedAddressSeedsFromRegistry(t *testing.T) {
 		t.Fatalf("v6 resolution after v4 merge = %q, %v, want the seeded head preserved", addr, ok)
 	}
 }
+
+func TestHandleAddressProbeReportReflectedBindingsAndSourceTranslation(t *testing.T) {
+	t.Parallel()
+
+	server, registry, _ := newPoolTestServer(t)
+	if err := server.handleAddressProbeReport(context.Background(), "agent-oci", &controlv1.AddressProbeReport{
+		Family:  "ipv4",
+		Address: "203.0.113.1",
+		ReflectedAddresses: []*controlv1.ReflectedAddress{
+			{PublicAddress: "203.0.113.1", LocalAddress: "10.0.0.10"},
+			{PublicAddress: "203.0.113.2", LocalAddress: "10.0.0.11"},
+		},
+	}); err != nil {
+		t.Fatalf("handleAddressProbeReport() error = %v", err)
+	}
+	ifV4, _ := registry.InterfaceAddresses("agent-oci")
+	if len(ifV4) != 2 || ifV4[0] != "203.0.113.1" || ifV4[1] != "203.0.113.2" {
+		t.Fatalf("InterfaceAddresses = %v, want [203.0.113.1 203.0.113.2]", ifV4)
+	}
+	if got := registry.BindAddress("agent-oci", "203.0.113.2"); got != "10.0.0.11" {
+		t.Fatalf("BindAddress(203.0.113.2) = %q, want 10.0.0.11", got)
+	}
+
+	// Verify RequestLinkLatencyProbe translates public SourceAddress to local bind IP.
+	sess := newSession("agent-oci")
+	sess.capabilities[LinkLatencyProbeCapability] = struct{}{}
+	if err := server.Sessions.Register(sess); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { server.Sessions.Unregister(sess) })
+
+	gotSource := make(chan string, 1)
+	go func() {
+		frame := <-sess.commands
+		probe := frame.GetLinkLatencyProbe()
+		gotSource <- probe.GetSourceAddress()
+		_ = server.handleLinkLatencyProbeReport("agent-oci", &controlv1.LinkLatencyProbeReport{
+			RequestId:            probe.GetRequestId(),
+			Status:               controlv1.LinkLatencyStatus_LINK_LATENCY_STATUS_REACHABLE,
+			DurationMilliseconds: 18,
+		})
+	}()
+
+	if _, err := server.RequestLinkLatencyProbe(context.Background(), "agent-oci", LinkLatencyProbeTarget{
+		Address:       "198.51.100.20",
+		SourceAddress: "203.0.113.2",
+		Port:          PeerLatencyListenPort,
+		ProbeType:     "tcp",
+	}); err != nil {
+		t.Fatalf("RequestLinkLatencyProbe() error = %v", err)
+	}
+	if src := <-gotSource; src != "10.0.0.11" {
+		t.Fatalf("wire SourceAddress = %q, want translated local bind IP 10.0.0.11", src)
+	}
+}
