@@ -2399,7 +2399,8 @@ func TestCompileTranslatesReflectedPublicIPsToLocalBindAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	compiled, err := Compile(store.Snapshot(), registry)
+	// Verify compiling through Deployer's retainedAddressResolver preserves local bind translation.
+	compiled, err := Compile(store.Snapshot(), retainedAddressResolver{primary: registry})
 	if err != nil {
 		t.Fatalf("Compile() error = %v", err)
 	}

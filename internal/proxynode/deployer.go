@@ -144,6 +144,10 @@ func (r retainedAddressResolver) AgentAddressForFamily(agentID string, family po
 	return address, address != ""
 }
 
+func (r retainedAddressResolver) BindAddress(agentID, publicIP string) string {
+	return resolveLocalBindAddress(r.primary, agentID, publicIP)
+}
+
 func NewDeployer(store *Store, resolver AddressResolver, controller DeploymentController) (*Deployer, error) {
 	if store == nil || resolver == nil || controller == nil {
 		return nil, errors.New("Proxy Node deployer dependencies are required")
