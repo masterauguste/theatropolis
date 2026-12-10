@@ -39,6 +39,16 @@ export const ProxyNodesPage: React.FC = () => {
 
   const nodes = data?.ProxyNodes || [];
   const locked = Boolean(deployment?.active);
+  const deploymentTone =
+    deployment?.class === "attention" ? "failed" : deployment?.class === "pending" ? "pending" : "online";
+  const deploymentTitle = deployment
+    ? [
+        deployment.status === "pending" ? t("Saved changes are not yet active.") : deployment.error || "",
+        ...(deployment.agents || []).map((a) => `${a.agent_name} — ${a.status}`),
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : undefined;
 
   return (
     <AppLayout activeNav="proxy-nodes">
@@ -61,38 +71,25 @@ export const ProxyNodesPage: React.FC = () => {
         </div>
       </header>
 
-      {deployment && (
-        <section
-          className={`notice proxy-deployment notice--${
-            deployment.class === "attention" ? "error" : deployment.class === "pending" ? "warning" : "success"
-          }`}
-        >
-          <strong>
-            {deployment.status === "pending"
-              ? t("Topology Pending")
-              : `${t("Topology change")}: ${deployment.label}`}
-          </strong>
-          {deployment.status === "pending" ? (
-            <p>{t("Saved changes are not yet active.")}</p>
-          ) : deployment.error ? (
-            <p>{deployment.error}</p>
-          ) : null}
-          {deployment.agents && deployment.agents.length > 0 && (
-            <div className="deployment-agent-list">
-              {deployment.agents.map((a) => (
-                <span key={a.agent_id}>
-                  {a.agent_name} — {a.status}
-                </span>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
       <AsyncState loading={loading} error={error} onRetry={() => void reload()}>
         <section className="panel">
           <div className="panel__header">
-            <h2>{t("Routing trees")}</h2>
+            <div>
+              <div className="panel__title-group">
+                <h2>{t("Routing trees")}</h2>
+                {deployment && (
+                  <span className={`status status--${deploymentTone}`} title={deploymentTitle}>
+                    <span aria-hidden="true" />
+                    {deployment.status === "pending"
+                      ? t("Topology Pending")
+                      : `${t("Topology change")}: ${deployment.label}`}
+                  </span>
+                )}
+              </div>
+              {deployment?.class === "attention" && deployment.error && (
+                <p className="deployment-inline-error">{deployment.error}</p>
+              )}
+            </div>
             <span className="panel__count">{countLabel(nodes.length, "total")}</span>
           </div>
 

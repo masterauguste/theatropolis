@@ -103,6 +103,10 @@ export interface AgentView {
   IPv6: string;
   AgentVersion: string;
   SingBoxVersion: string;
+  Updating?: boolean;
+  UpdateLabel?: string;
+  UpdateClass?: string;
+  UpdateDetail?: string;
 }
 
 export interface AgentDetailView {

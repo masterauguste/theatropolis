@@ -11,11 +11,9 @@ import { usePageData } from "../hooks/usePageData";
 
 export const ServersPage: React.FC = () => {
   const { t, countLabel, submitMutation, showToast } = useApp();
-  const { data: shellData } = usePageData("/servers");
   const { data: contentData, loading, refreshing, error, reload } = usePageData("/servers/content");
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [notice, setNotice] = useState("");
   const [actionError, setActionError] = useState("");
 
   // Async sing-box fleet catalog
@@ -58,7 +56,6 @@ export const ServersPage: React.FC = () => {
     setActionError("");
     try {
       const res = await submitMutation("/servers/agent-update-all", {});
-      if (res.notice) setNotice(res.notice);
       showToast(res.notice || t("Agent updates queued."));
       setSettingsOpen(false);
       await reload();
@@ -76,7 +73,6 @@ export const ServersPage: React.FC = () => {
     setActionError("");
     try {
       const res = await submitMutation("/servers/sing-box-update-all", { target_version: selectedSB });
-      if (res.notice) setNotice(res.notice);
       showToast(res.notice || t("sing-box updates queued."));
       setSettingsOpen(false);
       await reload();
@@ -89,6 +85,15 @@ export const ServersPage: React.FC = () => {
 
   const stats = contentData?.Stats;
   const agents = contentData?.Agents || [];
+  const anyUpdating = agents.some((a) => a.Updating);
+
+  useEffect(() => {
+    if (!anyUpdating) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void reload();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [anyUpdating, reload]);
 
   return (
     <AppLayout activeNav="servers">
@@ -125,12 +130,6 @@ export const ServersPage: React.FC = () => {
           </Link>
         </div>
       </header>
-
-      {(notice || shellData?.Notice) && (
-        <div className="notice notice--success" role="status">
-          {notice || shellData?.Notice}
-        </div>
-      )}
 
       <AsyncState loading={loading} error={error} loadingLabel={t("Loading servers…")} onRetry={() => void reload()}>
         {stats && (
@@ -227,9 +226,26 @@ export const ServersPage: React.FC = () => {
                         </strong>
                       </td>
                       <td data-label={t("Connection")}>
-                        <span className={`status status--${agent.ConnectionClass}`}>
-                          <span aria-hidden="true" />
-                          {agent.ConnectionClass === "online" ? t("Established") : t("Not established")}
+                        <span className="table-status-group">
+                          {agent.Updating ? (
+                            <span className="status status--pending" title={agent.UpdateDetail || undefined}>
+                              <span aria-hidden="true" />
+                              {t(agent.UpdateLabel || "Updating")}
+                            </span>
+                          ) : (
+                            <>
+                              <span className={`status status--${agent.ConnectionClass}`}>
+                                <span aria-hidden="true" />
+                                {agent.ConnectionClass === "online" ? t("Established") : t("Not established")}
+                              </span>
+                              {agent.UpdateClass === "failed" && (
+                                <span className="status status--failed" title={agent.UpdateDetail || undefined}>
+                                  <span aria-hidden="true" />
+                                  {t(agent.UpdateLabel || "Update failed")}
+                                </span>
+                              )}
+                            </>
+                          )}
                         </span>
                       </td>
                       <td data-label={t("Agent version")}>

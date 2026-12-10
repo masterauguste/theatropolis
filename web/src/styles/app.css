@@ -1303,6 +1303,7 @@ svg {
   display: flex;
   min-width: 0;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.6rem;
 }
 
@@ -2378,11 +2379,24 @@ dialog.proxy-inspector {
   white-space: nowrap;
 }
 
-.deployment-agent-list {
+.panel__title-group {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 0.45rem 0.9rem;
-  margin-top: 0.5rem;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.table-status-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.deployment-inline-error {
+  margin-top: 0.35rem;
+  color: var(--red-700);
   font-size: 0.82rem;
 }
 

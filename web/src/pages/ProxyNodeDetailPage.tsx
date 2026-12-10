@@ -466,11 +466,39 @@ export const ProxyNodeDetailPage: React.FC = () => {
                       <path d="m13.5 6.5 4 4" />
                     </svg>
                   </button>
+                  {deployment &&
+                    !(deployment.status === "pending" && !node.OperationalStatus.TopologyPending) && (
+                      <span
+                        className={`status status--${
+                          deployment.class === "attention"
+                            ? "failed"
+                            : deployment.class === "pending"
+                              ? "pending"
+                              : "online"
+                        }`}
+                        title={[
+                          deployment.status === "pending"
+                            ? t("Saved changes are not yet active. The relay map shows the saved topology.")
+                            : deployment.error || "",
+                          ...(deployment.agents || []).map((a) => `${a.agent_name} — ${a.status}`),
+                        ]
+                          .filter(Boolean)
+                          .join("\n")}
+                      >
+                        <span aria-hidden="true" />
+                        {deployment.status === "pending"
+                          ? t("Topology Pending")
+                          : `${t("Topology change")}: ${deployment.label}`}
+                      </span>
+                    )}
                 </div>
                 <p className="page-header__description">
                   {countLabel(node.HopCount, "hop")} · {countLabel(node.LinkCount, "link")} ·{" "}
                   {countLabel(node.MemberCount, "user")}
                 </p>
+                {deployment?.class === "attention" && deployment.error && (
+                  <p className="deployment-inline-error">{deployment.error}</p>
+                )}
               </div>
               <div className="page-header__actions proxy-node-page-header__actions">
                 <button
@@ -502,30 +530,6 @@ export const ProxyNodeDetailPage: React.FC = () => {
                 </button>
               </div>
             </header>
-
-            {deployment &&
-              !(deployment.status === "pending" && !node.OperationalStatus.TopologyPending) && (
-                <section
-                  className={`notice proxy-deployment ${
-                    deployment.class === "attention"
-                      ? "notice--error"
-                      : deployment.class === "pending"
-                        ? "notice--warning"
-                        : "notice--success"
-                  }`}
-                >
-                  <strong>
-                    {deployment.status === "pending"
-                      ? t("Topology Pending")
-                      : `${t("Topology change")}: ${deployment.label}`}
-                  </strong>
-                  {deployment.status === "pending" ? (
-                    <p>{t("Saved changes are not yet active. The relay map shows the saved topology.")}</p>
-                  ) : deployment.error ? (
-                    <p>{deployment.error}</p>
-                  ) : null}
-                </section>
-              )}
 
             {(node.OperationalStatus.EntranceDeleted?.length ||
               node.OperationalStatus.RelayDeleted?.length ||

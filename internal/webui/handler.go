@@ -298,6 +298,10 @@ type agentView struct {
 	IPv6            string
 	AgentVersion    string
 	SingBoxVersion  string
+	Updating        bool   `json:",omitempty"`
+	UpdateLabel     string `json:",omitempty"`
+	UpdateClass     string `json:",omitempty"`
+	UpdateDetail    string `json:",omitempty"`
 }
 
 type agentDetailView struct {
@@ -949,6 +953,9 @@ func (h *Handler) serversPageData(session Session) pageData {
 			view.AgentVersion = strings.TrimSpace(info.Version)
 			view.SingBoxVersion = displaySingBoxVersion(info.SingBoxVersion)
 		}
+		if h.controller != nil {
+			h.attachAgentListUpdateStatus(&view, session, snapshot.ID)
+		}
 		agents = append(agents, view)
 		switch {
 		case snapshot.State == identity.AgentStatePending:
@@ -967,6 +974,51 @@ func (h *Handler) serversPageData(session Session) pageData {
 		CSRFToken: session.CSRFToken,
 		Stats:     stats,
 		Agents:    agents,
+	}
+}
+
+func (h *Handler) attachAgentListUpdateStatus(view *agentView, session Session, agentID string) {
+	isPendingStatus := func(status string) bool {
+		return status == "queued" || status == "scheduled"
+	}
+	isFailedStatus := func(status string) bool {
+		return status == "failed" || status == "rejected"
+	}
+	if update, exists := h.controller.LatestAgentUpdate(agentID); exists && isPendingStatus(update.Status) {
+		view.Updating = true
+		view.UpdateLabel = "Updating"
+		view.UpdateClass = "pending"
+		if update.TargetVersion != "" {
+			view.UpdateDetail = "Agent → " + update.TargetVersion
+		}
+		return
+	}
+	if update, exists := h.controller.LatestSingBoxUpdate(agentID); exists && isPendingStatus(update.Status) {
+		view.Updating = true
+		view.UpdateLabel = "Updating"
+		view.UpdateClass = "pending"
+		if update.TargetVersion != "" {
+			view.UpdateDetail = "sing-box → " + displaySingBoxVersion(update.TargetVersion)
+		}
+		return
+	}
+	if update, exists := h.controller.LatestAgentUpdate(agentID); exists && isFailedStatus(update.Status) &&
+		h.sessionOwnsAgentUpdate(session.Token, agentID, update.RequestID) {
+		view.UpdateLabel = "Update failed"
+		view.UpdateClass = "failed"
+		view.UpdateDetail = strings.TrimSpace(update.Diagnostic)
+		if view.UpdateDetail == "" && update.TargetVersion != "" {
+			view.UpdateDetail = "Agent → " + update.TargetVersion
+		}
+		return
+	}
+	if update, exists := h.controller.LatestSingBoxUpdate(agentID); exists && isFailedStatus(update.Status) {
+		view.UpdateLabel = "Update failed"
+		view.UpdateClass = "failed"
+		view.UpdateDetail = strings.TrimSpace(update.Diagnostic)
+		if view.UpdateDetail == "" && update.TargetVersion != "" {
+			view.UpdateDetail = "sing-box → " + displaySingBoxVersion(update.TargetVersion)
+		}
 	}
 }
 

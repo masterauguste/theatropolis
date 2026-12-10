@@ -3955,6 +3955,10 @@
     "en": "Update diagnostic",
     "zh-CN": "更新诊断"
   },
+  "Update failed": {
+    "en": "Update failed",
+    "zh-CN": "更新失败"
+  },
   "Update interval": {
     "en": "Update interval",
     "zh-CN": "更新间隔"
@@ -3966,6 +3970,10 @@
   "Updated": {
     "en": "Updated",
     "zh-CN": "已更新"
+  },
+  "Updating": {
+    "en": "Updating",
+    "zh-CN": "正在更新"
   },
   "Updating Theatropolis": {
     "en": "Updating Theatropolis",

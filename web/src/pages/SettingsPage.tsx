@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, downloadArchiveForm, fetchJSON, submitMultipart } from "../api/client";
 import type { VersionCatalogResponse } from "../api/types";
@@ -11,8 +11,9 @@ import { useApp } from "../context/AppContext";
 import { usePageData } from "../hooks/usePageData";
 
 export const SettingsPage: React.FC = () => {
-  const { t, locale, session, submitMutation } = useApp();
+  const { t, locale, session, submitMutation, showToast } = useApp();
   const { data, loading, error, reload } = usePageData("/settings");
+  const shownNoticeRef = useRef("");
 
   // Master version catalog
   const [checkingCatalog, setCheckingCatalog] = useState(false);
@@ -39,7 +40,14 @@ export const SettingsPage: React.FC = () => {
   const [modalNotice, setModalNotice] = useState("");
   const [modalError, setModalError] = useState("");
   const [busy, setBusy] = useState("");
-  const [pageNotice, setPageNotice] = useState("");
+
+  useEffect(() => {
+    const serverNotice = data?.Notice || data?.MigrationNotice || "";
+    if (serverNotice && serverNotice !== shownNoticeRef.current) {
+      shownNoticeRef.current = serverNotice;
+      showToast(serverNotice);
+    }
+  }, [data?.Notice, data?.MigrationNotice, showToast]);
 
   const loadMasterCatalog = useCallback(async () => {
     setCheckingCatalog(true);
@@ -185,7 +193,7 @@ export const SettingsPage: React.FC = () => {
     try {
       await submitMutation("/settings/accounting-errors/clear", { confirmation: "clear" });
       setClearLogOpen(false);
-      setPageNotice(t("Accounting error log cleared."));
+      showToast(t("Accounting error log cleared."));
       await reload();
     } catch (err) {
       setModalError(err instanceof ApiError ? err.message : t("Request failed."));
@@ -218,12 +226,6 @@ export const SettingsPage: React.FC = () => {
           </button>
         </div>
       </header>
-
-      {(pageNotice || data?.Notice || data?.MigrationNotice) && (
-        <div className="notice notice--success" role="status">
-          {pageNotice || data?.Notice || data?.MigrationNotice}
-        </div>
-      )}
 
       <AsyncState loading={loading} error={error} onRetry={() => void reload()}>
         {data && (

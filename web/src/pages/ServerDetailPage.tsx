@@ -80,21 +80,36 @@ export const ServerDetailPage: React.FC = () => {
   useDirtyForm("server-rename", renameOpen && renameValue !== (agent?.Name || ""));
   useDirtyForm("server-network", networkDirty && !actionsBusy);
 
-  // Poll pending deployment status
+  // Poll pending deployment or software update status
   useEffect(() => {
-    if (!agent?.Deployment?.Pending || !agent.DeploymentStatusURL) return;
+    const updatingSoftware =
+      agent?.Update?.StatusClass === "pending" || agent?.SingBoxUpdate?.StatusClass === "pending";
+    if (!agent?.Deployment?.Pending && !updatingSoftware) return;
     const timer = window.setInterval(async () => {
+      if (document.hidden) return;
       try {
-        const res = await fetchJSON<{ pending?: boolean }>(agent.DeploymentStatusURL);
-        if (!res.pending) {
+        if (updatingSoftware) {
           void reload();
+          return;
+        }
+        if (agent?.DeploymentStatusURL) {
+          const res = await fetchJSON<{ pending?: boolean }>(agent.DeploymentStatusURL);
+          if (!res.pending) {
+            void reload();
+          }
         }
       } catch {
         // ignore transient polling failure
       }
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [agent?.Deployment?.Pending, agent?.DeploymentStatusURL, reload]);
+  }, [
+    agent?.Deployment?.Pending,
+    agent?.DeploymentStatusURL,
+    agent?.Update?.StatusClass,
+    agent?.SingBoxUpdate?.StatusClass,
+    reload,
+  ]);
 
   const loadCatalogs = useCallback(async () => {
     if (!agent) return;
@@ -279,7 +294,15 @@ export const ServerDetailPage: React.FC = () => {
               </article>
               <article className="summary-card">
                 <span className="summary-card__label">{t("Agent version")}</span>
-                {agent.AgentVersion ? (
+                {agent.Update?.StatusClass === "pending" ? (
+                  <>
+                    <span className="status status--pending">
+                      <span aria-hidden="true" />
+                      {t("Updating")}
+                    </span>
+                    <small>{agent.Update.TargetVersion ? `→ ${agent.Update.TargetVersion}` : agent.AgentVersion}</small>
+                  </>
+                ) : agent.AgentVersion ? (
                   <>
                     <strong className="summary-card__value">{agent.AgentVersion}</strong>
                     <small>
@@ -292,8 +315,22 @@ export const ServerDetailPage: React.FC = () => {
               </article>
               <article className="summary-card">
                 <span className="summary-card__label">{t("sing-box version")}</span>
-                <strong className="summary-card__value">{agent.SingBoxVersion || t("Unknown")}</strong>
-                <small>{agent.ReverseOnly ? t("CGNAT / Reverse-only") : t("Publicly reachable")}</small>
+                {agent.SingBoxUpdate?.StatusClass === "pending" ? (
+                  <>
+                    <span className="status status--pending">
+                      <span aria-hidden="true" />
+                      {t("Updating")}
+                    </span>
+                    <small>
+                      {agent.SingBoxUpdate.TargetVersion ? `→ ${agent.SingBoxUpdate.TargetVersion}` : agent.SingBoxVersion}
+                    </small>
+                  </>
+                ) : (
+                  <>
+                    <strong className="summary-card__value">{agent.SingBoxVersion || t("Unknown")}</strong>
+                    <small>{agent.ReverseOnly ? t("CGNAT / Reverse-only") : t("Publicly reachable")}</small>
+                  </>
+                )}
               </article>
               {agent.ACMEHTTP01Relay && (
                 <article className="summary-card">
