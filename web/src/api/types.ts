@@ -413,6 +413,7 @@ export interface LinkLatencyPointView {
 
 export interface ProxyBlockRuleView {
   Rule: ProxyRuleView;
+  Action?: string;
   AgentID: string;
   Name: string;
   ParentID: string;
@@ -483,6 +484,7 @@ export interface ProxyTreeBranchView {
   Used: boolean;
   Fallback: boolean;
   Block: boolean;
+  Action?: string;
   InspectorID: string;
   AgentID: string;
   Name: string;

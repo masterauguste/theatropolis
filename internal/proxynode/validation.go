@@ -520,6 +520,9 @@ func validateProxyNode(node ProxyNode, users map[string]User) error {
 			branch.Rule.Order < 0 || branch.Rule.LegacyTarget != nil {
 			return errors.New("invalid BLOCK branch")
 		}
+		if branch.Action != "" && branch.Action != TargetReject && branch.Action != TargetDirect {
+			return errors.New("invalid local terminal branch action")
+		}
 		if branch.Rule.Match == MatchNone {
 			return errors.New("BLOCK branch requires a conditional match")
 		}

@@ -31,6 +31,8 @@ import { useApp } from "../context/AppContext";
 import { usePageData } from "../hooks/usePageData";
 
 const BLOCK_DESTINATION = "__block__";
+const DIRECT_DESTINATION = "__direct__";
+const isLocalTerminalDestination = (val: string) => val === BLOCK_DESTINATION || val === DIRECT_DESTINATION;
 
 interface TreeIndex {
   hops: Map<string, ProxyTreeHopView>;
@@ -188,6 +190,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
   const [linkMode, setLinkMode] = useState("conditional");
   const [ruleMatch, setRuleMatch] = useState("domain");
   const [ruleValues, setRuleValues] = useState("");
+  const [localRuleAction, setLocalRuleAction] = useState<"direct" | "reject">("reject");
 
   // Add branch form state
   const [branchMatch, setBranchMatch] = useState("protocol");
@@ -305,6 +308,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
       const { block } = treeIndex.blockRules.get(id)!;
       setRuleMatch(block.Rule.Match || "domain");
       setRuleValues(block.Rule.FormValues || "");
+      setLocalRuleAction(block.Action === "direct" ? "direct" : "reject");
     } else if (id.startsWith("link-")) {
       const link = treeIndex.links.get(id.slice(5));
       if (link) {
@@ -1061,13 +1065,13 @@ export const ProxyNodeDetailPage: React.FC = () => {
                   </section>
                 )}
 
-                {/* Block rule view */}
+                {/* Local terminal rule view (Direct / Reject) */}
                 {inspectedBlock && (
                   <section className="proxy-inspector__view">
                     <dl className="proxy-inspector__facts">
                       <div>
                         <dt>{t("Action")}</dt>
-                        <dd>{t("Reject")}</dd>
+                        <dd>{inspectedBlock.block.Action === "direct" ? t("Direct") : t("Reject")}</dd>
                       </div>
                       <div>
                         <dt>{t("Agent")}</dt>
@@ -1081,12 +1085,32 @@ export const ProxyNodeDetailPage: React.FC = () => {
                         void runMutation(
                           "save-block",
                           `/proxy-nodes/${encodeURIComponent(inspectedBlock.hop.ProxyID)}/block-rules/${encodeURIComponent(inspectedBlock.block.Rule.ID)}`,
-                          { match: ruleMatch, values: ruleValues },
+                          { action: localRuleAction, match: ruleMatch, values: ruleValues },
                           { successMessage: t("Rule saved.") },
                         );
                       }}
                       noValidate
                     >
+                      <label className="field">
+                        <span>{t("Action")}</span>
+                        <SelectBox
+                          searchable={false}
+                          value={localRuleAction}
+                          onChange={(val) => setLocalRuleAction(val === "direct" ? "direct" : "reject")}
+                          options={[
+                            {
+                              value: "direct",
+                              label: t("Direct"),
+                              detail: t("Send matching traffic directly from this server"),
+                            },
+                            {
+                              value: "reject",
+                              label: t("Reject"),
+                              detail: t("Block matching traffic"),
+                            },
+                          ]}
+                        />
+                      </label>
                       <ProxyRuleMatchFields
                         match={ruleMatch}
                         values={ruleValues}
@@ -1595,16 +1619,20 @@ export const ProxyNodeDetailPage: React.FC = () => {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    const isBlock = branchChildAgent === BLOCK_DESTINATION && branchMatch !== "none";
-                    if (!isBlock && listenerConflict) {
+                    const isLocalTerminal = isLocalTerminalDestination(branchChildAgent) && branchMatch !== "none";
+                    if (!isLocalTerminal && listenerConflict) {
                       setModalError(listenerConflict);
                       return;
                     }
-                    const url = isBlock
+                    const url = isLocalTerminal
                       ? `/proxy-nodes/${encodeURIComponent(addBranchDialog.hop.ProxyID)}/hops/${encodeURIComponent(addBranchDialog.hop.ID)}/block-rules`
                       : `/proxy-nodes/${encodeURIComponent(addBranchDialog.hop.ProxyID)}/hops/${encodeURIComponent(addBranchDialog.hop.ID)}/links`;
-                    const fields: Record<string, string> = isBlock
-                      ? { match: branchMatch, values: branchValues }
+                    const fields: Record<string, string> = isLocalTerminal
+                      ? {
+                          action: branchChildAgent === DIRECT_DESTINATION ? "direct" : "reject",
+                          match: branchMatch,
+                          values: branchValues,
+                        }
                       : {
                           match: branchMatch,
                           values: branchMatch === "none" ? "" : branchValues,
@@ -1627,7 +1655,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                         values={branchValues}
                         onMatchChange={(next) => {
                           setBranchMatch(next);
-                          if (next === "none" && branchChildAgent === BLOCK_DESTINATION) {
+                          if (next === "none" && isLocalTerminalDestination(branchChildAgent)) {
                             setBranchChildAgent("");
                             setListenerConflict("");
                           }
@@ -1648,7 +1676,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                             setBranchChildOutboundV4("");
                             setBranchChildOutboundV6("");
                             setBranchEndpoint((prev) => ({ ...prev, listen_v4: "", listen_v6: "", source_address: "" }));
-                            if (val === BLOCK_DESTINATION) setListenerConflict("");
+                            if (isLocalTerminalDestination(val)) setListenerConflict("");
                           }}
                           placeholder={branchMatch === "none" ? t("Select Agent") : t("Select destination")}
                           options={[
@@ -1659,6 +1687,11 @@ export const ProxyNodeDetailPage: React.FC = () => {
                             },
                             ...(branchMatch !== "none"
                               ? [
+                                  {
+                                    value: DIRECT_DESTINATION,
+                                    label: t("Direct"),
+                                    detail: t("Send matching traffic directly from this server"),
+                                  },
                                   {
                                     value: BLOCK_DESTINATION,
                                     label: t("Reject"),
@@ -1679,7 +1712,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                         />
                       </label>
                       {branchChildAgent &&
-                        branchChildAgent !== BLOCK_DESTINATION &&
+                        !isLocalTerminalDestination(branchChildAgent) &&
                         (selectedBranchDestAgent?.InterfaceV4?.length || selectedBranchDestAgent?.InterfaceV6?.length) ? (
                         <OutboundIPFields
                           outboundV4={branchChildOutboundV4}
@@ -1693,7 +1726,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                       ) : null}
                     </fieldset>
 
-                    {branchChildAgent !== BLOCK_DESTINATION && (
+                    {!isLocalTerminalDestination(branchChildAgent) && (
                       <fieldset className="builder-subsection">
                         <legend>3. {t("Relay")}</legend>
                         <ListenerEditor

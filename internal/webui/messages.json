@@ -3227,6 +3227,10 @@
     "en": "Self-signed by Agent",
     "zh-CN": "由代理端自签名"
   },
+  "Send matching traffic directly from this server": {
+    "en": "Send matching traffic directly from this server",
+    "zh-CN": "从当前服务器直接发送匹配的流量"
+  },
   "Server": {
     "en": "Server",
     "zh-CN": "服务器"

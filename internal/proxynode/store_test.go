@@ -194,8 +194,8 @@ func TestSchemaSixteenMigrationOnlyAdvancesUserAuthorityRevision(t *testing.T) {
 	if err := json.Unmarshal(contents, &persisted); err != nil {
 		t.Fatal(err)
 	}
-	if SchemaVersion != 21 {
-		t.Fatalf("test requires current schema v21, got v%d", SchemaVersion)
+	if SchemaVersion != 22 {
+		t.Fatalf("test requires current schema v22, got v%d", SchemaVersion)
 	}
 	if persisted.SchemaVersion != SchemaVersion {
 		t.Fatalf("persisted schema version = %d, want %d", persisted.SchemaVersion, SchemaVersion)
@@ -2457,5 +2457,114 @@ func TestCompileTranslatesReflectedPublicIPsToLocalBindAddresses(t *testing.T) {
 	}
 	if !foundDefaultDirect || !foundDirect || !foundRelay {
 		t.Fatalf("edge-oci outbounds = %+v (foundDefaultDirect=%v foundDirect=%v foundRelay=%v)", parsed.Outbounds, foundDefaultDirect, foundDirect, foundRelay)
+	}
+}
+
+func TestDirectBranchRoutesMatchingTrafficToHopDirectOutbound(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "proxy-node-state.json"), testBuild())
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := store.CreateUser("Alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name:       "Breakout",
+		RootAgent:  "edge-a",
+		OutboundV4: "203.0.113.10",
+		Entrance: Endpoint{
+			Protocol: ProtocolShadowsocks, Listen: "::", ListenPort: 443, Family: "auto", Method: "2022-blake3-aes-128-gcm",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddMembership(node.ID, user.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Fallback ALL traffic goes to edge-b.
+	fallbackLink, _, _, err := store.AddBranch(node.ID, AddBranchInput{
+		AddLinkInput: AddLinkInput{
+			ParentHopID: node.Entrance.HopID,
+			ChildAgent:  "edge-b",
+			Endpoint:    Endpoint{Protocol: ProtocolShadowsocks, Listen: "::", ListenPort: 8443, Family: "ipv4", Method: "2022-blake3-aes-128-gcm"},
+		},
+		Match: MatchNone,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Conditional Direct branch breaks out example.jp directly from edge-a.
+	directBranch, err := store.AddBlockBranch(node.ID, AddBlockBranchInput{
+		ParentHopID: node.Entrance.HopID,
+		Action:      TargetDirect,
+		Match:       MatchDomainSuffix,
+		Values:      []string{"example.jp"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if directBranch.EffectiveAction() != TargetDirect {
+		t.Fatalf("directBranch.EffectiveAction() = %q, want direct", directBranch.EffectiveAction())
+	}
+
+	compiled, err := Compile(store.Snapshot(), testResolver{"edge-a": "203.0.113.10", "edge-b": "198.51.100.20"})
+	if err != nil {
+		t.Fatalf("Compile() error = %v", err)
+	}
+	var parsed struct {
+		Outbounds []struct {
+			Type             string `json:"type"`
+			Tag              string `json:"tag"`
+			Inet4BindAddress string `json:"inet4_bind_address"`
+		} `json:"outbounds"`
+		Route struct {
+			Rules []struct {
+				DomainSuffix []string `json:"domain_suffix"`
+				Action       string   `json:"action"`
+				Outbound     string   `json:"outbound"`
+			} `json:"rules"`
+		} `json:"route"`
+	}
+	if err := json.Unmarshal(compiled.Configs["edge-a"], &parsed); err != nil {
+		t.Fatal(err)
+	}
+	var pinnedDirectTag string
+	for _, ob := range parsed.Outbounds {
+		if ob.Type == "direct" && ob.Inet4BindAddress == "203.0.113.10" {
+			pinnedDirectTag = ob.Tag
+		}
+	}
+	if pinnedDirectTag == "" {
+		t.Fatalf("edge-a missing pinned direct outbound: %+v", parsed.Outbounds)
+	}
+	directRuleIdx, fallbackRuleIdx := -1, -1
+	for idx, rule := range parsed.Route.Rules {
+		if slices.Equal(rule.DomainSuffix, []string{"example.jp"}) && rule.Action == "route" && rule.Outbound == pinnedDirectTag {
+			directRuleIdx = idx
+		}
+		if rule.Action == "route" && rule.Outbound == LinkOutboundTag(fallbackLink.ID) {
+			fallbackRuleIdx = idx
+		}
+	}
+	if directRuleIdx < 0 || fallbackRuleIdx < 0 || directRuleIdx >= fallbackRuleIdx {
+		t.Fatalf("rules = %+v, want Direct rule (%d) before fallback Link rule (%d)", parsed.Route.Rules, directRuleIdx, fallbackRuleIdx)
+	}
+
+	// Switching the local branch to Reject compiles as action=reject.
+	if err := store.UpdateBlockBranch(node.ID, directBranch.Rule.ID, UpdateRuleInput{
+		Action: TargetReject,
+		Match:  MatchDomainSuffix,
+		Values: []string{"example.jp"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	compiledReject, err := Compile(store.Snapshot(), testResolver{"edge-a": "203.0.113.10", "edge-b": "198.51.100.20"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(compiledReject.Configs["edge-a"]), `"action": "reject"`) {
+		t.Fatalf("switched local branch did not compile reject: %s", compiledReject.Configs["edge-a"])
 	}
 }

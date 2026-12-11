@@ -3734,6 +3734,39 @@ func TestProxyNodeCanCreateAndManageConditionalBlockRule(t *testing.T) {
 	if len(updated.BlockBranches) != 0 {
 		t.Fatalf("BLOCK rule remains after deletion: %#v", updated.BlockBranches)
 	}
+
+	// Create a conditional Direct branch and verify Action is exposed and editable.
+	request = fixture.authenticatedMutationRequest(http.MethodPost, "/proxy-nodes/"+node.ID+"/hops/"+node.Entrance.HopID+"/block-rules", url.Values{
+		"csrf_token": {fixture.session.CSRFToken}, "action": {"direct"}, "match": {"domain_suffix"}, "values": {"example.jp"},
+	}.Encode())
+	response = httptest.NewRecorder()
+	fixture.handler.ServeHTTP(response, request)
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("POST DIRECT rule = %d body %q", response.Code, response.Body.String())
+	}
+	request = fixture.authenticatedRequest(http.MethodGet, proxyNodeURL(node.ID), "")
+	response = httptest.NewRecorder()
+	fixture.handler.ServeHTTP(response, request)
+	env = decodeSPA(t, response)
+	if env.Data.ProxyNode == nil || env.Data.ProxyNode.Tree == nil ||
+		len(env.Data.ProxyNode.Tree.Branches) != 1 || !env.Data.ProxyNode.Tree.Branches[0].Block ||
+		env.Data.ProxyNode.Tree.Branches[0].Action != "direct" ||
+		len(env.Data.ProxyNode.Tree.BlockRules) != 1 || env.Data.ProxyNode.Tree.BlockRules[0].Action != "direct" {
+		t.Fatalf("Proxy Node DIRECT rule view = %+v", env.Data.ProxyNode)
+	}
+	directRuleID := env.Data.ProxyNode.Tree.BlockRules[0].Rule.ID
+	request = fixture.authenticatedMutationRequest(http.MethodPost, "/proxy-nodes/"+node.ID+"/block-rules/"+directRuleID, url.Values{
+		"csrf_token": {fixture.session.CSRFToken}, "action": {"reject"}, "match": {"domain_suffix"}, "values": {"example.jp"},
+	}.Encode())
+	response = httptest.NewRecorder()
+	fixture.handler.ServeHTTP(response, request)
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("POST switch DIRECT->REJECT = %d body %q", response.Code, response.Body.String())
+	}
+	updated, _ = fixture.proxyNodes.ProxyNode(node.ID)
+	if len(updated.BlockBranches) != 1 || updated.BlockBranches[0].EffectiveAction() != proxynode.TargetReject {
+		t.Fatalf("updated local branch = %+v, want reject", updated.BlockBranches)
+	}
 }
 
 func TestCreateProxyNodeMakesTerminalExitExplicitAndReturnsToRelayMap(t *testing.T) {

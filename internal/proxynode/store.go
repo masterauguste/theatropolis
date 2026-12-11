@@ -203,6 +203,9 @@ func Open(path string, build BuildInfo) (*Store, error) {
 	if stored.SchemaVersion == 20 {
 		stored.SchemaVersion = 21
 	}
+	if stored.SchemaVersion == 21 {
+		stored.SchemaVersion = 22
+	}
 	if stored.SchemaVersion != SchemaVersion {
 		return nil, fmt.Errorf("%w: unsupported schema version %d", ErrInvalidState, stored.SchemaVersion)
 	}
@@ -900,14 +903,23 @@ func (s *Store) AddBranch(nodeID string, input AddBranchInput) (Link, Hop, Rule,
 	return s.addLink(nodeID, input.AddLinkInput, rule, false)
 }
 
-// AddBlockBranch creates a conditional terminal branch that rejects matching
-// traffic on its parent Hop. It deliberately creates no Link, credential, or
-// child Hop.
+// AddBlockBranch creates a conditional local terminal branch (Reject by default,
+// or Direct when input.Action is TargetDirect) on its parent Hop. It
+// deliberately creates no Link, credential, or child Hop.
 func (s *Store) AddBlockBranch(nodeID string, input AddBlockBranchInput) (BlockBranch, error) {
 	input.ParentHopID = strings.TrimSpace(input.ParentHopID)
 	values := normalizeValues(input.Values)
+	var action TargetType
+	switch input.Action {
+	case "", TargetReject:
+		action = ""
+	case TargetDirect:
+		action = TargetDirect
+	default:
+		return BlockBranch{}, fmt.Errorf("%w: invalid local terminal action", ErrInvalidState)
+	}
 	if input.Match == MatchNone {
-		return BlockBranch{}, fmt.Errorf("%w: BLOCK requires a conditional match", ErrInvalidState)
+		return BlockBranch{}, fmt.Errorf("%w: local terminal branch requires a conditional match", ErrInvalidState)
 	}
 	if err := validateRule(Rule{Match: input.Match, Values: values}); err != nil {
 		return BlockBranch{}, fmt.Errorf("%w: %v", ErrInvalidState, err)
@@ -919,6 +931,7 @@ func (s *Store) AddBlockBranch(nodeID string, input AddBlockBranchInput) (BlockB
 	now := s.now().UTC()
 	created := BlockBranch{
 		ParentHopID: input.ParentHopID,
+		Action:      action,
 		Rule:        Rule{ID: ruleID, Match: input.Match, Values: values},
 		CreatedAt:   now, UpdatedAt: now,
 	}
@@ -1434,10 +1447,13 @@ func (s *Store) MoveRule(nodeID, linkID, ruleID string, delta int) error {
 func (s *Store) UpdateBlockBranch(nodeID, ruleID string, input UpdateRuleInput) error {
 	values := normalizeValues(input.Values)
 	if input.Match == MatchNone {
-		return fmt.Errorf("%w: BLOCK requires a conditional match", ErrInvalidState)
+		return fmt.Errorf("%w: local terminal branch requires a conditional match", ErrInvalidState)
 	}
 	if err := validateRule(Rule{Match: input.Match, Values: values}); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidState, err)
+	}
+	if input.Action != "" && input.Action != TargetReject && input.Action != TargetDirect {
+		return fmt.Errorf("%w: invalid local terminal action", ErrInvalidState)
 	}
 	return s.mutateProxyNode(nodeID, func(_ *State, node *ProxyNode) error {
 		for index := range node.BlockBranches {
@@ -1446,6 +1462,11 @@ func (s *Store) UpdateBlockBranch(nodeID, ruleID string, input UpdateRuleInput) 
 			}
 			node.BlockBranches[index].Rule.Match = input.Match
 			node.BlockBranches[index].Rule.Values = values
+			if input.Action == TargetDirect {
+				node.BlockBranches[index].Action = TargetDirect
+			} else if input.Action == TargetReject {
+				node.BlockBranches[index].Action = ""
+			}
 			node.BlockBranches[index].UpdatedAt = s.now().UTC()
 			return nil
 		}
@@ -2516,6 +2537,7 @@ func splitMultiValueProxyNodeRules(nodes []ProxyNode, now time.Time) (bool, erro
 				}
 				node.BlockBranches = append(node.BlockBranches, BlockBranch{
 					ParentHopID: original.ParentHopID,
+					Action:      original.Action,
 					Rule: Rule{
 						ID:     ruleID,
 						Order:  origOrder + valueIndex,

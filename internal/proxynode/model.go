@@ -6,7 +6,7 @@ import "time"
 
 const (
 	SchemaID      = "theatropolis/proxy-node-state"
-	SchemaVersion = 21
+	SchemaVersion = 22
 
 	SystemAdministratorUserID   = "usr_theatropolis_admin00"
 	SystemAdministratorUserName = "Administrator"
@@ -300,14 +300,23 @@ type ReverseWireGuard struct {
 	ProbePort  int    `json:"probe_port"`
 }
 
-// BlockBranch is an ordered, conditional terminal branch. Matching traffic is
-// rejected on ParentHopID without creating a relay listener, credential, or
-// child Hop. Its Rule shares the same first-match priority space as Link Rules.
+// BlockBranch is an ordered, conditional local terminal branch. Matching
+// traffic is handled directly on ParentHopID (Reject by default, or Direct
+// when Action is TargetDirect) without creating a relay listener, credential,
+// or child Hop. Its Rule shares the same first-match priority space as Link Rules.
 type BlockBranch struct {
-	ParentHopID string    `json:"parent_hop_id"`
-	Rule        Rule      `json:"rule"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ParentHopID string     `json:"parent_hop_id"`
+	Action      TargetType `json:"action,omitempty"`
+	Rule        Rule       `json:"rule"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+func (b BlockBranch) EffectiveAction() TargetType {
+	if b.Action == TargetDirect {
+		return TargetDirect
+	}
+	return TargetReject
 }
 
 type Rule struct {
@@ -440,6 +449,7 @@ type AddBranchInput struct {
 
 type AddBlockBranchInput struct {
 	ParentHopID string
+	Action      TargetType
 	Match       MatchType
 	Values      []string
 }
@@ -452,6 +462,7 @@ type AddRuleInput struct {
 
 type UpdateRuleInput struct {
 	LinkID string
+	Action TargetType
 	Match  MatchType
 	Values []string
 }

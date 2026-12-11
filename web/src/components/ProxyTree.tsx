@@ -283,25 +283,34 @@ export const ProxyTree: React.FC<ProxyTreeProps> = ({
           )}
         </button>
 
-        {branch.Block ? (
-          <button
-            type="button"
-            className="proxy-map__node proxy-map__node--terminal proxy-map__node--reject"
-            onClick={() => onOpenInspector(branch.InspectorID)}
-            aria-label={`${t("Reject")} · ${t("Rule")}`}
-          >
-            <span className="proxy-map__node-mark" aria-hidden="true">
-              <svg viewBox="0 0 20 20">
-                <circle cx="10" cy="10" r="6.5" />
-                <path d="m5.5 5.5 9 9" />
-              </svg>
-            </span>
-            <span className="proxy-map__node-copy">
-              <strong>{t("Reject")}</strong>
-              <small>{t("Rule")}</small>
-            </span>
-          </button>
-        ) : branch.Child ? (
+        {branch.Block ? (() => {
+          const isDirect = branch.Action === "direct";
+          return (
+            <button
+              type="button"
+              className={`proxy-map__node proxy-map__node--terminal ${isDirect ? "proxy-map__node--direct" : "proxy-map__node--reject"}`}
+              onClick={() => onOpenInspector(branch.InspectorID)}
+              aria-label={`${isDirect ? t("Direct") : t("Reject")} · ${t("Rule")}`}
+            >
+              <span className="proxy-map__node-mark" aria-hidden="true">
+                {isDirect ? (
+                  <svg viewBox="0 0 20 20">
+                    <path d="M6 14 14 6M8 6h6v6" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 20 20">
+                    <circle cx="10" cy="10" r="6.5" />
+                    <path d="m5.5 5.5 9 9" />
+                  </svg>
+                )}
+              </span>
+              <span className="proxy-map__node-copy">
+                <strong>{isDirect ? t("Direct") : t("Reject")}</strong>
+                <small>{t("Rule")}</small>
+              </span>
+            </button>
+          );
+        })() : branch.Child ? (
           <ProxyTree
             hop={branch.Child}
             latencies={latencies}

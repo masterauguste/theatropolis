@@ -633,9 +633,9 @@ func renderHopRules(render *agentRender, candidate *ingressCandidate, resolver A
 	}
 	sort.Slice(links, func(left, right int) bool { return links[left].Order < links[right].Order })
 	type routedRule struct {
-		link  *Link
-		block bool
-		rule  Rule
+		link        *Link
+		localAction TargetType
+		rule        Rule
 	}
 	rules := make([]routedRule, 0)
 	for _, link := range links {
@@ -646,7 +646,7 @@ func renderHopRules(render *agentRender, candidate *ingressCandidate, resolver A
 	for index := range candidate.node.BlockBranches {
 		branch := &candidate.node.BlockBranches[index]
 		if branch.ParentHopID == candidate.hop.ID {
-			rules = append(rules, routedRule{block: true, rule: branch.Rule})
+			rules = append(rules, routedRule{localAction: branch.EffectiveAction(), rule: branch.Rule})
 		}
 	}
 	sort.SliceStable(rules, func(left, right int) bool { return rules[left].rule.Order < rules[right].rule.Order })
@@ -661,9 +661,13 @@ func renderHopRules(render *agentRender, candidate *ingressCandidate, resolver A
 		if err := renderRuleMatch(render, candidate.node, route.rule, rendered); err != nil {
 			return err
 		}
-		if route.block {
+		switch route.localAction {
+		case TargetReject:
 			rendered["action"] = "reject"
-		} else {
+		case TargetDirect:
+			rendered["action"] = "route"
+			rendered["outbound"] = directOutboundTagForHop(render, candidate.hop, resolver)
+		default:
 			rendered["action"] = "route"
 			rendered["outbound"] = linkOutboundTag(route.link.ID)
 		}

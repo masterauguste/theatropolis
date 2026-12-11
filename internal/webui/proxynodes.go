@@ -207,6 +207,7 @@ type proxyTreeBranchView struct {
 	Used         bool
 	Fallback     bool
 	Block        bool
+	Action       string
 	InspectorID  string
 	AgentID      string
 	Name         string
@@ -225,6 +226,7 @@ type linkLatencyView struct {
 
 type proxyBlockRuleView struct {
 	Rule     proxyRuleView
+	Action   string
 	AgentID  string
 	Name     string
 	ParentID string
@@ -861,16 +863,32 @@ func (h *Handler) addProxyLink(response http.ResponseWriter, request *http.Reque
 	http.Redirect(response, request, proxyNodeURL(nodeID), http.StatusSeeOther)
 }
 
+func parseLocalTerminalAction(raw string) (proxynode.TargetType, bool) {
+	switch strings.TrimSpace(raw) {
+	case "", string(proxynode.TargetReject):
+		return proxynode.TargetReject, true
+	case string(proxynode.TargetDirect):
+		return proxynode.TargetDirect, true
+	default:
+		return "", false
+	}
+}
+
 func (h *Handler) addProxyBlockRule(response http.ResponseWriter, request *http.Request) {
-	_, form, ok := h.authorizeProxyMutation(response, request, "match", "values")
+	_, form, ok := h.authorizeProxyMutationWithOptional(response, request, []string{"match", "values"}, "action")
 	if !ok {
+		return
+	}
+	action, validAction := parseLocalTerminalAction(form.Get("action"))
+	if !validAction {
+		writeUserError(response, "invalid branch action", http.StatusBadRequest)
 		return
 	}
 	nodeID, hopID := request.PathValue("proxy_id"), request.PathValue("hop_id")
 	match := proxynode.MatchType(form.Get("match"))
 	if !h.applyProxyTopologyMutation(response, func() error {
 		_, err := h.proxyNodes.AddBlockBranch(nodeID, proxynode.AddBlockBranchInput{
-			ParentHopID: hopID, Match: match, Values: parseProxyRuleValues(match, form.Get("values")),
+			ParentHopID: hopID, Action: action, Match: match, Values: parseProxyRuleValues(match, form.Get("values")),
 		})
 		return err
 	}) {
@@ -880,15 +898,24 @@ func (h *Handler) addProxyBlockRule(response http.ResponseWriter, request *http.
 }
 
 func (h *Handler) updateProxyBlockRule(response http.ResponseWriter, request *http.Request) {
-	_, form, ok := h.authorizeProxyMutation(response, request, "match", "values")
+	_, form, ok := h.authorizeProxyMutationWithOptional(response, request, []string{"match", "values"}, "action")
 	if !ok {
 		return
+	}
+	var action proxynode.TargetType
+	if rawAction := strings.TrimSpace(form.Get("action")); rawAction != "" {
+		parsed, validAction := parseLocalTerminalAction(rawAction)
+		if !validAction {
+			writeUserError(response, "invalid branch action", http.StatusBadRequest)
+			return
+		}
+		action = parsed
 	}
 	nodeID, ruleID := request.PathValue("proxy_id"), request.PathValue("rule_id")
 	match := proxynode.MatchType(form.Get("match"))
 	if !h.applyProxyTopologyMutation(response, func() error {
 		return h.proxyNodes.UpdateBlockBranch(nodeID, ruleID, proxynode.UpdateRuleInput{
-			Match: match, Values: parseProxyRuleValues(match, form.Get("values")),
+			Action: action, Match: match, Values: parseProxyRuleValues(match, form.Get("values")),
 		})
 	}) {
 		return
@@ -2902,7 +2929,9 @@ func buildProxyTreeWithNames(node proxynode.ProxyNode, displayName func(string) 
 		if includeDetails {
 			for _, branch := range blocks[hopID] {
 				views := proxyRuleViews([]proxynode.Rule{branch.Rule}, totalRules)
-				view.BlockRules = append(view.BlockRules, proxyBlockRuleView{Rule: views[0], AgentID: hop.AgentID, Name: displayName(hop.AgentID), ParentID: hop.ID})
+				view.BlockRules = append(view.BlockRules, proxyBlockRuleView{
+					Rule: views[0], Action: string(branch.EffectiveAction()), AgentID: hop.AgentID, Name: displayName(hop.AgentID), ParentID: hop.ID,
+				})
 			}
 			sort.SliceStable(view.BlockRules, func(left, right int) bool {
 				return view.BlockRules[left].Rule.Position < view.BlockRules[right].Rule.Position
@@ -2966,7 +2995,7 @@ func buildProxyTreeWithNames(node proxynode.ProxyNode, displayName func(string) 
 				if route.block != nil {
 					view.Branches = append(view.Branches, proxyTreeBranchView{
 						RuleID: route.rule.ID, RulePosition: route.rule.Order + 1, RuleLabel: matchLabel(route.rule.Match),
-						RuleValues: strings.Join(route.rule.Values, ", "), Used: true, Block: true,
+						RuleValues: strings.Join(route.rule.Values, ", "), Used: true, Block: true, Action: string(route.block.EffectiveAction()),
 						InspectorID: "block-rule-" + route.rule.ID, AgentID: hop.AgentID, Name: displayName(hop.AgentID), Uncertain: uncertain,
 					})
 					view.TerminalCount++
