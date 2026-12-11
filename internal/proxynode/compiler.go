@@ -457,6 +457,7 @@ func renderAgentConfig(render *agentRender) ([]byte, error) {
 	}
 	if len(ruleSets) > 0 {
 		route["rule_set"] = ruleSets
+		route["default_http_client"] = "tp-rule-set-http"
 	}
 	config := map[string]any{
 		"dns": map[string]any{
@@ -468,6 +469,12 @@ func renderAgentConfig(render *agentRender) ([]byte, error) {
 		"inbounds":  inbounds,
 		"outbounds": render.outbounds,
 		"route":     route,
+	}
+	if len(ruleSets) > 0 {
+		config["http_clients"] = []map[string]any{{
+			"tag":    "tp-rule-set-http",
+			"detour": "tp-direct",
+		}}
 	}
 	if len(render.endpoints) > 0 {
 		config["endpoints"] = render.endpoints

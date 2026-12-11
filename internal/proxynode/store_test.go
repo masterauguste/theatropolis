@@ -2567,4 +2567,37 @@ func TestDirectBranchRoutesMatchingTrafficToHopDirectOutbound(t *testing.T) {
 	if !strings.Contains(string(compiledReject.Configs["edge-a"]), `"action": "reject"`) {
 		t.Fatalf("switched local branch did not compile reject: %s", compiledReject.Configs["edge-a"])
 	}
+
+	// Remote geosite/geoip rule sets must configure an explicit http_client
+	// detouring via tp-direct so route.final (tp-reject) never blocks startup downloads.
+	if _, err := store.AddBlockBranch(node.ID, AddBlockBranchInput{
+		ParentHopID: node.Entrance.HopID,
+		Action:      TargetDirect,
+		Match:       MatchGeosite,
+		Values:      []string{"google"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	compiledGeo, err := Compile(store.Snapshot(), testResolver{"edge-a": "203.0.113.10", "edge-b": "198.51.100.20"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsedGeo struct {
+		HTTPClients []struct {
+			Tag    string `json:"tag"`
+			Detour string `json:"detour"`
+		} `json:"http_clients"`
+		Route struct {
+			DefaultHTTPClient string `json:"default_http_client"`
+		} `json:"route"`
+	}
+	if err := json.Unmarshal(compiledGeo.Configs["edge-a"], &parsedGeo); err != nil {
+		t.Fatal(err)
+	}
+	if parsedGeo.Route.DefaultHTTPClient != "tp-rule-set-http" ||
+		len(parsedGeo.HTTPClients) != 1 ||
+		parsedGeo.HTTPClients[0].Tag != "tp-rule-set-http" ||
+		parsedGeo.HTTPClients[0].Detour != "tp-direct" {
+		t.Fatalf("geosite config missing direct http_client: %+v", parsedGeo)
+	}
 }
