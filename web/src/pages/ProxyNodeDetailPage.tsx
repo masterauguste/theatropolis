@@ -330,7 +330,8 @@ export const ProxyNodeDetailPage: React.FC = () => {
     }
   };
 
-  const openAddBranch = (hop: ProxyTreeHopView, defaultMatch?: string) => {
+  const openAddBranch = (rawHop: ProxyTreeHopView, defaultMatch?: string) => {
+    const hop = treeIndex.hops.get(rawHop.ID) || rawHop;
     const chosenMatch = defaultMatch ?? defaultMatchForHop(hop);
     setInspectorId(null);
     setEntranceOpen(false);

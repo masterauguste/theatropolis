@@ -1842,6 +1842,10 @@ func TestProxyNodePagesUseLinkOwnedRulesAndMembershipCredentials(t *testing.T) {
 	if nodeView.Tree.Children[0].Child == nil || nodeView.Tree.Children[0].Child.ID != child.ID {
 		t.Fatalf("first link child = %+v", nodeView.Tree.Children[0].Child)
 	}
+	if nodeView.Tree.Branches[0].Child == nil ||
+		!slices.ContainsFunc(nodeView.Tree.Branches[0].Child.DestinationAgentOptions, func(option agentOptionView) bool { return option.ID == "edge-alt" }) {
+		t.Fatalf("branch child hop missing destination server options: %+v", nodeView.Tree.Branches[0].Child)
+	}
 	body := response.Body.String()
 	if strings.Contains(body, `/rule-sets`) {
 		t.Error("Proxy Node tree still exposes custom Rule Set management")

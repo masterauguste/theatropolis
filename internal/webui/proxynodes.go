@@ -2690,6 +2690,7 @@ func (h *Handler) attachProxyTreeControls(node proxynode.ProxyNode, tree *proxyT
 	tree.NewLinkEndpoint = defaultEndpointView()
 	tree.NewLinkEndpoint.AllowReverse = true
 	tree.NewLinkEndpoint.ParentAgentID = hop.AgentID
+	byChildHopID := make(map[string]*proxyTreeHopView, len(tree.Children))
 	for index := range tree.Children {
 		link := &tree.Children[index]
 		link.Endpoint.AllowReverse = true
@@ -2704,6 +2705,48 @@ func (h *Handler) attachProxyTreeControls(node proxynode.ProxyNode, tree *proxyT
 		}
 		link.DestinationAgentOptions = h.proxyDestinationAgentOptions(node, hop.ID, link.Child.AgentID)
 		h.attachProxyTreeControls(node, link.Child)
+		if link.Child != nil {
+			byChildHopID[link.Child.ID] = link.Child
+		}
+	}
+	for index := range tree.Branches {
+		branchChild := tree.Branches[index].Child
+		if branchChild == nil {
+			continue
+		}
+		if detailed, ok := byChildHopID[branchChild.ID]; ok {
+			syncBranchHopControls(branchChild, detailed)
+		} else {
+			h.attachProxyTreeControls(node, branchChild)
+		}
+	}
+}
+
+func syncBranchHopControls(dst, src *proxyTreeHopView) {
+	if dst == nil || src == nil {
+		return
+	}
+	dst.ProxyID = src.ProxyID
+	dst.Final = src.Final
+	dst.InterfaceV4 = src.InterfaceV4
+	dst.InterfaceV6 = src.InterfaceV6
+	dst.AgentOptions = src.AgentOptions
+	dst.DestinationAgentOptions = src.DestinationAgentOptions
+	dst.NewRule = src.NewRule
+	dst.NewLinkEndpoint = src.NewLinkEndpoint
+	byChildHopID := make(map[string]*proxyTreeHopView, len(src.Children))
+	for index := range src.Children {
+		if src.Children[index].Child != nil {
+			byChildHopID[src.Children[index].Child.ID] = src.Children[index].Child
+		}
+	}
+	for index := range dst.Branches {
+		if dst.Branches[index].Child == nil {
+			continue
+		}
+		if detailed, ok := byChildHopID[dst.Branches[index].Child.ID]; ok {
+			syncBranchHopControls(dst.Branches[index].Child, detailed)
+		}
 	}
 }
 
