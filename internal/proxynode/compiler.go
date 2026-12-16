@@ -203,11 +203,11 @@ func Compile(state State, resolver AddressResolver) (CompileResult, error) {
 				}
 				continue
 			}
-			outbound, err := renderLinkOutbound(*node, link, parent.AgentID, child, resolver)
+			outbounds, err := renderLinkOutbounds(*node, link, parent.AgentID, child, resolver)
 			if err != nil {
 				return CompileResult{}, err
 			}
-			byAgent[parent.AgentID].outbounds = append(byAgent[parent.AgentID].outbounds, outbound)
+			byAgent[parent.AgentID].outbounds = append(byAgent[parent.AgentID].outbounds, outbounds...)
 		}
 	}
 
@@ -563,6 +563,8 @@ func renderListener(group *listenerGroup, binding listenerBinding) (map[string]a
 		}
 		if multiplex := renderInboundMultiplex(listenerMultiplex(group)); multiplex != nil {
 			inbound["multiplex"] = multiplex
+			inbound["tcp_keep_alive"] = "30s"
+			inbound["tcp_keep_alive_interval"] = "15s"
 		}
 	case ProtocolAnyTLS, ProtocolHysteria2:
 		tls, certificateProvider := renderInboundTLS(group)
@@ -671,25 +673,24 @@ func renderHopRules(render *agentRender, candidate *ingressCandidate, resolver A
 		switch route.localAction {
 		case TargetReject:
 			rendered["action"] = "reject"
+			render.rules = append(render.rules, rendered)
 		case TargetDirect:
 			rendered["action"] = "route"
 			rendered["outbound"] = directOutboundTagForHop(render, candidate.hop, resolver)
+			render.rules = append(render.rules, rendered)
 		default:
-			rendered["action"] = "route"
-			rendered["outbound"] = linkOutboundTag(route.link.ID)
+			appendLinkRouteRules(render, rendered, route.link, &route.rule)
 		}
-		render.rules = append(render.rules, rendered)
 	}
 	for _, link := range links {
 		if link.Fallback && (len(allLabels) > 0 || candidate.routeByInbound) {
 			fallback := map[string]any{
 				"inbound": append([]string(nil), candidate.inboundTags...),
-				"action":  "route", "outbound": linkOutboundTag(link.ID),
 			}
 			if !candidate.routeByInbound {
 				fallback["auth_user"] = allLabels
 			}
-			render.rules = append(render.rules, fallback)
+			appendLinkRouteRules(render, fallback, link, nil)
 			break
 		}
 	}
@@ -835,6 +836,84 @@ func resolveEndpointDialAddress(endpoint Endpoint, agentID string, family pool.F
 	return resolver.AgentAddressForFamily(agentID, family)
 }
 
+func linkUsesTCPOnlyMultiplex(link Link) bool {
+	return link.Endpoint.Protocol == ProtocolShadowsocks &&
+		link.Endpoint.Multiplex != nil &&
+		link.Endpoint.Multiplex.Enabled
+}
+
+func cloneRuleMap(rule map[string]any) map[string]any {
+	cloned := make(map[string]any, len(rule)+2)
+	for key, value := range rule {
+		cloned[key] = value
+	}
+	return cloned
+}
+
+// appendLinkRouteRules routes traffic to a Link outbound. For Shadowsocks Links
+// with smux enabled, sing-box has no native multiplex.only_tcp field; splitting
+// UDP onto a sibling non-multiplexed outbound keeps UDP native (avoiding
+// TCP-over-TCP head-of-line blocking) while TCP shares the smux pool.
+func appendLinkRouteRules(render *agentRender, base map[string]any, link *Link, match *Rule) {
+	if link == nil || !linkUsesTCPOnlyMultiplex(*link) {
+		base["action"] = "route"
+		base["outbound"] = linkOutboundTag(link.ID)
+		render.rules = append(render.rules, base)
+		return
+	}
+	if match != nil && match.Match == MatchNetwork {
+		hasTCP := false
+		hasUDP := false
+		for _, value := range match.Values {
+			switch strings.ToLower(strings.TrimSpace(value)) {
+			case "tcp":
+				hasTCP = true
+			case "udp":
+				hasUDP = true
+			}
+		}
+		if hasUDP && !hasTCP {
+			base["action"] = "route"
+			base["outbound"] = linkUDPOutboundTag(link.ID)
+			render.rules = append(render.rules, base)
+			return
+		}
+		if hasTCP && !hasUDP {
+			base["action"] = "route"
+			base["outbound"] = linkOutboundTag(link.ID)
+			render.rules = append(render.rules, base)
+			return
+		}
+	}
+	udpRule := cloneRuleMap(base)
+	udpRule["network"] = []string{"udp"}
+	udpRule["action"] = "route"
+	udpRule["outbound"] = linkUDPOutboundTag(link.ID)
+	tcpRule := cloneRuleMap(base)
+	tcpRule["network"] = []string{"tcp"}
+	tcpRule["action"] = "route"
+	tcpRule["outbound"] = linkOutboundTag(link.ID)
+	render.rules = append(render.rules, udpRule, tcpRule)
+}
+
+func renderLinkOutbounds(node ProxyNode, link Link, parentAgentID string, child Hop, resolver AddressResolver) ([]map[string]any, error) {
+	outbound, err := renderLinkOutbound(node, link, parentAgentID, child, resolver)
+	if err != nil {
+		return nil, err
+	}
+	if !linkUsesTCPOnlyMultiplex(link) {
+		return []map[string]any{outbound}, nil
+	}
+	outbound["network"] = "tcp"
+	udpOutbound := cloneRuleMap(outbound)
+	udpOutbound["tag"] = linkUDPOutboundTag(link.ID)
+	udpOutbound["network"] = "udp"
+	delete(udpOutbound, "multiplex")
+	outbound["tcp_keep_alive"] = "30s"
+	outbound["tcp_keep_alive_interval"] = "15s"
+	return []map[string]any{outbound, udpOutbound}, nil
+}
+
 func renderLinkOutbound(node ProxyNode, link Link, parentAgentID string, child Hop, resolver AddressResolver) (map[string]any, error) {
 	family, err := pool.ParseFamily(link.Endpoint.Family)
 	if err != nil {
@@ -917,12 +996,13 @@ func renderOutboundMultiplex(config *MultiplexConfig) map[string]any {
 		// The protocol is selected by the dialing side. Set it explicitly so a
 		// sing-box default change cannot silently alter managed relay Links.
 		multiplex["protocol"] = "smux"
-		// Relay Links favor a small reusable connection pool: each connection
-		// carries at least four active streams before another is opened, up to
-		// four physical connections. Render these defaults for every enabled
-		// Link so topologies created before this policy receive it too.
-		multiplex["max_connections"] = 4
-		multiplex["min_streams"] = 4
+		// Relay Links keep a warm smux pool of up to 32 TCP connections with
+		// min_streams=1 so concurrent TCP streams spread immediately across
+		// pooled connections while UDP bypasses smux on a sibling outbound.
+		// Render these defaults for every enabled Link so topologies created
+		// before this policy receive them retroactively.
+		multiplex["max_connections"] = 32
+		multiplex["min_streams"] = 1
 	}
 	return multiplex
 }
@@ -974,6 +1054,11 @@ func linkOutboundTag(linkID string) string {
 
 // LinkOutboundTag is stable across compiler, telemetry, and UI processes.
 func LinkOutboundTag(linkID string) string { return "tp-out-" + shortID(linkID) }
+
+// linkUDPOutboundTag identifies the companion native-UDP outbound emitted for
+// TCP-only smux Shadowsocks Links. It intentionally uses a distinct prefix from
+// LinkOutboundTag so TCP Link latency probes do not double-probe the same Link.
+func linkUDPOutboundTag(linkID string) string { return "tp-udp-out-" + shortID(linkID) }
 
 func shortID(id string) string {
 	if separator := strings.IndexByte(id, '_'); separator >= 0 {

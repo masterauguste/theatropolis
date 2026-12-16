@@ -1134,45 +1134,238 @@ func TestCompileMirrorsShadowsocksInboundMultiplexOntoManagedLinkOutbound(t *tes
 	}
 	var parent struct {
 		Outbounds []struct {
-			Type      string         `json:"type"`
-			Multiplex map[string]any `json:"multiplex"`
+			Type                 string         `json:"type"`
+			Tag                  string         `json:"tag"`
+			Server               string         `json:"server"`
+			ServerPort           int            `json:"server_port"`
+			Method               string         `json:"method"`
+			Password             string         `json:"password"`
+			Network              string         `json:"network"`
+			TCPKeepAlive         string         `json:"tcp_keep_alive"`
+			TCPKeepAliveInterval string         `json:"tcp_keep_alive_interval"`
+			Multiplex            map[string]any `json:"multiplex"`
 		} `json:"outbounds"`
+		Route struct {
+			Rules []map[string]any `json:"rules"`
+		} `json:"route"`
 	}
 	if err := json.Unmarshal(compiled.Configs["edge-a"], &parent); err != nil {
 		t.Fatal(err)
 	}
+	var tcpFound, udpFound bool
 	var parentMultiplex map[string]any
+	var tcpOut, udpOut struct {
+		Server               string
+		ServerPort           int
+		Method               string
+		Password             string
+		Network              string
+		TCPKeepAlive         string
+		TCPKeepAliveInterval string
+		Multiplex            map[string]any
+	}
 	for _, outbound := range parent.Outbounds {
-		if outbound.Type == string(ProtocolShadowsocks) {
-			parentMultiplex = outbound.Multiplex
-			break
+		if outbound.Type != string(ProtocolShadowsocks) {
+			continue
 		}
+		switch outbound.Tag {
+		case linkOutboundTag(link.ID):
+			tcpFound = true
+			parentMultiplex = outbound.Multiplex
+			tcpOut = struct {
+				Server               string
+				ServerPort           int
+				Method               string
+				Password             string
+				Network              string
+				TCPKeepAlive         string
+				TCPKeepAliveInterval string
+				Multiplex            map[string]any
+			}{outbound.Server, outbound.ServerPort, outbound.Method, outbound.Password, outbound.Network, outbound.TCPKeepAlive, outbound.TCPKeepAliveInterval, outbound.Multiplex}
+		case linkUDPOutboundTag(link.ID):
+			udpFound = true
+			udpOut = struct {
+				Server               string
+				ServerPort           int
+				Method               string
+				Password             string
+				Network              string
+				TCPKeepAlive         string
+				TCPKeepAliveInterval string
+				Multiplex            map[string]any
+			}{outbound.Server, outbound.ServerPort, outbound.Method, outbound.Password, outbound.Network, outbound.TCPKeepAlive, outbound.TCPKeepAliveInterval, outbound.Multiplex}
+		}
+	}
+	if !tcpFound || !udpFound {
+		t.Fatalf("expected both TCP smux and companion UDP outbounds, got tcpFound=%v udpFound=%v outbounds=%#v", tcpFound, udpFound, parent.Outbounds)
+	}
+	if tcpOut.Network != "tcp" || tcpOut.TCPKeepAlive != "30s" || tcpOut.TCPKeepAliveInterval != "15s" {
+		t.Fatalf("primary smux outbound = %#v, want network=tcp and tcp_keep_alive=30s/15s", tcpOut)
+	}
+	if udpOut.Network != "udp" || udpOut.Multiplex != nil || udpOut.TCPKeepAlive != "" || udpOut.TCPKeepAliveInterval != "" {
+		t.Fatalf("companion UDP outbound = %#v, want network=udp without multiplex or tcp keepalive", udpOut)
+	}
+	if udpOut.Server != tcpOut.Server || udpOut.ServerPort != tcpOut.ServerPort || udpOut.Method != tcpOut.Method || udpOut.Password != tcpOut.Password {
+		t.Fatalf("companion UDP outbound %#v does not match TCP outbound %#v", udpOut, tcpOut)
 	}
 	if got := parentMultiplex["protocol"]; got != "smux" {
 		t.Fatalf("parent Shadowsocks multiplex protocol = %#v, want smux", got)
 	}
-	if parentMultiplex["max_connections"] != float64(4) || parentMultiplex["min_streams"] != float64(4) {
-		t.Fatalf("parent Shadowsocks multiplex pool = %#v, want max_connections=4 and min_streams=4", parentMultiplex)
+	if parentMultiplex["max_connections"] != float64(32) || parentMultiplex["min_streams"] != float64(1) {
+		t.Fatalf("parent Shadowsocks multiplex pool = %#v, want max_connections=32 and min_streams=1", parentMultiplex)
+	}
+	if _, hasUnsupported := parentMultiplex["only_tcp"]; hasUnsupported {
+		t.Fatalf("parent Shadowsocks multiplex unexpectedly emitted non-sing-box only_tcp field: %#v", parentMultiplex)
+	}
+	var sawUDPFallback, sawTCPFallback bool
+	for _, rule := range parent.Route.Rules {
+		if rule["outbound"] == linkUDPOutboundTag(link.ID) {
+			if nets, ok := rule["network"].([]any); ok && len(nets) == 1 && nets[0] == "udp" {
+				sawUDPFallback = true
+			}
+		}
+		if rule["outbound"] == linkOutboundTag(link.ID) {
+			if nets, ok := rule["network"].([]any); ok && len(nets) == 1 && nets[0] == "tcp" {
+				sawTCPFallback = true
+			}
+		}
+	}
+	if !sawUDPFallback || !sawTCPFallback {
+		t.Fatalf("expected fallback route split into UDP and TCP rules, got %#v", parent.Route.Rules)
 	}
 
 	var child struct {
 		Inbounds []struct {
-			Type      string         `json:"type"`
-			Multiplex map[string]any `json:"multiplex"`
+			Type                 string         `json:"type"`
+			TCPKeepAlive         string         `json:"tcp_keep_alive"`
+			TCPKeepAliveInterval string         `json:"tcp_keep_alive_interval"`
+			Multiplex            map[string]any `json:"multiplex"`
 		} `json:"inbounds"`
 	}
 	if err := json.Unmarshal(compiled.Configs["edge-b"], &child); err != nil {
 		t.Fatal(err)
 	}
 	var childMultiplex map[string]any
+	var childKeepAlive, childKeepAliveInterval string
 	for _, inbound := range child.Inbounds {
 		if inbound.Type == string(ProtocolShadowsocks) {
 			childMultiplex = inbound.Multiplex
+			childKeepAlive = inbound.TCPKeepAlive
+			childKeepAliveInterval = inbound.TCPKeepAliveInterval
 			break
 		}
 	}
+	if childKeepAlive != "30s" || childKeepAliveInterval != "15s" {
+		t.Fatalf("child smux inbound keepalive = %q/%q, want 30s/15s", childKeepAlive, childKeepAliveInterval)
+	}
 	if _, exists := childMultiplex["protocol"]; exists {
 		t.Fatalf("child inbound unexpectedly received outbound-only multiplex protocol: %#v", childMultiplex)
+	}
+	if _, exists := childMultiplex["max_connections"]; exists {
+		t.Fatalf("child inbound unexpectedly received outbound-only max_connections: %#v", childMultiplex)
+	}
+	if _, exists := childMultiplex["min_streams"]; exists {
+		t.Fatalf("child inbound unexpectedly received outbound-only min_streams: %#v", childMultiplex)
+	}
+}
+
+func TestCompileTCPOnlyMultiplexRuleRoutingAndRetroactiveAppliedProfile(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "state.json"), testBuild())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := store.CreateProxyNode(CreateProxyNodeInput{Name: "cinema", RootName: "Root", RootAgent: "edge-a", Entrance: testTLSEndpoint(ProtocolAnyTLS, 443)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	muxEndpoint := Endpoint{
+		Protocol: ProtocolShadowsocks, Listen: "::", ListenPort: 9002, Family: "ipv4", Method: "2022-blake3-aes-128-gcm",
+		Multiplex: &MultiplexConfig{Enabled: true},
+	}
+	geoLink, _, err := store.AddLink(node.ID, AddLinkInput{ParentHopID: node.Entrance.HopID, ChildName: "ExitGeo", ChildAgent: "edge-b", Endpoint: muxEndpoint})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddRule(node.ID, AddRuleInput{LinkID: geoLink.ID, Match: MatchGeosite, Values: []string{"youtube"}}); err != nil {
+		t.Fatal(err)
+	}
+	udpLink, _, err := store.AddLink(node.ID, AddLinkInput{ParentHopID: node.Entrance.HopID, ChildName: "ExitUDP", ChildAgent: "edge-c", Endpoint: muxEndpoint})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddRule(node.ID, AddRuleInput{LinkID: udpLink.ID, Match: MatchNetwork, Values: []string{"udp"}}); err != nil {
+		t.Fatal(err)
+	}
+	tcpLink, _, err := store.AddLink(node.ID, AddLinkInput{ParentHopID: node.Entrance.HopID, ChildName: "ExitTCP", ChildAgent: "edge-d", Endpoint: muxEndpoint})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddRule(node.ID, AddRuleInput{LinkID: tcpLink.ID, Match: MatchNetwork, Values: []string{"tcp"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkTopologyApplied(store.Snapshot().Revision, []string{"edge-a", "edge-b", "edge-c", "edge-d"}); err != nil {
+		t.Fatal(err)
+	}
+
+	resolver := testResolver{
+		"edge-a": "192.0.2.10", "edge-b": "192.0.2.11", "edge-c": "192.0.2.12", "edge-d": "192.0.2.13",
+	}
+	compiled, err := CompileAppliedUsers(store.Snapshot(), resolver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parent struct {
+		Route struct {
+			Rules []map[string]any `json:"rules"`
+		} `json:"route"`
+	}
+	if err := json.Unmarshal(compiled.Configs["edge-a"], &parent); err != nil {
+		t.Fatal(err)
+	}
+	// Rules should contain one sniff action, followed by geo UDP + geo TCP, then
+	// single udp-only rule -> udpLink UDP outbound, then single tcp-only rule -> tcpLink TCP outbound.
+	sniffCount := 0
+	var routed []map[string]any
+	for _, rule := range parent.Route.Rules {
+		if rule["action"] == "sniff" {
+			sniffCount++
+			continue
+		}
+		if rule["action"] == "route" {
+			routed = append(routed, rule)
+		}
+	}
+	if sniffCount != 1 {
+		t.Fatalf("sniffCount = %d, want 1; rules=%#v", sniffCount, parent.Route.Rules)
+	}
+	if len(routed) < 5 {
+		t.Fatalf("expected at least 5 routed rules (geo udp, geo tcp, udp-only, tcp-only, final), got %#v", routed)
+	}
+	if routed[0]["outbound"] != linkUDPOutboundTag(geoLink.ID) || routed[1]["outbound"] != linkOutboundTag(geoLink.ID) {
+		t.Fatalf("geosite smux rule did not split UDP then TCP: %#v", routed[:2])
+	}
+	if routed[2]["outbound"] != linkUDPOutboundTag(udpLink.ID) {
+		t.Fatalf("udp-only rule outbound = %#v, want %q", routed[2]["outbound"], linkUDPOutboundTag(udpLink.ID))
+	}
+	if routed[3]["outbound"] != linkOutboundTag(tcpLink.ID) {
+		t.Fatalf("tcp-only rule outbound = %#v, want %q", routed[3]["outbound"], linkOutboundTag(tcpLink.ID))
+	}
+	// Ensure no extra TCP rule was emitted for udpLink or extra UDP rule for tcpLink.
+	for _, rule := range routed {
+		if rule["outbound"] == linkOutboundTag(udpLink.ID) {
+			t.Fatalf("udp-only rule unexpectedly routed to TCP smux outbound: %#v", rule)
+		}
+		if rule["outbound"] == linkUDPOutboundTag(tcpLink.ID) {
+			t.Fatalf("tcp-only rule unexpectedly routed to UDP outbound: %#v", rule)
+		}
+	}
+	// Latency monitor should see only the 3 primary tp-out-* tags, not companion tp-udp-out-* tags.
+	targets, err := singbox.ParseLinkLatencyTargets(compiled.Configs["edge-a"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 3 {
+		t.Fatalf("ParseLinkLatencyTargets count = %d, want 3 (no duplicate UDP targets): %#v", len(targets), targets)
 	}
 }
 
@@ -1222,6 +1415,8 @@ func TestSharedShadowsocksListenerEnablesMuxForOnlyRequestingLinks(t *testing.T)
 		} `json:"inbounds"`
 		Outbounds []struct {
 			Type      string         `json:"type"`
+			Tag       string         `json:"tag"`
+			Network   string         `json:"network"`
 			Multiplex map[string]any `json:"multiplex"`
 		} `json:"outbounds"`
 	}
@@ -1240,17 +1435,29 @@ func TestSharedShadowsocksListenerEnablesMuxForOnlyRequestingLinks(t *testing.T)
 	for agentID, wantMux := range map[string]bool{"edge-plain": false, "edge-mux": true} {
 		config := decode(agentID)
 		var outboundMux map[string]any
+		var ssCount int
+		var sawUDPCompanion bool
 		for _, outbound := range config.Outbounds {
 			if outbound.Type == string(ProtocolShadowsocks) {
-				outboundMux = outbound.Multiplex
-				break
+				ssCount++
+				if strings.HasPrefix(outbound.Tag, "tp-udp-out-") {
+					sawUDPCompanion = outbound.Network == "udp" && outbound.Multiplex == nil
+				} else {
+					outboundMux = outbound.Multiplex
+				}
 			}
 		}
-		if wantMux && (outboundMux["protocol"] != "smux" || outboundMux["max_connections"] != float64(4) || outboundMux["min_streams"] != float64(4)) {
-			t.Fatalf("%s mux outbound = %#v, want smux with the managed 4/4 pool", agentID, outboundMux)
-		}
-		if !wantMux && outboundMux != nil {
-			t.Fatalf("%s plain outbound unexpectedly uses mux: %#v", agentID, outboundMux)
+		if wantMux {
+			if outboundMux["protocol"] != "smux" || outboundMux["max_connections"] != float64(32) || outboundMux["min_streams"] != float64(1) {
+				t.Fatalf("%s mux outbound = %#v, want smux with max_connections=32 and min_streams=1", agentID, outboundMux)
+			}
+			if !sawUDPCompanion || ssCount != 2 {
+				t.Fatalf("%s expected TCP smux + companion UDP outbound, got ssCount=%d sawUDPCompanion=%v", agentID, ssCount, sawUDPCompanion)
+			}
+		} else {
+			if outboundMux != nil || sawUDPCompanion || ssCount != 1 {
+				t.Fatalf("%s plain outbound unexpectedly uses mux or UDP split: mux=%#v ssCount=%d", agentID, outboundMux, ssCount)
+			}
 		}
 	}
 
