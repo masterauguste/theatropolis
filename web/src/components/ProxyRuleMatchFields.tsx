@@ -1,7 +1,25 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { fetchRuleSetCatalog } from "../api/client";
 import { useApp } from "../context/AppContext";
-import { SelectBox } from "./SelectBox";
+import { SelectBox, type SelectOption } from "./SelectBox";
+
+const PROTOCOL_OPTIONS: SelectOption[] = [
+  { value: "http", label: "HTTP", detail: "TCP" },
+  { value: "tls", label: "TLS", detail: "TCP" },
+  { value: "quic", label: "QUIC", detail: "UDP" },
+  { value: "bittorrent", label: "BitTorrent", detail: "TCP / UDP" },
+  { value: "dns", label: "DNS", detail: "TCP / UDP" },
+  { value: "stun", label: "STUN", detail: "UDP" },
+  { value: "dtls", label: "DTLS", detail: "UDP" },
+  { value: "ssh", label: "SSH", detail: "TCP" },
+  { value: "rdp", label: "RDP", detail: "TCP" },
+  { value: "ntp", label: "NTP", detail: "UDP" },
+];
+
+const NETWORK_OPTIONS: SelectOption[] = [
+  { value: "tcp", label: "TCP" },
+  { value: "udp", label: "UDP" },
+];
 
 interface ProxyRuleMatchFieldsProps {
   match: string;
@@ -22,6 +40,7 @@ export const ProxyRuleMatchFields: React.FC<ProxyRuleMatchFieldsProps> = ({
 }) => {
   const { t } = useApp();
   const kind = match === "geosite" || match === "geoip" ? match : "";
+  const isStaticSelect = match === "protocol" || match === "network";
   const [catalogOptions, setCatalogOptions] = useState<string[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState("");
@@ -58,11 +77,11 @@ export const ProxyRuleMatchFields: React.FC<ProxyRuleMatchFieldsProps> = ({
     { value: "ip_cidr", label: t("IP / CIDR") },
     { value: "geosite", label: "Geosite" },
     { value: "geoip", label: "GeoIP" },
-    { value: "network", label: t("Network") },
+    { value: "network", label: t("Transport Protocol") },
   ];
 
   const ruleSetSelectOptions = (() => {
-    const items: { value: string; label: string; disabled?: boolean }[] = [
+    const items: SelectOption[] = [
       {
         value: "",
         label: kind === "geosite" ? t("Select a Geosite rule set") : t("Select a GeoIP rule set"),
@@ -74,6 +93,30 @@ export const ProxyRuleMatchFields: React.FC<ProxyRuleMatchFieldsProps> = ({
     }
     for (const opt of catalogOptions) {
       items.push({ value: opt, label: opt });
+    }
+    return items;
+  })();
+
+  const normalizedStaticValue = isStaticSelect ? values.trim().toLowerCase() : values;
+  const staticBaseOptions = match === "protocol" ? PROTOCOL_OPTIONS : NETWORK_OPTIONS;
+  const staticSelectValue =
+    isStaticSelect && staticBaseOptions.some((opt) => opt.value === normalizedStaticValue)
+      ? normalizedStaticValue
+      : values;
+
+  const staticSelectOptions = (() => {
+    const items: SelectOption[] = [
+      {
+        value: "",
+        label: match === "protocol" ? t("Select a protocol") : t("Select a transport protocol"),
+        disabled: true,
+      },
+    ];
+    if (staticSelectValue && !staticBaseOptions.some((opt) => opt.value === staticSelectValue)) {
+      items.push({ value: staticSelectValue, label: staticSelectValue.replaceAll("\n", ", ") });
+    }
+    for (const opt of staticBaseOptions) {
+      items.push(opt);
     }
     return items;
   })();
@@ -90,13 +133,27 @@ export const ProxyRuleMatchFields: React.FC<ProxyRuleMatchFieldsProps> = ({
             onMatchChange(nextMatch);
             if (nextMatch === "none" || (nextKind && nextKind !== kind)) {
               onValuesChange("");
+              return;
+            }
+            if (nextMatch === "protocol") {
+              const normalized = values.trim().toLowerCase();
+              onValuesChange(PROTOCOL_OPTIONS.some((opt) => opt.value === normalized) ? normalized : "");
+              return;
+            }
+            if (nextMatch === "network") {
+              const normalized = values.trim().toLowerCase();
+              onValuesChange(NETWORK_OPTIONS.some((opt) => opt.value === normalized) ? normalized : "");
+              return;
+            }
+            if (isStaticSelect || kind) {
+              onValuesChange("");
             }
           }}
           options={matchOptions}
         />
       </label>
 
-      {match !== "none" && !kind && (
+      {match !== "none" && !kind && !isStaticSelect && (
         <label className="field">
           <span>{t("Value")}</span>
           <input
@@ -113,11 +170,7 @@ export const ProxyRuleMatchFields: React.FC<ProxyRuleMatchFieldsProps> = ({
                       ? "^.*\\.example\\.com$"
                       : match === "ip_cidr"
                         ? "10.0.0.0/8"
-                        : match === "protocol"
-                          ? "tls"
-                          : match === "network"
-                            ? "tcp"
-                            : t("Single match value")
+                        : t("Single match value")
             }
             value={values}
             onChange={(e) => onValuesChange(e.target.value)}
@@ -127,10 +180,23 @@ export const ProxyRuleMatchFields: React.FC<ProxyRuleMatchFieldsProps> = ({
         </label>
       )}
 
+      {isStaticSelect && (
+        <label className="field">
+          <span>{match === "protocol" ? t("Protocol") : t("Transport Protocol")}</span>
+          <SelectBox
+            searchable
+            value={staticSelectValue}
+            onChange={onValuesChange}
+            options={staticSelectOptions}
+          />
+        </label>
+      )}
+
       {kind && (
         <label className="field">
           <span>{kind === "geosite" ? "Geosite" : "GeoIP"}</span>
           <SelectBox
+            searchable
             value={values}
             onChange={onValuesChange}
             options={ruleSetSelectOptions}

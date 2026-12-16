@@ -597,7 +597,7 @@ const RuleEditorModal: React.FC<RuleModalProps> = ({ open, rule, targets, onClos
     { value: "geoip", label: "GeoIP" },
     { value: "destination_port", label: t("Destination port") },
     { value: "source_port", label: t("Source port") },
-    { value: "network", label: t("Network") },
+    { value: "network", label: t("Transport Protocol") },
     { value: "process_name", label: t("Process name") },
   ];
 
@@ -609,6 +609,30 @@ const RuleEditorModal: React.FC<RuleModalProps> = ({ open, rule, targets, onClos
       detail: t(opt.Kind),
     })),
   ];
+
+  const networkBaseOptions = useMemo(
+    () => [
+      { value: "tcp", label: "TCP" },
+      { value: "udp", label: "UDP" },
+    ],
+    [],
+  );
+
+  const networkSelectValue = useMemo(() => {
+    const normalized = values.trim().toLowerCase();
+    return normalized === "tcp" || normalized === "udp" ? normalized : values;
+  }, [values]);
+
+  const networkSelectOptions = useMemo(() => {
+    const items: { value: string; label: string; disabled?: boolean }[] = [
+      { value: "", label: t("Select a transport protocol"), disabled: true },
+    ];
+    if (networkSelectValue && !networkBaseOptions.some((opt) => opt.value === networkSelectValue)) {
+      items.push({ value: networkSelectValue, label: networkSelectValue.replaceAll("\n", ", ") });
+    }
+    for (const opt of networkBaseOptions) items.push(opt);
+    return items;
+  }, [networkBaseOptions, networkSelectValue, t]);
 
   const ruleSetSelectOptions = useMemo(() => {
     const items: { value: string; label: string; disabled?: boolean }[] = [
@@ -658,7 +682,10 @@ const RuleEditorModal: React.FC<RuleModalProps> = ({ open, rule, targets, onClos
                     setNoResolve(true);
                     if (action === "proxy") setAction("direct");
                   }
-                } else if (match === "ip_is_private") {
+                } else if (nextMatch === "network") {
+                  const normalized = values.trim().toLowerCase();
+                  setValues(normalized === "tcp" || normalized === "udp" ? normalized : "");
+                } else if (match === "ip_is_private" || match === "network" || kind) {
                   setValues("");
                 }
               }}
@@ -670,6 +697,16 @@ const RuleEditorModal: React.FC<RuleModalProps> = ({ open, rule, targets, onClos
             <p className="form-help">
               {t("Matches private and local network IP addresses (RFC 1918, loopback, link-local, and IPv6 ULA).")}
             </p>
+          ) : match === "network" ? (
+            <label className="field">
+              <span>{t("Transport Protocol")}</span>
+              <SelectBox
+                searchable
+                value={networkSelectValue}
+                onChange={updateValues}
+                options={networkSelectOptions}
+              />
+            </label>
           ) : !kind ? (
             <label className="field">
               <span>{t("Values")}</span>

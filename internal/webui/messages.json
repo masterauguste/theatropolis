@@ -1984,8 +1984,8 @@
     "zh-CN": "需要处理"
   },
   "Network": {
-    "en": "Network",
-    "zh-CN": "网络"
+    "en": "Transport Protocol",
+    "zh-CN": "传输协议"
   },
   "Network & Domains": {
     "en": "Network & Domains",
@@ -3187,6 +3187,14 @@
     "en": "Select a Geosite rule set",
     "zh-CN": "请选择 Geosite 规则集"
   },
+  "Select a protocol": {
+    "en": "Select a protocol",
+    "zh-CN": "请选择协议"
+  },
+  "Select a transport protocol": {
+    "en": "Select a transport protocol",
+    "zh-CN": "请选择传输协议"
+  },
   "Select a destination": {
     "en": "Select a destination",
     "zh-CN": "请选择目标服务器"
@@ -3862,6 +3870,10 @@
   "Transport": {
     "en": "Transport",
     "zh-CN": "传输"
+  },
+  "Transport Protocol": {
+    "en": "Transport Protocol",
+    "zh-CN": "传输协议"
   },
   "Try again": {
     "en": "Try again",
