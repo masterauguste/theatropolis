@@ -97,6 +97,15 @@ func (r *AddressReporter) Addresses() (v4, v6 []string) {
 	return if4, if6
 }
 
+// InterfaceAddresses returns globally routable addresses paired with their host
+// interface names. When tests inject a flat Source function, it returns nil.
+func (r *AddressReporter) InterfaceAddresses() []InterfaceAddress {
+	if r.Source != nil {
+		return nil
+	}
+	return SystemInterfaceAddresses()
+}
+
 // Probe queries the family's echo endpoints in order and returns the first
 // validated public address. It runs only on explicit master command and
 // respects ctx cancellation between and during endpoint attempts.

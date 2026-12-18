@@ -275,6 +275,7 @@ func (r *Runner) runControlSession(
 		control.CapabilityAddressProbe,
 	)
 	hello.ReportedAddresses = collectReportedAddresses()
+	hello.ReportedInterfaceAddresses = collectReportedInterfaceAddresses()
 	if err := stream.Send(&controlv1.AgentFrame{
 		Sequence: agentSequence,
 		Payload: &controlv1.AgentFrame_Hello{
@@ -708,9 +709,10 @@ func (r *Runner) runControlSession(
 				Sequence: agentSequence,
 				Payload: &controlv1.AgentFrame_Heartbeat{
 					Heartbeat: &controlv1.AgentHeartbeat{
-						ObservedAtUnix:    r.now().Unix(),
-						SingBoxVersion:    r.SingBoxVersion,
-						ReportedAddresses: append(v4, v6...),
+						ObservedAtUnix:             r.now().Unix(),
+						SingBoxVersion:             r.SingBoxVersion,
+						ReportedAddresses:          append(v4, v6...),
+						ReportedInterfaceAddresses: collectReportedInterfaceAddresses(),
 					},
 				},
 			}); err != nil {
@@ -858,6 +860,21 @@ const maxProbeErrorBytes = 256
 func collectReportedAddresses() []string {
 	v4, v6 := reportedAddresses.Addresses()
 	return append(v4, v6...)
+}
+
+func collectReportedInterfaceAddresses() []*controlv1.ReportedInterfaceAddress {
+	entries := reportedAddresses.InterfaceAddresses()
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]*controlv1.ReportedInterfaceAddress, 0, len(entries))
+	for _, entry := range entries {
+		out = append(out, &controlv1.ReportedInterfaceAddress{
+			InterfaceName: entry.Interface,
+			Address:       entry.Address,
+		})
+	}
+	return out
 }
 
 // probeFamilyIs6 maps a ProbeAddresses family string to the probe's boolean

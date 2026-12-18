@@ -210,11 +210,11 @@ func (s *Server) propagateToAgent(ctx context.Context, reason, agentID string) {
 // syncPoolAddresses persists an agent's reported addresses into the pool
 // registry and propagates to dependents when they changed. Called from the
 // hello and heartbeat paths with already-sanitized addresses.
-func (s *Server) syncPoolAddresses(ctx context.Context, agentID string, v4, v6 []string) {
+func (s *Server) syncPoolAddresses(ctx context.Context, agentID string, v4, v6 []string, interfaces map[string]string) {
 	if s.poolRegistry == nil {
 		return
 	}
-	changed, err := s.poolRegistry.SetReported(agentID, v4, v6)
+	changed, err := s.poolRegistry.SetReportedWithInterfaces(agentID, v4, v6, interfaces)
 	if err != nil {
 		s.Logger.Error(
 			"outbound pool address persistence failed",

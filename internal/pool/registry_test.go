@@ -1268,3 +1268,169 @@ func TestSetProbedReflectedPersistsBindingsAndTranslatesBindAddress(t *testing.T
 		t.Fatalf("reloaded BindAddress(203.0.113.3) = %q, want 10.0.0.12", got)
 	}
 }
+
+func TestResolvePinnedAddressTracksNATRemapAndFallback(t *testing.T) {
+	registry, path := openTestRegistry(t)
+	if _, err := registry.SetReported("edge-direct", []string{"203.0.113.10", "203.0.113.11"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	res := registry.ResolvePinnedAddress("edge-direct", "203.0.113.11")
+	if !res.Known || !res.Available || res.Remapped || res.PublicIP != "203.0.113.11" || res.BindIP != "203.0.113.11" {
+		t.Fatalf("direct present = %+v", res)
+	}
+	// Unreported IPv6 family stays Known=false / Available=true so startup doesn't drop pins.
+	v6Unknown := registry.ResolvePinnedAddress("edge-direct", "2001:db8::99")
+	if v6Unknown.Known || !v6Unknown.Available {
+		t.Fatalf("unreported family = %+v, want Known=false Available=true", v6Unknown)
+	}
+	// Remove 203.0.113.11 from direct server.
+	if _, err := registry.SetReported("edge-direct", []string{"203.0.113.10"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	gone := registry.ResolvePinnedAddress("edge-direct", "203.0.113.11")
+	if !gone.Known || gone.Available {
+		t.Fatalf("direct removed = %+v, want Known=true Available=false", gone)
+	}
+
+	// 1:1 NAT (OCI-style) server: two local private IPs reflected to public IPs.
+	if _, err := registry.SetProbedReflected("edge-oci", FamilyIPv4, []ReflectedAddress{
+		{Public: "203.0.113.1", Local: "10.0.0.10"},
+		{Public: "203.0.113.2", Local: "10.0.0.11"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Public IP of 10.0.0.11 rotates to 198.51.100.99; local NAT IP 10.0.0.11 stays alive.
+	if _, err := registry.SetProbedReflected("edge-oci", FamilyIPv4, []ReflectedAddress{
+		{Public: "203.0.113.1", Local: "10.0.0.10"},
+		{Public: "198.51.100.99", Local: "10.0.0.11"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	remapped := registry.ResolvePinnedAddress("edge-oci", "203.0.113.2")
+	if !remapped.Known || !remapped.Available || !remapped.Remapped || remapped.PublicIP != "198.51.100.99" || remapped.BindIP != "10.0.0.11" {
+		t.Fatalf("remapped NAT = %+v, want PublicIP=198.51.100.99 BindIP=10.0.0.11 Remapped=true", remapped)
+	}
+	if got := registry.BindAddress("edge-oci", "203.0.113.2"); got != "10.0.0.11" {
+		t.Fatalf("BindAddress(remapped) = %q, want 10.0.0.11", got)
+	}
+
+	// Alias persists across reload and survives a second public IP rotation on 10.0.0.11.
+	reloaded := reopenTestRegistry(t, path)
+	if _, err := reloaded.SetProbedReflected("edge-oci", FamilyIPv4, []ReflectedAddress{
+		{Public: "203.0.113.1", Local: "10.0.0.10"},
+		{Public: "192.0.2.55", Local: "10.0.0.11"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	remapped2 := reloaded.ResolvePinnedAddress("edge-oci", "203.0.113.2")
+	if !remapped2.Available || !remapped2.Remapped || remapped2.PublicIP != "192.0.2.55" || remapped2.BindIP != "10.0.0.11" {
+		t.Fatalf("second rotation = %+v, want PublicIP=192.0.2.55 BindIP=10.0.0.11", remapped2)
+	}
+
+	// Removing local NAT IP 10.0.0.11 entirely invalidates the alias so callers fall back.
+	if _, err := reloaded.SetProbedReflected("edge-oci", FamilyIPv4, []ReflectedAddress{
+		{Public: "203.0.113.1", Local: "10.0.0.10"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	natGone := reloaded.ResolvePinnedAddress("edge-oci", "203.0.113.2")
+	if !natGone.Known || natGone.Available {
+		t.Fatalf("removed NAT IP = %+v, want Known=true Available=false", natGone)
+	}
+}
+
+func TestResolvePinnedAddressFollowsDirectInterfaceRenumbering(t *testing.T) {
+	registry, path := openTestRegistry(t)
+	if _, err := registry.SetReportedWithInterfaces(
+		"edge-multi",
+		[]string{"203.0.113.10", "203.0.113.20"},
+		[]string{"2001:db8:1::10", "2001:db8:2::20"},
+		map[string]string{
+			"203.0.113.10":   "eth0",
+			"203.0.113.20":   "eth1",
+			"2001:db8:1::10": "eth0",
+			"2001:db8:2::20": "eth1",
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simultaneous renumbering on both eth0 and eth1: each pinned IP follows its own interface.
+	if _, err := registry.SetReportedWithInterfaces(
+		"edge-multi",
+		[]string{"203.0.113.50", "198.51.100.60"},
+		[]string{"2001:db8:1::50", "2001:db8:2::60"},
+		map[string]string{
+			"203.0.113.50":   "eth0",
+			"198.51.100.60":  "eth1",
+			"2001:db8:1::50": "eth0",
+			"2001:db8:2::60": "eth1",
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	resEth0 := registry.ResolvePinnedAddress("edge-multi", "203.0.113.10")
+	if !resEth0.Available || !resEth0.Remapped || resEth0.PublicIP != "203.0.113.50" || resEth0.BindIP != "203.0.113.50" {
+		t.Fatalf("eth0 v4 remap = %+v, want 203.0.113.50", resEth0)
+	}
+	resEth1 := registry.ResolvePinnedAddress("edge-multi", "203.0.113.20")
+	if !resEth1.Available || !resEth1.Remapped || resEth1.PublicIP != "198.51.100.60" || resEth1.BindIP != "198.51.100.60" {
+		t.Fatalf("eth1 v4 remap = %+v, want 198.51.100.60", resEth1)
+	}
+	resEth1V6 := registry.ResolvePinnedAddress("edge-multi", "2001:db8:2::20")
+	if !resEth1V6.Available || !resEth1V6.Remapped || resEth1V6.PublicIP != "2001:db8:2::60" || resEth1V6.BindIP != "2001:db8:2::60" {
+		t.Fatalf("eth1 v6 remap = %+v, want 2001:db8:2::60", resEth1V6)
+	}
+
+	// Reload from disk and verify chained second rotation on eth1.
+	reloaded := reopenTestRegistry(t, path)
+	if _, err := reloaded.SetReportedWithInterfaces(
+		"edge-multi",
+		[]string{"203.0.113.50", "192.0.2.77"},
+		[]string{"2001:db8:1::50", "2001:db8:2::60"},
+		map[string]string{
+			"203.0.113.50":   "eth0",
+			"192.0.2.77":     "eth1",
+			"2001:db8:1::50": "eth0",
+			"2001:db8:2::60": "eth1",
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	resEth1Chained := reloaded.ResolvePinnedAddress("edge-multi", "203.0.113.20")
+	if !resEth1Chained.Available || !resEth1Chained.Remapped || resEth1Chained.PublicIP != "192.0.2.77" {
+		t.Fatalf("eth1 chained remap = %+v, want 192.0.2.77", resEth1Chained)
+	}
+
+	// Cross-interface guard: eth1 loses 192.0.2.77 while a different interface eth2 gains 198.51.100.99.
+	// eth1's pin must NOT jump onto eth2; it must become unavailable so callers fall back cleanly.
+	if _, err := reloaded.SetReportedWithInterfaces(
+		"edge-multi",
+		[]string{"203.0.113.50", "198.51.100.99"},
+		[]string{"2001:db8:1::50", "2001:db8:2::60"},
+		map[string]string{
+			"203.0.113.50":   "eth0",
+			"198.51.100.99":  "eth2",
+			"2001:db8:1::50": "eth0",
+			"2001:db8:2::60": "eth1",
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
+	crossIface := reloaded.ResolvePinnedAddress("edge-multi", "203.0.113.20")
+	if !crossIface.Known || crossIface.Available {
+		t.Fatalf("cross-interface removal = %+v, want Known=true Available=false", crossIface)
+	}
+
+	// Legacy agent (no interface names): single 1-to-1 replacement still heals cleanly.
+	if _, err := reloaded.SetReported("edge-legacy", []string{"203.0.113.1", "203.0.113.2"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reloaded.SetReported("edge-legacy", []string{"203.0.113.1", "198.51.100.2"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	legacyRes := reloaded.ResolvePinnedAddress("edge-legacy", "203.0.113.2")
+	if !legacyRes.Available || !legacyRes.Remapped || legacyRes.PublicIP != "198.51.100.2" {
+		t.Fatalf("legacy 1-to-1 remap = %+v, want 198.51.100.2", legacyRes)
+	}
+}

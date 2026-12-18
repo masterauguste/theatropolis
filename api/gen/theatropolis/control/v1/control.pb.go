@@ -1334,6 +1334,58 @@ func (x *MasterMigrationReport) GetErrorCode() string {
 	return ""
 }
 
+type ReportedInterfaceAddress struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InterfaceName string                 `protobuf:"bytes,1,opt,name=interface_name,json=interfaceName,proto3" json:"interface_name,omitempty"`
+	Address       string                 `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportedInterfaceAddress) Reset() {
+	*x = ReportedInterfaceAddress{}
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportedInterfaceAddress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportedInterfaceAddress) ProtoMessage() {}
+
+func (x *ReportedInterfaceAddress) ProtoReflect() protoreflect.Message {
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportedInterfaceAddress.ProtoReflect.Descriptor instead.
+func (*ReportedInterfaceAddress) Descriptor() ([]byte, []int) {
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ReportedInterfaceAddress) GetInterfaceName() string {
+	if x != nil {
+		return x.InterfaceName
+	}
+	return ""
+}
+
+func (x *ReportedInterfaceAddress) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
 type AgentHello struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	ProtocolVersion uint32                 `protobuf:"varint,2,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
@@ -1347,14 +1399,17 @@ type AgentHello struct {
 	ReportedAddresses []string `protobuf:"bytes,8,rep,name=reported_addresses,json=reportedAddresses,proto3" json:"reported_addresses,omitempty"`
 	// The master resolves this enrolled key to its private server record. It is
 	// not a user-facing identifier and possession is proven by the challenge.
-	PublicKey     []byte `protobuf:"bytes,9,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PublicKey []byte `protobuf:"bytes,9,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	// Same global-unicast addresses paired with their host interface name so the
+	// master can follow direct-IP renumbering on the same interface.
+	ReportedInterfaceAddresses []*ReportedInterfaceAddress `protobuf:"bytes,10,rep,name=reported_interface_addresses,json=reportedInterfaceAddresses,proto3" json:"reported_interface_addresses,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *AgentHello) Reset() {
 	*x = AgentHello{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[8]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1366,7 +1421,7 @@ func (x *AgentHello) String() string {
 func (*AgentHello) ProtoMessage() {}
 
 func (x *AgentHello) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[8]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1379,7 +1434,7 @@ func (x *AgentHello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentHello.ProtoReflect.Descriptor instead.
 func (*AgentHello) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{8}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *AgentHello) GetProtocolVersion() uint32 {
@@ -1438,6 +1493,13 @@ func (x *AgentHello) GetPublicKey() []byte {
 	return nil
 }
 
+func (x *AgentHello) GetReportedInterfaceAddresses() []*ReportedInterfaceAddress {
+	if x != nil {
+		return x.ReportedInterfaceAddresses
+	}
+	return nil
+}
+
 type AgentChallenge struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Nonce         []byte                 `protobuf:"bytes,1,opt,name=nonce,proto3" json:"nonce,omitempty"`
@@ -1448,7 +1510,7 @@ type AgentChallenge struct {
 
 func (x *AgentChallenge) Reset() {
 	*x = AgentChallenge{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[9]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1460,7 +1522,7 @@ func (x *AgentChallenge) String() string {
 func (*AgentChallenge) ProtoMessage() {}
 
 func (x *AgentChallenge) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[9]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1473,7 +1535,7 @@ func (x *AgentChallenge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentChallenge.ProtoReflect.Descriptor instead.
 func (*AgentChallenge) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{9}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *AgentChallenge) GetNonce() []byte {
@@ -1499,7 +1561,7 @@ type AgentProof struct {
 
 func (x *AgentProof) Reset() {
 	*x = AgentProof{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[10]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1511,7 +1573,7 @@ func (x *AgentProof) String() string {
 func (*AgentProof) ProtoMessage() {}
 
 func (x *AgentProof) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[10]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1524,7 +1586,7 @@ func (x *AgentProof) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentProof.ProtoReflect.Descriptor instead.
 func (*AgentProof) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{10}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AgentProof) GetSignature() []byte {
@@ -1549,7 +1611,7 @@ type AuthenticationResult struct {
 
 func (x *AuthenticationResult) Reset() {
 	*x = AuthenticationResult{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[11]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1561,7 +1623,7 @@ func (x *AuthenticationResult) String() string {
 func (*AuthenticationResult) ProtoMessage() {}
 
 func (x *AuthenticationResult) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[11]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1574,7 +1636,7 @@ func (x *AuthenticationResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticationResult.ProtoReflect.Descriptor instead.
 func (*AuthenticationResult) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{11}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AuthenticationResult) GetAuthenticated() bool {
@@ -1606,13 +1668,15 @@ type AgentHeartbeat struct {
 	// Current global-unicast interface addresses, same encoding as in
 	// AgentHello; refreshed on every heartbeat.
 	ReportedAddresses []string `protobuf:"bytes,4,rep,name=reported_addresses,json=reportedAddresses,proto3" json:"reported_addresses,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Same global-unicast addresses paired with their host interface name.
+	ReportedInterfaceAddresses []*ReportedInterfaceAddress `protobuf:"bytes,5,rep,name=reported_interface_addresses,json=reportedInterfaceAddresses,proto3" json:"reported_interface_addresses,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *AgentHeartbeat) Reset() {
 	*x = AgentHeartbeat{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[12]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1624,7 +1688,7 @@ func (x *AgentHeartbeat) String() string {
 func (*AgentHeartbeat) ProtoMessage() {}
 
 func (x *AgentHeartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[12]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1637,7 +1701,7 @@ func (x *AgentHeartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentHeartbeat.ProtoReflect.Descriptor instead.
 func (*AgentHeartbeat) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{12}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AgentHeartbeat) GetObservedAtUnix() int64 {
@@ -1668,6 +1732,13 @@ func (x *AgentHeartbeat) GetReportedAddresses() []string {
 	return nil
 }
 
+func (x *AgentHeartbeat) GetReportedInterfaceAddresses() []*ReportedInterfaceAddress {
+	if x != nil {
+		return x.ReportedInterfaceAddresses
+	}
+	return nil
+}
+
 type ValidateConfigCommand struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	DeploymentId   string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
@@ -1681,7 +1752,7 @@ type ValidateConfigCommand struct {
 
 func (x *ValidateConfigCommand) Reset() {
 	*x = ValidateConfigCommand{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[13]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1693,7 +1764,7 @@ func (x *ValidateConfigCommand) String() string {
 func (*ValidateConfigCommand) ProtoMessage() {}
 
 func (x *ValidateConfigCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[13]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1706,7 +1777,7 @@ func (x *ValidateConfigCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateConfigCommand.ProtoReflect.Descriptor instead.
 func (*ValidateConfigCommand) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{13}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ValidateConfigCommand) GetDeploymentId() string {
@@ -1759,7 +1830,7 @@ type ConfigValidationReport struct {
 
 func (x *ConfigValidationReport) Reset() {
 	*x = ConfigValidationReport{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[14]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1771,7 +1842,7 @@ func (x *ConfigValidationReport) String() string {
 func (*ConfigValidationReport) ProtoMessage() {}
 
 func (x *ConfigValidationReport) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[14]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1784,7 +1855,7 @@ func (x *ConfigValidationReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigValidationReport.ProtoReflect.Descriptor instead.
 func (*ConfigValidationReport) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{14}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ConfigValidationReport) GetDeploymentId() string {
@@ -1849,7 +1920,7 @@ type DeployConfigCommand struct {
 
 func (x *DeployConfigCommand) Reset() {
 	*x = DeployConfigCommand{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[15]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1861,7 +1932,7 @@ func (x *DeployConfigCommand) String() string {
 func (*DeployConfigCommand) ProtoMessage() {}
 
 func (x *DeployConfigCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[15]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1874,7 +1945,7 @@ func (x *DeployConfigCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeployConfigCommand.ProtoReflect.Descriptor instead.
 func (*DeployConfigCommand) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{15}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DeployConfigCommand) GetDeploymentId() string {
@@ -1927,7 +1998,7 @@ type ConfigDeploymentReport struct {
 
 func (x *ConfigDeploymentReport) Reset() {
 	*x = ConfigDeploymentReport{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[16]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1939,7 +2010,7 @@ func (x *ConfigDeploymentReport) String() string {
 func (*ConfigDeploymentReport) ProtoMessage() {}
 
 func (x *ConfigDeploymentReport) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[16]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1952,7 +2023,7 @@ func (x *ConfigDeploymentReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigDeploymentReport.ProtoReflect.Descriptor instead.
 func (*ConfigDeploymentReport) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{16}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ConfigDeploymentReport) GetDeploymentId() string {
@@ -2016,7 +2087,7 @@ type ConfigRuntimeReport struct {
 
 func (x *ConfigRuntimeReport) Reset() {
 	*x = ConfigRuntimeReport{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[17]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2028,7 +2099,7 @@ func (x *ConfigRuntimeReport) String() string {
 func (*ConfigRuntimeReport) ProtoMessage() {}
 
 func (x *ConfigRuntimeReport) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[17]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2041,7 +2112,7 @@ func (x *ConfigRuntimeReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigRuntimeReport.ProtoReflect.Descriptor instead.
 func (*ConfigRuntimeReport) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{17}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ConfigRuntimeReport) GetConfigSha256() []byte {
@@ -2082,7 +2153,7 @@ type AgentUpdateCommand struct {
 
 func (x *AgentUpdateCommand) Reset() {
 	*x = AgentUpdateCommand{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[18]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2094,7 +2165,7 @@ func (x *AgentUpdateCommand) String() string {
 func (*AgentUpdateCommand) ProtoMessage() {}
 
 func (x *AgentUpdateCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[18]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2107,7 +2178,7 @@ func (x *AgentUpdateCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentUpdateCommand.ProtoReflect.Descriptor instead.
 func (*AgentUpdateCommand) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{18}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *AgentUpdateCommand) GetRequestId() string {
@@ -2138,7 +2209,7 @@ type AgentUpdateReport struct {
 
 func (x *AgentUpdateReport) Reset() {
 	*x = AgentUpdateReport{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[19]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2150,7 +2221,7 @@ func (x *AgentUpdateReport) String() string {
 func (*AgentUpdateReport) ProtoMessage() {}
 
 func (x *AgentUpdateReport) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[19]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2163,7 +2234,7 @@ func (x *AgentUpdateReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentUpdateReport.ProtoReflect.Descriptor instead.
 func (*AgentUpdateReport) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{19}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AgentUpdateReport) GetRequestId() string {
@@ -2218,7 +2289,7 @@ type SingBoxUpdateCommand struct {
 
 func (x *SingBoxUpdateCommand) Reset() {
 	*x = SingBoxUpdateCommand{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[20]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2230,7 +2301,7 @@ func (x *SingBoxUpdateCommand) String() string {
 func (*SingBoxUpdateCommand) ProtoMessage() {}
 
 func (x *SingBoxUpdateCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[20]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2243,7 +2314,7 @@ func (x *SingBoxUpdateCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SingBoxUpdateCommand.ProtoReflect.Descriptor instead.
 func (*SingBoxUpdateCommand) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{20}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *SingBoxUpdateCommand) GetRequestId() string {
@@ -2274,7 +2345,7 @@ type SingBoxUpdateReport struct {
 
 func (x *SingBoxUpdateReport) Reset() {
 	*x = SingBoxUpdateReport{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[21]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2286,7 +2357,7 @@ func (x *SingBoxUpdateReport) String() string {
 func (*SingBoxUpdateReport) ProtoMessage() {}
 
 func (x *SingBoxUpdateReport) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[21]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2299,7 +2370,7 @@ func (x *SingBoxUpdateReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SingBoxUpdateReport.ProtoReflect.Descriptor instead.
 func (*SingBoxUpdateReport) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{21}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SingBoxUpdateReport) GetRequestId() string {
@@ -2354,7 +2425,7 @@ type ProbeAddresses struct {
 
 func (x *ProbeAddresses) Reset() {
 	*x = ProbeAddresses{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[22]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2366,7 +2437,7 @@ func (x *ProbeAddresses) String() string {
 func (*ProbeAddresses) ProtoMessage() {}
 
 func (x *ProbeAddresses) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[22]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2379,7 +2450,7 @@ func (x *ProbeAddresses) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeAddresses.ProtoReflect.Descriptor instead.
 func (*ProbeAddresses) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{22}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ProbeAddresses) GetFamily() string {
@@ -2401,7 +2472,7 @@ type ReflectedAddress struct {
 
 func (x *ReflectedAddress) Reset() {
 	*x = ReflectedAddress{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[23]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2413,7 +2484,7 @@ func (x *ReflectedAddress) String() string {
 func (*ReflectedAddress) ProtoMessage() {}
 
 func (x *ReflectedAddress) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[23]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2426,7 +2497,7 @@ func (x *ReflectedAddress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReflectedAddress.ProtoReflect.Descriptor instead.
 func (*ReflectedAddress) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{23}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ReflectedAddress) GetPublicAddress() string {
@@ -2461,7 +2532,7 @@ type AddressProbeReport struct {
 
 func (x *AddressProbeReport) Reset() {
 	*x = AddressProbeReport{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[24]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2473,7 +2544,7 @@ func (x *AddressProbeReport) String() string {
 func (*AddressProbeReport) ProtoMessage() {}
 
 func (x *AddressProbeReport) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[24]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2486,7 +2557,7 @@ func (x *AddressProbeReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddressProbeReport.ProtoReflect.Descriptor instead.
 func (*AddressProbeReport) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{24}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *AddressProbeReport) GetFamily() string {
@@ -2531,7 +2602,7 @@ type LinkLatencyReport struct {
 
 func (x *LinkLatencyReport) Reset() {
 	*x = LinkLatencyReport{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[25]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2543,7 +2614,7 @@ func (x *LinkLatencyReport) String() string {
 func (*LinkLatencyReport) ProtoMessage() {}
 
 func (x *LinkLatencyReport) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[25]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2556,7 +2627,7 @@ func (x *LinkLatencyReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkLatencyReport.ProtoReflect.Descriptor instead.
 func (*LinkLatencyReport) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{25}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *LinkLatencyReport) GetObservedAtUnix() int64 {
@@ -2590,7 +2661,7 @@ type LinkLatencySample struct {
 
 func (x *LinkLatencySample) Reset() {
 	*x = LinkLatencySample{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[26]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2602,7 +2673,7 @@ func (x *LinkLatencySample) String() string {
 func (*LinkLatencySample) ProtoMessage() {}
 
 func (x *LinkLatencySample) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[26]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2615,7 +2686,7 @@ func (x *LinkLatencySample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkLatencySample.ProtoReflect.Descriptor instead.
 func (*LinkLatencySample) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{26}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *LinkLatencySample) GetOutboundTag() string {
@@ -2676,7 +2747,7 @@ type LinkLatencyProbeCommand struct {
 
 func (x *LinkLatencyProbeCommand) Reset() {
 	*x = LinkLatencyProbeCommand{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[27]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2688,7 +2759,7 @@ func (x *LinkLatencyProbeCommand) String() string {
 func (*LinkLatencyProbeCommand) ProtoMessage() {}
 
 func (x *LinkLatencyProbeCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[27]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2701,7 +2772,7 @@ func (x *LinkLatencyProbeCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkLatencyProbeCommand.ProtoReflect.Descriptor instead.
 func (*LinkLatencyProbeCommand) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{27}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *LinkLatencyProbeCommand) GetRequestId() string {
@@ -2771,7 +2842,7 @@ type LinkLatencyProbeReport struct {
 
 func (x *LinkLatencyProbeReport) Reset() {
 	*x = LinkLatencyProbeReport{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[28]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2783,7 +2854,7 @@ func (x *LinkLatencyProbeReport) String() string {
 func (*LinkLatencyProbeReport) ProtoMessage() {}
 
 func (x *LinkLatencyProbeReport) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[28]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2796,7 +2867,7 @@ func (x *LinkLatencyProbeReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkLatencyProbeReport.ProtoReflect.Descriptor instead.
 func (*LinkLatencyProbeReport) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{28}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *LinkLatencyProbeReport) GetRequestId() string {
@@ -2839,7 +2910,7 @@ type ManagedUserTrafficReport struct {
 
 func (x *ManagedUserTrafficReport) Reset() {
 	*x = ManagedUserTrafficReport{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[29]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2851,7 +2922,7 @@ func (x *ManagedUserTrafficReport) String() string {
 func (*ManagedUserTrafficReport) ProtoMessage() {}
 
 func (x *ManagedUserTrafficReport) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[29]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2864,7 +2935,7 @@ func (x *ManagedUserTrafficReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedUserTrafficReport.ProtoReflect.Descriptor instead.
 func (*ManagedUserTrafficReport) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{29}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ManagedUserTrafficReport) GetEpoch() string {
@@ -2915,7 +2986,7 @@ type ManagedUserTraffic struct {
 
 func (x *ManagedUserTraffic) Reset() {
 	*x = ManagedUserTraffic{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[30]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2927,7 +2998,7 @@ func (x *ManagedUserTraffic) String() string {
 func (*ManagedUserTraffic) ProtoMessage() {}
 
 func (x *ManagedUserTraffic) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[30]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2940,7 +3011,7 @@ func (x *ManagedUserTraffic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedUserTraffic.ProtoReflect.Descriptor instead.
 func (*ManagedUserTraffic) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{30}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ManagedUserTraffic) GetInboundPath() string {
@@ -2983,7 +3054,7 @@ type ManagedUserTrafficAck struct {
 
 func (x *ManagedUserTrafficAck) Reset() {
 	*x = ManagedUserTrafficAck{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[31]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2995,7 +3066,7 @@ func (x *ManagedUserTrafficAck) String() string {
 func (*ManagedUserTrafficAck) ProtoMessage() {}
 
 func (x *ManagedUserTrafficAck) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[31]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3008,7 +3079,7 @@ func (x *ManagedUserTrafficAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedUserTrafficAck.ProtoReflect.Descriptor instead.
 func (*ManagedUserTrafficAck) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{31}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ManagedUserTrafficAck) GetEpoch() string {
@@ -3036,7 +3107,7 @@ type ManagedUserTrafficRequest struct {
 
 func (x *ManagedUserTrafficRequest) Reset() {
 	*x = ManagedUserTrafficRequest{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[32]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3048,7 +3119,7 @@ func (x *ManagedUserTrafficRequest) String() string {
 func (*ManagedUserTrafficRequest) ProtoMessage() {}
 
 func (x *ManagedUserTrafficRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[32]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3061,7 +3132,7 @@ func (x *ManagedUserTrafficRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedUserTrafficRequest.ProtoReflect.Descriptor instead.
 func (*ManagedUserTrafficRequest) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{32}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ManagedUserTrafficRequest) GetRequestId() string {
@@ -3085,7 +3156,7 @@ type ManagedUserAuthorityCommand struct {
 
 func (x *ManagedUserAuthorityCommand) Reset() {
 	*x = ManagedUserAuthorityCommand{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[33]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3097,7 +3168,7 @@ func (x *ManagedUserAuthorityCommand) String() string {
 func (*ManagedUserAuthorityCommand) ProtoMessage() {}
 
 func (x *ManagedUserAuthorityCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[33]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3110,7 +3181,7 @@ func (x *ManagedUserAuthorityCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedUserAuthorityCommand.ProtoReflect.Descriptor instead.
 func (*ManagedUserAuthorityCommand) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{33}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ManagedUserAuthorityCommand) GetRequestId() string {
@@ -3144,7 +3215,7 @@ type ManagedUserAuthorityVariant struct {
 
 func (x *ManagedUserAuthorityVariant) Reset() {
 	*x = ManagedUserAuthorityVariant{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[34]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3156,7 +3227,7 @@ func (x *ManagedUserAuthorityVariant) String() string {
 func (*ManagedUserAuthorityVariant) ProtoMessage() {}
 
 func (x *ManagedUserAuthorityVariant) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[34]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3169,7 +3240,7 @@ func (x *ManagedUserAuthorityVariant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedUserAuthorityVariant.ProtoReflect.Descriptor instead.
 func (*ManagedUserAuthorityVariant) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{34}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ManagedUserAuthorityVariant) GetTopologySha256() []byte {
@@ -3196,7 +3267,7 @@ type ManagedUserAuthorityEndpoint struct {
 
 func (x *ManagedUserAuthorityEndpoint) Reset() {
 	*x = ManagedUserAuthorityEndpoint{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[35]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3208,7 +3279,7 @@ func (x *ManagedUserAuthorityEndpoint) String() string {
 func (*ManagedUserAuthorityEndpoint) ProtoMessage() {}
 
 func (x *ManagedUserAuthorityEndpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[35]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3221,7 +3292,7 @@ func (x *ManagedUserAuthorityEndpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedUserAuthorityEndpoint.ProtoReflect.Descriptor instead.
 func (*ManagedUserAuthorityEndpoint) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{35}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ManagedUserAuthorityEndpoint) GetInboundPath() string {
@@ -3248,7 +3319,7 @@ type ManagedUserAuthorityUser struct {
 
 func (x *ManagedUserAuthorityUser) Reset() {
 	*x = ManagedUserAuthorityUser{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[36]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3260,7 +3331,7 @@ func (x *ManagedUserAuthorityUser) String() string {
 func (*ManagedUserAuthorityUser) ProtoMessage() {}
 
 func (x *ManagedUserAuthorityUser) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[36]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3273,7 +3344,7 @@ func (x *ManagedUserAuthorityUser) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedUserAuthorityUser.ProtoReflect.Descriptor instead.
 func (*ManagedUserAuthorityUser) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{36}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ManagedUserAuthorityUser) GetUsername() string {
@@ -3303,7 +3374,7 @@ type ManagedUserAuthorityReport struct {
 
 func (x *ManagedUserAuthorityReport) Reset() {
 	*x = ManagedUserAuthorityReport{}
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[37]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3315,7 +3386,7 @@ func (x *ManagedUserAuthorityReport) String() string {
 func (*ManagedUserAuthorityReport) ProtoMessage() {}
 
 func (x *ManagedUserAuthorityReport) ProtoReflect() protoreflect.Message {
-	mi := &file_theatropolis_control_v1_control_proto_msgTypes[37]
+	mi := &file_theatropolis_control_v1_control_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3328,7 +3399,7 @@ func (x *ManagedUserAuthorityReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedUserAuthorityReport.ProtoReflect.Descriptor instead.
 func (*ManagedUserAuthorityReport) Descriptor() ([]byte, []int) {
-	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{37}
+	return file_theatropolis_control_v1_control_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ManagedUserAuthorityReport) GetRequestId() string {
@@ -3430,7 +3501,10 @@ const file_theatropolis_control_v1_control_proto_rawDesc = "" +
 	"\fmigration_id\x18\x01 \x01(\tR\vmigrationId\x12\x1a\n" +
 	"\baccepted\x18\x02 \x01(\bR\baccepted\x12\x1d\n" +
 	"\n" +
-	"error_code\x18\x03 \x01(\tR\terrorCode\"\xd7\x02\n" +
+	"error_code\x18\x03 \x01(\tR\terrorCode\"[\n" +
+	"\x18ReportedInterfaceAddress\x12%\n" +
+	"\x0einterface_name\x18\x01 \x01(\tR\rinterfaceName\x12\x18\n" +
+	"\aaddress\x18\x02 \x01(\tR\aaddress\"\xcc\x03\n" +
 	"\n" +
 	"AgentHello\x12)\n" +
 	"\x10protocol_version\x18\x02 \x01(\rR\x0fprotocolVersion\x12#\n" +
@@ -3441,7 +3515,9 @@ const file_theatropolis_control_v1_control_proto_rawDesc = "" +
 	"\x10sing_box_version\x18\a \x01(\tR\x0esingBoxVersion\x12-\n" +
 	"\x12reported_addresses\x18\b \x03(\tR\x11reportedAddresses\x12\x1d\n" +
 	"\n" +
-	"public_key\x18\t \x01(\fR\tpublicKeyJ\x04\b\x01\x10\x02R\bagent_id\"N\n" +
+	"public_key\x18\t \x01(\fR\tpublicKey\x12s\n" +
+	"\x1creported_interface_addresses\x18\n" +
+	" \x03(\v21.theatropolis.control.v1.ReportedInterfaceAddressR\x1areportedInterfaceAddressesJ\x04\b\x01\x10\x02R\bagent_id\"N\n" +
 	"\x0eAgentChallenge\x12\x14\n" +
 	"\x05nonce\x18\x01 \x01(\fR\x05nonce\x12&\n" +
 	"\x0fexpires_at_unix\x18\x02 \x01(\x03R\rexpiresAtUnix\"*\n" +
@@ -3452,12 +3528,13 @@ const file_theatropolis_control_v1_control_proto_rawDesc = "" +
 	"\rauthenticated\x18\x01 \x01(\bR\rauthenticated\x12\x1d\n" +
 	"\n" +
 	"error_code\x18\x02 \x01(\tR\terrorCode\x12\"\n" +
-	"\fcapabilities\x18\x03 \x03(\tR\fcapabilities\"\xc1\x01\n" +
+	"\fcapabilities\x18\x03 \x03(\tR\fcapabilities\"\xb6\x02\n" +
 	"\x0eAgentHeartbeat\x12(\n" +
 	"\x10observed_at_unix\x18\x01 \x01(\x03R\x0eobservedAtUnix\x12,\n" +
 	"\x12active_revision_id\x18\x02 \x01(\tR\x10activeRevisionId\x12(\n" +
 	"\x10sing_box_version\x18\x03 \x01(\tR\x0esingBoxVersion\x12-\n" +
-	"\x12reported_addresses\x18\x04 \x03(\tR\x11reportedAddresses\"\xcc\x01\n" +
+	"\x12reported_addresses\x18\x04 \x03(\tR\x11reportedAddresses\x12s\n" +
+	"\x1creported_interface_addresses\x18\x05 \x03(\v21.theatropolis.control.v1.ReportedInterfaceAddressR\x1areportedInterfaceAddresses\"\xcc\x01\n" +
 	"\x15ValidateConfigCommand\x12#\n" +
 	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x1f\n" +
 	"\vrevision_id\x18\x02 \x01(\tR\n" +
@@ -3676,7 +3753,7 @@ func file_theatropolis_control_v1_control_proto_rawDescGZIP() []byte {
 }
 
 var file_theatropolis_control_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_theatropolis_control_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
+var file_theatropolis_control_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_theatropolis_control_v1_control_proto_goTypes = []any{
 	(ConfigValidationStatus)(0),          // 0: theatropolis.control.v1.ConfigValidationStatus
 	(ConfigDeploymentStatus)(0),          // 1: theatropolis.control.v1.ConfigDeploymentStatus
@@ -3694,92 +3771,95 @@ var file_theatropolis_control_v1_control_proto_goTypes = []any{
 	(*ReverseTunnelProbeReport)(nil),     // 13: theatropolis.control.v1.ReverseTunnelProbeReport
 	(*MigrateMasterCommand)(nil),         // 14: theatropolis.control.v1.MigrateMasterCommand
 	(*MasterMigrationReport)(nil),        // 15: theatropolis.control.v1.MasterMigrationReport
-	(*AgentHello)(nil),                   // 16: theatropolis.control.v1.AgentHello
-	(*AgentChallenge)(nil),               // 17: theatropolis.control.v1.AgentChallenge
-	(*AgentProof)(nil),                   // 18: theatropolis.control.v1.AgentProof
-	(*AuthenticationResult)(nil),         // 19: theatropolis.control.v1.AuthenticationResult
-	(*AgentHeartbeat)(nil),               // 20: theatropolis.control.v1.AgentHeartbeat
-	(*ValidateConfigCommand)(nil),        // 21: theatropolis.control.v1.ValidateConfigCommand
-	(*ConfigValidationReport)(nil),       // 22: theatropolis.control.v1.ConfigValidationReport
-	(*DeployConfigCommand)(nil),          // 23: theatropolis.control.v1.DeployConfigCommand
-	(*ConfigDeploymentReport)(nil),       // 24: theatropolis.control.v1.ConfigDeploymentReport
-	(*ConfigRuntimeReport)(nil),          // 25: theatropolis.control.v1.ConfigRuntimeReport
-	(*AgentUpdateCommand)(nil),           // 26: theatropolis.control.v1.AgentUpdateCommand
-	(*AgentUpdateReport)(nil),            // 27: theatropolis.control.v1.AgentUpdateReport
-	(*SingBoxUpdateCommand)(nil),         // 28: theatropolis.control.v1.SingBoxUpdateCommand
-	(*SingBoxUpdateReport)(nil),          // 29: theatropolis.control.v1.SingBoxUpdateReport
-	(*ProbeAddresses)(nil),               // 30: theatropolis.control.v1.ProbeAddresses
-	(*ReflectedAddress)(nil),             // 31: theatropolis.control.v1.ReflectedAddress
-	(*AddressProbeReport)(nil),           // 32: theatropolis.control.v1.AddressProbeReport
-	(*LinkLatencyReport)(nil),            // 33: theatropolis.control.v1.LinkLatencyReport
-	(*LinkLatencySample)(nil),            // 34: theatropolis.control.v1.LinkLatencySample
-	(*LinkLatencyProbeCommand)(nil),      // 35: theatropolis.control.v1.LinkLatencyProbeCommand
-	(*LinkLatencyProbeReport)(nil),       // 36: theatropolis.control.v1.LinkLatencyProbeReport
-	(*ManagedUserTrafficReport)(nil),     // 37: theatropolis.control.v1.ManagedUserTrafficReport
-	(*ManagedUserTraffic)(nil),           // 38: theatropolis.control.v1.ManagedUserTraffic
-	(*ManagedUserTrafficAck)(nil),        // 39: theatropolis.control.v1.ManagedUserTrafficAck
-	(*ManagedUserTrafficRequest)(nil),    // 40: theatropolis.control.v1.ManagedUserTrafficRequest
-	(*ManagedUserAuthorityCommand)(nil),  // 41: theatropolis.control.v1.ManagedUserAuthorityCommand
-	(*ManagedUserAuthorityVariant)(nil),  // 42: theatropolis.control.v1.ManagedUserAuthorityVariant
-	(*ManagedUserAuthorityEndpoint)(nil), // 43: theatropolis.control.v1.ManagedUserAuthorityEndpoint
-	(*ManagedUserAuthorityUser)(nil),     // 44: theatropolis.control.v1.ManagedUserAuthorityUser
-	(*ManagedUserAuthorityReport)(nil),   // 45: theatropolis.control.v1.ManagedUserAuthorityReport
+	(*ReportedInterfaceAddress)(nil),     // 16: theatropolis.control.v1.ReportedInterfaceAddress
+	(*AgentHello)(nil),                   // 17: theatropolis.control.v1.AgentHello
+	(*AgentChallenge)(nil),               // 18: theatropolis.control.v1.AgentChallenge
+	(*AgentProof)(nil),                   // 19: theatropolis.control.v1.AgentProof
+	(*AuthenticationResult)(nil),         // 20: theatropolis.control.v1.AuthenticationResult
+	(*AgentHeartbeat)(nil),               // 21: theatropolis.control.v1.AgentHeartbeat
+	(*ValidateConfigCommand)(nil),        // 22: theatropolis.control.v1.ValidateConfigCommand
+	(*ConfigValidationReport)(nil),       // 23: theatropolis.control.v1.ConfigValidationReport
+	(*DeployConfigCommand)(nil),          // 24: theatropolis.control.v1.DeployConfigCommand
+	(*ConfigDeploymentReport)(nil),       // 25: theatropolis.control.v1.ConfigDeploymentReport
+	(*ConfigRuntimeReport)(nil),          // 26: theatropolis.control.v1.ConfigRuntimeReport
+	(*AgentUpdateCommand)(nil),           // 27: theatropolis.control.v1.AgentUpdateCommand
+	(*AgentUpdateReport)(nil),            // 28: theatropolis.control.v1.AgentUpdateReport
+	(*SingBoxUpdateCommand)(nil),         // 29: theatropolis.control.v1.SingBoxUpdateCommand
+	(*SingBoxUpdateReport)(nil),          // 30: theatropolis.control.v1.SingBoxUpdateReport
+	(*ProbeAddresses)(nil),               // 31: theatropolis.control.v1.ProbeAddresses
+	(*ReflectedAddress)(nil),             // 32: theatropolis.control.v1.ReflectedAddress
+	(*AddressProbeReport)(nil),           // 33: theatropolis.control.v1.AddressProbeReport
+	(*LinkLatencyReport)(nil),            // 34: theatropolis.control.v1.LinkLatencyReport
+	(*LinkLatencySample)(nil),            // 35: theatropolis.control.v1.LinkLatencySample
+	(*LinkLatencyProbeCommand)(nil),      // 36: theatropolis.control.v1.LinkLatencyProbeCommand
+	(*LinkLatencyProbeReport)(nil),       // 37: theatropolis.control.v1.LinkLatencyProbeReport
+	(*ManagedUserTrafficReport)(nil),     // 38: theatropolis.control.v1.ManagedUserTrafficReport
+	(*ManagedUserTraffic)(nil),           // 39: theatropolis.control.v1.ManagedUserTraffic
+	(*ManagedUserTrafficAck)(nil),        // 40: theatropolis.control.v1.ManagedUserTrafficAck
+	(*ManagedUserTrafficRequest)(nil),    // 41: theatropolis.control.v1.ManagedUserTrafficRequest
+	(*ManagedUserAuthorityCommand)(nil),  // 42: theatropolis.control.v1.ManagedUserAuthorityCommand
+	(*ManagedUserAuthorityVariant)(nil),  // 43: theatropolis.control.v1.ManagedUserAuthorityVariant
+	(*ManagedUserAuthorityEndpoint)(nil), // 44: theatropolis.control.v1.ManagedUserAuthorityEndpoint
+	(*ManagedUserAuthorityUser)(nil),     // 45: theatropolis.control.v1.ManagedUserAuthorityUser
+	(*ManagedUserAuthorityReport)(nil),   // 46: theatropolis.control.v1.ManagedUserAuthorityReport
 }
 var file_theatropolis_control_v1_control_proto_depIdxs = []int32{
-	16, // 0: theatropolis.control.v1.AgentFrame.hello:type_name -> theatropolis.control.v1.AgentHello
-	18, // 1: theatropolis.control.v1.AgentFrame.proof:type_name -> theatropolis.control.v1.AgentProof
-	20, // 2: theatropolis.control.v1.AgentFrame.heartbeat:type_name -> theatropolis.control.v1.AgentHeartbeat
-	22, // 3: theatropolis.control.v1.AgentFrame.config_validation_report:type_name -> theatropolis.control.v1.ConfigValidationReport
-	24, // 4: theatropolis.control.v1.AgentFrame.config_deployment_report:type_name -> theatropolis.control.v1.ConfigDeploymentReport
-	25, // 5: theatropolis.control.v1.AgentFrame.config_runtime_report:type_name -> theatropolis.control.v1.ConfigRuntimeReport
-	27, // 6: theatropolis.control.v1.AgentFrame.agent_update_report:type_name -> theatropolis.control.v1.AgentUpdateReport
-	29, // 7: theatropolis.control.v1.AgentFrame.sing_box_update_report:type_name -> theatropolis.control.v1.SingBoxUpdateReport
-	32, // 8: theatropolis.control.v1.AgentFrame.address_probe_report:type_name -> theatropolis.control.v1.AddressProbeReport
-	37, // 9: theatropolis.control.v1.AgentFrame.managed_user_traffic_report:type_name -> theatropolis.control.v1.ManagedUserTrafficReport
-	45, // 10: theatropolis.control.v1.AgentFrame.managed_user_authority_report:type_name -> theatropolis.control.v1.ManagedUserAuthorityReport
+	17, // 0: theatropolis.control.v1.AgentFrame.hello:type_name -> theatropolis.control.v1.AgentHello
+	19, // 1: theatropolis.control.v1.AgentFrame.proof:type_name -> theatropolis.control.v1.AgentProof
+	21, // 2: theatropolis.control.v1.AgentFrame.heartbeat:type_name -> theatropolis.control.v1.AgentHeartbeat
+	23, // 3: theatropolis.control.v1.AgentFrame.config_validation_report:type_name -> theatropolis.control.v1.ConfigValidationReport
+	25, // 4: theatropolis.control.v1.AgentFrame.config_deployment_report:type_name -> theatropolis.control.v1.ConfigDeploymentReport
+	26, // 5: theatropolis.control.v1.AgentFrame.config_runtime_report:type_name -> theatropolis.control.v1.ConfigRuntimeReport
+	28, // 6: theatropolis.control.v1.AgentFrame.agent_update_report:type_name -> theatropolis.control.v1.AgentUpdateReport
+	30, // 7: theatropolis.control.v1.AgentFrame.sing_box_update_report:type_name -> theatropolis.control.v1.SingBoxUpdateReport
+	33, // 8: theatropolis.control.v1.AgentFrame.address_probe_report:type_name -> theatropolis.control.v1.AddressProbeReport
+	38, // 9: theatropolis.control.v1.AgentFrame.managed_user_traffic_report:type_name -> theatropolis.control.v1.ManagedUserTrafficReport
+	46, // 10: theatropolis.control.v1.AgentFrame.managed_user_authority_report:type_name -> theatropolis.control.v1.ManagedUserAuthorityReport
 	15, // 11: theatropolis.control.v1.AgentFrame.master_migration_report:type_name -> theatropolis.control.v1.MasterMigrationReport
-	33, // 12: theatropolis.control.v1.AgentFrame.link_latency_report:type_name -> theatropolis.control.v1.LinkLatencyReport
-	36, // 13: theatropolis.control.v1.AgentFrame.link_latency_probe_report:type_name -> theatropolis.control.v1.LinkLatencyProbeReport
+	34, // 12: theatropolis.control.v1.AgentFrame.link_latency_report:type_name -> theatropolis.control.v1.LinkLatencyReport
+	37, // 13: theatropolis.control.v1.AgentFrame.link_latency_probe_report:type_name -> theatropolis.control.v1.LinkLatencyProbeReport
 	13, // 14: theatropolis.control.v1.AgentFrame.reverse_tunnel_probe_report:type_name -> theatropolis.control.v1.ReverseTunnelProbeReport
-	17, // 15: theatropolis.control.v1.MasterFrame.challenge:type_name -> theatropolis.control.v1.AgentChallenge
-	19, // 16: theatropolis.control.v1.MasterFrame.authentication_result:type_name -> theatropolis.control.v1.AuthenticationResult
-	21, // 17: theatropolis.control.v1.MasterFrame.validate_config:type_name -> theatropolis.control.v1.ValidateConfigCommand
-	23, // 18: theatropolis.control.v1.MasterFrame.deploy_config:type_name -> theatropolis.control.v1.DeployConfigCommand
-	26, // 19: theatropolis.control.v1.MasterFrame.update_agent:type_name -> theatropolis.control.v1.AgentUpdateCommand
-	28, // 20: theatropolis.control.v1.MasterFrame.update_sing_box:type_name -> theatropolis.control.v1.SingBoxUpdateCommand
-	30, // 21: theatropolis.control.v1.MasterFrame.probe_addresses:type_name -> theatropolis.control.v1.ProbeAddresses
-	41, // 22: theatropolis.control.v1.MasterFrame.managed_user_authority:type_name -> theatropolis.control.v1.ManagedUserAuthorityCommand
-	39, // 23: theatropolis.control.v1.MasterFrame.managed_user_traffic_ack:type_name -> theatropolis.control.v1.ManagedUserTrafficAck
-	40, // 24: theatropolis.control.v1.MasterFrame.managed_user_traffic_request:type_name -> theatropolis.control.v1.ManagedUserTrafficRequest
+	18, // 15: theatropolis.control.v1.MasterFrame.challenge:type_name -> theatropolis.control.v1.AgentChallenge
+	20, // 16: theatropolis.control.v1.MasterFrame.authentication_result:type_name -> theatropolis.control.v1.AuthenticationResult
+	22, // 17: theatropolis.control.v1.MasterFrame.validate_config:type_name -> theatropolis.control.v1.ValidateConfigCommand
+	24, // 18: theatropolis.control.v1.MasterFrame.deploy_config:type_name -> theatropolis.control.v1.DeployConfigCommand
+	27, // 19: theatropolis.control.v1.MasterFrame.update_agent:type_name -> theatropolis.control.v1.AgentUpdateCommand
+	29, // 20: theatropolis.control.v1.MasterFrame.update_sing_box:type_name -> theatropolis.control.v1.SingBoxUpdateCommand
+	31, // 21: theatropolis.control.v1.MasterFrame.probe_addresses:type_name -> theatropolis.control.v1.ProbeAddresses
+	42, // 22: theatropolis.control.v1.MasterFrame.managed_user_authority:type_name -> theatropolis.control.v1.ManagedUserAuthorityCommand
+	40, // 23: theatropolis.control.v1.MasterFrame.managed_user_traffic_ack:type_name -> theatropolis.control.v1.ManagedUserTrafficAck
+	41, // 24: theatropolis.control.v1.MasterFrame.managed_user_traffic_request:type_name -> theatropolis.control.v1.ManagedUserTrafficRequest
 	14, // 25: theatropolis.control.v1.MasterFrame.migrate_master:type_name -> theatropolis.control.v1.MigrateMasterCommand
-	35, // 26: theatropolis.control.v1.MasterFrame.link_latency_probe:type_name -> theatropolis.control.v1.LinkLatencyProbeCommand
+	36, // 26: theatropolis.control.v1.MasterFrame.link_latency_probe:type_name -> theatropolis.control.v1.LinkLatencyProbeCommand
 	12, // 27: theatropolis.control.v1.MasterFrame.reverse_tunnel_probe:type_name -> theatropolis.control.v1.ReverseTunnelProbeCommand
-	0,  // 28: theatropolis.control.v1.ConfigValidationReport.status:type_name -> theatropolis.control.v1.ConfigValidationStatus
-	1,  // 29: theatropolis.control.v1.ConfigDeploymentReport.status:type_name -> theatropolis.control.v1.ConfigDeploymentStatus
-	2,  // 30: theatropolis.control.v1.ConfigRuntimeReport.status:type_name -> theatropolis.control.v1.ConfigRuntimeStatus
-	3,  // 31: theatropolis.control.v1.AgentUpdateReport.status:type_name -> theatropolis.control.v1.AgentUpdateStatus
-	4,  // 32: theatropolis.control.v1.SingBoxUpdateReport.status:type_name -> theatropolis.control.v1.SingBoxUpdateStatus
-	31, // 33: theatropolis.control.v1.AddressProbeReport.reflected_addresses:type_name -> theatropolis.control.v1.ReflectedAddress
-	34, // 34: theatropolis.control.v1.LinkLatencyReport.samples:type_name -> theatropolis.control.v1.LinkLatencySample
-	5,  // 35: theatropolis.control.v1.LinkLatencySample.status:type_name -> theatropolis.control.v1.LinkLatencyStatus
-	6,  // 36: theatropolis.control.v1.LinkLatencySample.probe_type:type_name -> theatropolis.control.v1.LinkLatencyProbeType
-	6,  // 37: theatropolis.control.v1.LinkLatencyProbeCommand.probe_type:type_name -> theatropolis.control.v1.LinkLatencyProbeType
-	5,  // 38: theatropolis.control.v1.LinkLatencyProbeReport.status:type_name -> theatropolis.control.v1.LinkLatencyStatus
-	38, // 39: theatropolis.control.v1.ManagedUserTrafficReport.users:type_name -> theatropolis.control.v1.ManagedUserTraffic
-	38, // 40: theatropolis.control.v1.ManagedUserTrafficAck.users:type_name -> theatropolis.control.v1.ManagedUserTraffic
-	42, // 41: theatropolis.control.v1.ManagedUserAuthorityCommand.variants:type_name -> theatropolis.control.v1.ManagedUserAuthorityVariant
-	43, // 42: theatropolis.control.v1.ManagedUserAuthorityVariant.endpoints:type_name -> theatropolis.control.v1.ManagedUserAuthorityEndpoint
-	44, // 43: theatropolis.control.v1.ManagedUserAuthorityEndpoint.users:type_name -> theatropolis.control.v1.ManagedUserAuthorityUser
-	7,  // 44: theatropolis.control.v1.ManagedUserAuthorityReport.status:type_name -> theatropolis.control.v1.ManagedUserAuthorityStatus
-	8,  // 45: theatropolis.control.v1.AgentControlService.Enroll:input_type -> theatropolis.control.v1.EnrollRequest
-	10, // 46: theatropolis.control.v1.AgentControlService.Connect:input_type -> theatropolis.control.v1.AgentFrame
-	9,  // 47: theatropolis.control.v1.AgentControlService.Enroll:output_type -> theatropolis.control.v1.EnrollResponse
-	11, // 48: theatropolis.control.v1.AgentControlService.Connect:output_type -> theatropolis.control.v1.MasterFrame
-	47, // [47:49] is the sub-list for method output_type
-	45, // [45:47] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	16, // 28: theatropolis.control.v1.AgentHello.reported_interface_addresses:type_name -> theatropolis.control.v1.ReportedInterfaceAddress
+	16, // 29: theatropolis.control.v1.AgentHeartbeat.reported_interface_addresses:type_name -> theatropolis.control.v1.ReportedInterfaceAddress
+	0,  // 30: theatropolis.control.v1.ConfigValidationReport.status:type_name -> theatropolis.control.v1.ConfigValidationStatus
+	1,  // 31: theatropolis.control.v1.ConfigDeploymentReport.status:type_name -> theatropolis.control.v1.ConfigDeploymentStatus
+	2,  // 32: theatropolis.control.v1.ConfigRuntimeReport.status:type_name -> theatropolis.control.v1.ConfigRuntimeStatus
+	3,  // 33: theatropolis.control.v1.AgentUpdateReport.status:type_name -> theatropolis.control.v1.AgentUpdateStatus
+	4,  // 34: theatropolis.control.v1.SingBoxUpdateReport.status:type_name -> theatropolis.control.v1.SingBoxUpdateStatus
+	32, // 35: theatropolis.control.v1.AddressProbeReport.reflected_addresses:type_name -> theatropolis.control.v1.ReflectedAddress
+	35, // 36: theatropolis.control.v1.LinkLatencyReport.samples:type_name -> theatropolis.control.v1.LinkLatencySample
+	5,  // 37: theatropolis.control.v1.LinkLatencySample.status:type_name -> theatropolis.control.v1.LinkLatencyStatus
+	6,  // 38: theatropolis.control.v1.LinkLatencySample.probe_type:type_name -> theatropolis.control.v1.LinkLatencyProbeType
+	6,  // 39: theatropolis.control.v1.LinkLatencyProbeCommand.probe_type:type_name -> theatropolis.control.v1.LinkLatencyProbeType
+	5,  // 40: theatropolis.control.v1.LinkLatencyProbeReport.status:type_name -> theatropolis.control.v1.LinkLatencyStatus
+	39, // 41: theatropolis.control.v1.ManagedUserTrafficReport.users:type_name -> theatropolis.control.v1.ManagedUserTraffic
+	39, // 42: theatropolis.control.v1.ManagedUserTrafficAck.users:type_name -> theatropolis.control.v1.ManagedUserTraffic
+	43, // 43: theatropolis.control.v1.ManagedUserAuthorityCommand.variants:type_name -> theatropolis.control.v1.ManagedUserAuthorityVariant
+	44, // 44: theatropolis.control.v1.ManagedUserAuthorityVariant.endpoints:type_name -> theatropolis.control.v1.ManagedUserAuthorityEndpoint
+	45, // 45: theatropolis.control.v1.ManagedUserAuthorityEndpoint.users:type_name -> theatropolis.control.v1.ManagedUserAuthorityUser
+	7,  // 46: theatropolis.control.v1.ManagedUserAuthorityReport.status:type_name -> theatropolis.control.v1.ManagedUserAuthorityStatus
+	8,  // 47: theatropolis.control.v1.AgentControlService.Enroll:input_type -> theatropolis.control.v1.EnrollRequest
+	10, // 48: theatropolis.control.v1.AgentControlService.Connect:input_type -> theatropolis.control.v1.AgentFrame
+	9,  // 49: theatropolis.control.v1.AgentControlService.Enroll:output_type -> theatropolis.control.v1.EnrollResponse
+	11, // 50: theatropolis.control.v1.AgentControlService.Connect:output_type -> theatropolis.control.v1.MasterFrame
+	49, // [49:51] is the sub-list for method output_type
+	47, // [47:49] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_theatropolis_control_v1_control_proto_init() }
@@ -3825,7 +3905,7 @@ func file_theatropolis_control_v1_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_theatropolis_control_v1_control_proto_rawDesc), len(file_theatropolis_control_v1_control_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   38,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

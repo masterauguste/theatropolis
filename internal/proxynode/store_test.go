@@ -2808,3 +2808,233 @@ func TestDirectBranchRoutesMatchingTrafficToHopDirectOutbound(t *testing.T) {
 		t.Fatalf("geosite config missing direct http_client: %+v", parsedGeo)
 	}
 }
+
+func TestCompilePinnedOutboundAndRelaySelfHealIndependently(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "proxy-node-state.json"), testBuild())
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := pool.Open(filepath.Join(t.TempDir(), "outbound-pool.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Parent (edge-oci) is a 1:1 NAT server with 3 reflected IPv4s and 2 direct IPv6s.
+	if _, err := registry.SetReported("edge-oci", nil, []string{"2001:db8:1::1", "2001:db8:1::2"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.SetProbedReflected("edge-oci", pool.FamilyIPv4, []pool.ReflectedAddress{
+		{Public: "203.0.113.1", Local: "10.0.0.10"},
+		{Public: "203.0.113.2", Local: "10.0.0.11"},
+		{Public: "203.0.113.3", Local: "10.0.0.12"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Child (edge-child) is a multi-IP direct server.
+	if _, err := registry.SetReported("edge-child", []string{"198.51.100.10", "198.51.100.20"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	node, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name:       "self-heal",
+		RootName:   "OCI-Entry",
+		RootAgent:  "edge-oci",
+		OutboundV4: "203.0.113.2",   // 10.0.0.11
+		OutboundV6: "2001:db8:1::2", // direct v6
+		Entrance: Endpoint{
+			Protocol: ProtocolShadowsocks, Listen: "::", ListenPort: 20048,
+			ListenV4: "203.0.113.1", Method: "2022-blake3-aes-128-gcm",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, _, err := store.AddLink(node.ID, AddLinkInput{
+		ParentHopID:   node.Entrance.HopID,
+		ChildName:     "Child",
+		ChildAgent:    "edge-child",
+		SourceAddress: "203.0.113.3", // 10.0.0.12
+		Endpoint: Endpoint{
+			Protocol: ProtocolShadowsocks, Listen: "::", ListenPort: 20049, Family: "ipv4",
+			ListenV4: "198.51.100.20", Method: "2022-blake3-aes-128-gcm",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetLinkFallback(node.ID, link.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	type parsedConfig struct {
+		Inbounds []struct {
+			Listen string `json:"listen"`
+		} `json:"inbounds"`
+		Outbounds []struct {
+			Type             string `json:"type"`
+			Tag              string `json:"tag"`
+			Server           string `json:"server"`
+			Inet4BindAddress string `json:"inet4_bind_address"`
+			Inet6BindAddress string `json:"inet6_bind_address"`
+		} `json:"outbounds"`
+	}
+	decode := func(data []byte) parsedConfig {
+		t.Helper()
+		var out parsedConfig
+		if err := json.Unmarshal(data, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	// 1. 1:1 NAT public IP rotation on 10.0.0.11 (direct outbound) and 10.0.0.12 (relay source):
+	//    both MUST keep binding the exact same local NAT IPs (10.0.0.11 and 10.0.0.12).
+	if _, err := registry.SetProbedReflected("edge-oci", pool.FamilyIPv4, []pool.ReflectedAddress{
+		{Public: "203.0.113.1", Local: "10.0.0.10"},
+		{Public: "192.0.2.22", Local: "10.0.0.11"},
+		{Public: "192.0.2.33", Local: "10.0.0.12"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	compiled, err := Compile(store.Snapshot(), registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := decode(compiled.Configs["edge-oci"])
+	child := decode(compiled.Configs["edge-child"])
+	var foundDirect, foundRelay bool
+	for _, ob := range parent.Outbounds {
+		if ob.Type == "direct" && ob.Tag != "tp-direct" {
+			foundDirect = ob.Inet4BindAddress == "10.0.0.11" && ob.Inet6BindAddress == "2001:db8:1::2"
+		}
+		if ob.Tag == LinkOutboundTag(link.ID) {
+			foundRelay = ob.Server == "198.51.100.20" && ob.Inet4BindAddress == "10.0.0.12"
+		}
+	}
+	if !foundDirect || !foundRelay {
+		t.Fatalf("NAT remap did not preserve local NAT binds: parent=%+v", parent.Outbounds)
+	}
+	if len(child.Inbounds) != 1 || child.Inbounds[0].Listen != "198.51.100.20" {
+		t.Fatalf("child listener unexpectedly changed: %+v", child.Inbounds)
+	}
+
+	// 2. Child loses pinned 198.51.100.20 (only 198.51.100.10 remains):
+	//    ONLY the child side heals (child listens on 198.51.100.10, parent dials 198.51.100.10),
+	//    while parent's pinned SourceAddress (10.0.0.12) stays untouched.
+	if _, err := registry.SetReported("edge-child", []string{"198.51.100.10"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	compiled, err = Compile(store.Snapshot(), registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent = decode(compiled.Configs["edge-oci"])
+	child = decode(compiled.Configs["edge-child"])
+	if len(child.Inbounds) != 1 || child.Inbounds[0].Listen != "198.51.100.10" {
+		t.Fatalf("child listener did not fall back to 198.51.100.10: %+v", child.Inbounds)
+	}
+	foundRelay = false
+	for _, ob := range parent.Outbounds {
+		if ob.Tag == LinkOutboundTag(link.ID) {
+			foundRelay = ob.Server == "198.51.100.10" && ob.Inet4BindAddress == "10.0.0.12"
+		}
+	}
+	if !foundRelay {
+		t.Fatalf("child fallback touched parent source bind or missed new child IP: %+v", parent.Outbounds)
+	}
+
+	// 3. Parent loses local NAT IPs 10.0.0.11 (direct outbound) and 10.0.0.12 (relay source),
+	//    leaving only 10.0.0.10:
+	//    - direct outbound drops inet4_bind_address (falls back to default for v4) while keeping valid v6 pin
+	//    - relay outbound drops inet4_bind_address (parent source falls back to default) while keeping child IP 198.51.100.10.
+	if _, err := registry.SetProbedReflected("edge-oci", pool.FamilyIPv4, []pool.ReflectedAddress{
+		{Public: "203.0.113.1", Local: "10.0.0.10"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	compiled, err = Compile(store.Snapshot(), registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent = decode(compiled.Configs["edge-oci"])
+	foundDirect, foundRelay = false, false
+	for _, ob := range parent.Outbounds {
+		if ob.Type == "direct" && ob.Tag != "tp-direct" {
+			foundDirect = ob.Inet4BindAddress == "" && ob.Inet6BindAddress == "2001:db8:1::2"
+		}
+		if ob.Tag == LinkOutboundTag(link.ID) {
+			foundRelay = ob.Server == "198.51.100.10" && ob.Inet4BindAddress == ""
+		}
+	}
+	if !foundDirect || !foundRelay {
+		t.Fatalf("parent missing NAT IPs did not fall back cleanly: %+v", parent.Outbounds)
+	}
+
+	// 4. Direct (non-NAT) interface renumbering on a multi-NIC server:
+	//    eth1 renumbers from 203.0.113.20 to 198.51.100.60 at the same time eth0 renumbers.
+	//    Pinned direct outbound and relay source on eth1 both follow 198.51.100.60 instead of falling back to default.
+	if _, err := registry.SetReportedWithInterfaces(
+		"edge-direct-multi",
+		[]string{"203.0.113.10", "203.0.113.20"},
+		nil,
+		map[string]string{"203.0.113.10": "eth0", "203.0.113.20": "eth1"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	directNode, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name:       "direct-multi",
+		RootName:   "DirectEntry",
+		RootAgent:  "edge-direct-multi",
+		OutboundV4: "203.0.113.20", // eth1
+		Entrance: Endpoint{
+			Protocol: ProtocolShadowsocks, Listen: "::", ListenPort: 20050,
+			ListenV4: "203.0.113.10", Method: "2022-blake3-aes-128-gcm", // eth0
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	directLink, _, err := store.AddLink(directNode.ID, AddLinkInput{
+		ParentHopID:   directNode.Entrance.HopID,
+		ChildName:     "Child2",
+		ChildAgent:    "edge-child",
+		SourceAddress: "203.0.113.20", // eth1
+		Endpoint: Endpoint{
+			Protocol: ProtocolShadowsocks, Listen: "::", ListenPort: 20051, Family: "ipv4",
+			ListenV4: "198.51.100.10", Method: "2022-blake3-aes-128-gcm",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetLinkFallback(directNode.ID, directLink.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.SetReportedWithInterfaces(
+		"edge-direct-multi",
+		[]string{"203.0.113.50", "198.51.100.60"},
+		nil,
+		map[string]string{"203.0.113.50": "eth0", "198.51.100.60": "eth1"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	compiled, err = Compile(store.Snapshot(), registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dm := decode(compiled.Configs["edge-direct-multi"])
+	if len(dm.Inbounds) != 1 || dm.Inbounds[0].Listen != "203.0.113.50" {
+		t.Fatalf("eth0 entrance did not follow renumber to 203.0.113.50: %+v", dm.Inbounds)
+	}
+	var foundDMDirect, foundDMRelay bool
+	for _, ob := range dm.Outbounds {
+		if ob.Type == "direct" && ob.Tag != "tp-direct" {
+			foundDMDirect = ob.Inet4BindAddress == "198.51.100.60"
+		}
+		if ob.Tag == LinkOutboundTag(directLink.ID) {
+			foundDMRelay = ob.Inet4BindAddress == "198.51.100.60" && ob.Server == "198.51.100.10"
+		}
+	}
+	if !foundDMDirect || !foundDMRelay {
+		t.Fatalf("eth1 direct/relay pins did not follow 198.51.100.60: %+v", dm.Outbounds)
+	}
+}

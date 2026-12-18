@@ -148,6 +148,10 @@ func (r retainedAddressResolver) BindAddress(agentID, publicIP string) string {
 	return resolveLocalBindAddress(r.primary, agentID, publicIP)
 }
 
+func (r retainedAddressResolver) ResolvePinnedAddress(agentID, pinnedIP string) pool.PinnedAddressResolution {
+	return resolvePinnedAddress(r.primary, agentID, pinnedIP)
+}
+
 func NewDeployer(store *Store, resolver AddressResolver, controller DeploymentController) (*Deployer, error) {
 	if store == nil || resolver == nil || controller == nil {
 		return nil, errors.New("Proxy Node deployer dependencies are required")

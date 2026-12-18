@@ -167,6 +167,86 @@ func CollectAddresses(src func() ([]net.Addr, error)) (v4, v6 []string, err erro
 	return sortedAddrs(seen4), sortedAddrs(seen6), nil
 }
 
+// InterfaceAddress pairs one globally routable host IP with its interface name.
+type InterfaceAddress struct {
+	Interface string
+	Address   string
+}
+
+// CollectInterfaceAddresses returns globally routable unicast addresses paired
+// with their active non-loopback host interface name.
+func CollectInterfaceAddresses(
+	ifaces []net.Interface,
+	addrsOf func(net.Interface) ([]net.Addr, error),
+) []InterfaceAddress {
+	seen := make(map[netip.Addr]string)
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		name := strings.TrimSpace(iface.Name)
+		if name == "" || len(name) > 64 {
+			continue
+		}
+		addrs, err := addrsOf(iface)
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			var ip net.IP
+			switch value := addr.(type) {
+			case *net.IPNet:
+				ip = value.IP
+			case *net.IPAddr:
+				ip = value.IP
+			default:
+				continue
+			}
+			parsed, parseErr := netip.ParseAddr(ip.String())
+			if parseErr != nil {
+				continue
+			}
+			parsed = parsed.Unmap()
+			if !globallyRoutable(parsed) {
+				continue
+			}
+			if _, exists := seen[parsed]; !exists {
+				seen[parsed] = name
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	addrs := make([]netip.Addr, 0, len(seen))
+	for addr := range seen {
+		addrs = append(addrs, addr)
+	}
+	sort.Slice(addrs, func(i, j int) bool {
+		return addrs[i].Compare(addrs[j]) < 0
+	})
+	out := make([]InterfaceAddress, 0, len(addrs))
+	for _, addr := range addrs {
+		out = append(out, InterfaceAddress{
+			Interface: seen[addr],
+			Address:   addr.String(),
+		})
+	}
+	return out
+}
+
+// SystemInterfaceAddresses collects globally routable host addresses paired
+// with their Linux/OS network interface names.
+func SystemInterfaceAddresses() []InterfaceAddress {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	return CollectInterfaceAddresses(ifaces, func(iface net.Interface) ([]net.Addr, error) {
+		return iface.Addrs()
+	})
+}
+
 // SystemAddresses collects addresses from the host's network interfaces.
 func SystemAddresses() (v4, v6 []string) {
 	v4, v6, err := CollectAddresses(net.InterfaceAddrs)

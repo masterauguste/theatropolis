@@ -96,4 +96,37 @@ func TestSystemAddressesDoesNotFail(t *testing.T) {
 	// The host configuration is out of the test's control; only require the
 	// convenience wrapper to return without panicking.
 	SystemAddresses()
+	SystemInterfaceAddresses()
+}
+
+func TestCollectInterfaceAddressesTracksActivePublicInterfaces(t *testing.T) {
+	ifaces := []net.Interface{
+		{Name: "lo", Flags: net.FlagUp | net.FlagLoopback},
+		{Name: "eth-down", Flags: 0},
+		{Name: "eth0", Flags: net.FlagUp},
+		{Name: "eth1", Flags: net.FlagUp},
+	}
+	byName := map[string][]net.Addr{
+		"lo":       {&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)}},
+		"eth-down": {&net.IPNet{IP: net.ParseIP("198.51.100.99"), Mask: net.CIDRMask(24, 32)}},
+		"eth0": {
+			&net.IPNet{IP: net.ParseIP("10.0.0.10"), Mask: net.CIDRMask(24, 32)},
+			&net.IPNet{IP: net.ParseIP("203.0.113.10"), Mask: net.CIDRMask(24, 32)},
+			&net.IPNet{IP: net.ParseIP("2001:db8:1::10"), Mask: net.CIDRMask(64, 128)},
+		},
+		"eth1": {
+			&net.IPNet{IP: net.ParseIP("198.51.100.20"), Mask: net.CIDRMask(24, 32)},
+		},
+	}
+	got := CollectInterfaceAddresses(ifaces, func(iface net.Interface) ([]net.Addr, error) {
+		return byName[iface.Name], nil
+	})
+	want := []InterfaceAddress{
+		{Interface: "eth1", Address: "198.51.100.20"},
+		{Interface: "eth0", Address: "203.0.113.10"},
+		{Interface: "eth0", Address: "2001:db8:1::10"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("CollectInterfaceAddresses() = %+v, want %+v", got, want)
+	}
 }

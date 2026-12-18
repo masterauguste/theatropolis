@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -173,10 +174,13 @@ type manualRecord struct {
 type agentRecord struct {
 	reportedV4           []string
 	reportedV6           []string
+	reportedInterfaces   map[string]string
+	directAliases        map[string]string
 	observed             string
 	probedV4             []string
 	probedV6             []string
 	probedBindings       map[string]string
+	reflectedAliases     map[string]string
 	overrideV4           string
 	overrideV6           string
 	subscriptionDomainV4 string
@@ -471,6 +475,17 @@ func (r *Registry) DiscardLegacyConfiguration() error {
 // address state changed, so callers may invoke it on every heartbeat. A
 // change bumps the pool version.
 func (r *Registry) SetReported(agentID string, v4, v6 []string) (bool, error) {
+	return r.SetReportedWithInterfaces(agentID, v4, v6, nil)
+}
+
+// SetReportedWithInterfaces stores an agent's reported addresses along with an
+// optional ip -> host-interface-name map. When a direct IP is replaced on the
+// same interface (or unambiguously 1-to-1 within an address family when no
+// interface metadata is available), directAliases records the old -> new
+// mapping so pinned configurations automatically follow the new address instead
+// of falling back to default. Outright removals clear stale aliases so callers
+// fall back cleanly.
+func (r *Registry) SetReportedWithInterfaces(agentID string, v4, v6 []string, interfaces map[string]string) (bool, error) {
 	if !validComponent(agentID) {
 		return false, ErrInvalidName
 	}
@@ -482,6 +497,7 @@ func (r *Registry) SetReported(agentID string, v4, v6 []string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	normalizedInterfaces := filterReportedInterfaces(interfaces, normalizedV4, normalizedV6)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -496,12 +512,22 @@ func (r *Registry) SetReported(agentID string, v4, v6 []string) (bool, error) {
 		probedV6 = nil
 	}
 	probedBindings := filterProbedBindings(previous.probedBindings, probedV4, probedV6)
+	reflectedAliases := updateReflectedAliases(previous.reflectedAliases, previous.probedBindings, probedBindings)
+	directAliases := updateDirectAliases(
+		previous.directAliases,
+		previous.reportedV4, previous.reportedV6,
+		normalizedV4, normalizedV6,
+		previous.reportedInterfaces, normalizedInterfaces,
+	)
 	if existed &&
 		stringSlicesEqual(previous.reportedV4, normalizedV4) &&
 		stringSlicesEqual(previous.reportedV6, normalizedV6) &&
+		stringMapsEqual(previous.reportedInterfaces, normalizedInterfaces) &&
+		stringMapsEqual(previous.directAliases, directAliases) &&
 		stringSlicesEqual(previous.probedV4, probedV4) &&
 		stringSlicesEqual(previous.probedV6, probedV6) &&
-		stringMapsEqual(previous.probedBindings, probedBindings) {
+		stringMapsEqual(previous.probedBindings, probedBindings) &&
+		stringMapsEqual(previous.reflectedAliases, reflectedAliases) {
 		return false, nil
 	}
 	if !existed && len(normalizedV4) == 0 && len(normalizedV6) == 0 {
@@ -511,10 +537,13 @@ func (r *Registry) SetReported(agentID string, v4, v6 []string) (bool, error) {
 	r.agents[agentID] = agentRecord{
 		reportedV4:           normalizedV4,
 		reportedV6:           normalizedV6,
+		reportedInterfaces:   normalizedInterfaces,
+		directAliases:        directAliases,
 		observed:             previous.observed,
 		probedV4:             probedV4,
 		probedV6:             probedV6,
 		probedBindings:       probedBindings,
+		reflectedAliases:     reflectedAliases,
 		overrideV4:           previous.overrideV4,
 		overrideV6:           previous.overrideV6,
 		subscriptionDomainV4: previous.subscriptionDomainV4,
@@ -565,10 +594,12 @@ func (r *Registry) SetProbed(agentID string, v4, v6 []string) (bool, error) {
 		normalizedV6 = nil
 	}
 	probedBindings := filterProbedBindings(previous.probedBindings, normalizedV4, normalizedV6)
+	reflectedAliases := updateReflectedAliases(previous.reflectedAliases, previous.probedBindings, probedBindings)
 	if existed &&
 		stringSlicesEqual(previous.probedV4, normalizedV4) &&
 		stringSlicesEqual(previous.probedV6, normalizedV6) &&
-		stringMapsEqual(previous.probedBindings, probedBindings) {
+		stringMapsEqual(previous.probedBindings, probedBindings) &&
+		stringMapsEqual(previous.reflectedAliases, reflectedAliases) {
 		return false, nil
 	}
 	if !existed && len(normalizedV4) == 0 && len(normalizedV6) == 0 {
@@ -578,10 +609,13 @@ func (r *Registry) SetProbed(agentID string, v4, v6 []string) (bool, error) {
 	r.agents[agentID] = agentRecord{
 		reportedV4:           previous.reportedV4,
 		reportedV6:           previous.reportedV6,
+		reportedInterfaces:   cloneStringMap(previous.reportedInterfaces),
+		directAliases:        cloneStringMap(previous.directAliases),
 		observed:             previous.observed,
 		probedV4:             normalizedV4,
 		probedV6:             normalizedV6,
 		probedBindings:       probedBindings,
+		reflectedAliases:     reflectedAliases,
 		overrideV4:           previous.overrideV4,
 		overrideV6:           previous.overrideV6,
 		subscriptionDomainV4: previous.subscriptionDomainV4,
@@ -679,11 +713,13 @@ func (r *Registry) SetProbedReflected(agentID string, family Family, reflected [
 		mergedBindings[pub] = loc
 	}
 	mergedBindings = filterProbedBindings(mergedBindings, probedV4, probedV6)
+	reflectedAliases := updateReflectedAliases(previous.reflectedAliases, previous.probedBindings, mergedBindings)
 
 	if existed &&
 		stringSlicesEqual(previous.probedV4, probedV4) &&
 		stringSlicesEqual(previous.probedV6, probedV6) &&
-		stringMapsEqual(previous.probedBindings, mergedBindings) {
+		stringMapsEqual(previous.probedBindings, mergedBindings) &&
+		stringMapsEqual(previous.reflectedAliases, reflectedAliases) {
 		return false, nil
 	}
 	if !existed && len(probedV4) == 0 && len(probedV6) == 0 {
@@ -693,10 +729,13 @@ func (r *Registry) SetProbedReflected(agentID string, family Family, reflected [
 	r.agents[agentID] = agentRecord{
 		reportedV4:           previous.reportedV4,
 		reportedV6:           previous.reportedV6,
+		reportedInterfaces:   cloneStringMap(previous.reportedInterfaces),
+		directAliases:        cloneStringMap(previous.directAliases),
 		observed:             previous.observed,
 		probedV4:             probedV4,
 		probedV6:             probedV6,
 		probedBindings:       mergedBindings,
+		reflectedAliases:     reflectedAliases,
 		overrideV4:           previous.overrideV4,
 		overrideV6:           previous.overrideV6,
 		subscriptionDomainV4: previous.subscriptionDomainV4,
@@ -757,9 +796,12 @@ func (r *Registry) SetObserved(agentID, addr string) (bool, error) {
 	if existed {
 		record.reportedV4 = previous.reportedV4
 		record.reportedV6 = previous.reportedV6
+		record.reportedInterfaces = cloneStringMap(previous.reportedInterfaces)
+		record.directAliases = cloneStringMap(previous.directAliases)
 		record.probedV4 = previous.probedV4
 		record.probedV6 = previous.probedV6
 		record.probedBindings = cloneStringMap(previous.probedBindings)
+		record.reflectedAliases = cloneStringMap(previous.reflectedAliases)
 		record.overrideV4 = previous.overrideV4
 		record.overrideV6 = previous.overrideV6
 		record.subscriptionDomainV4 = previous.subscriptionDomainV4
@@ -818,10 +860,13 @@ func (r *Registry) SetOverrides(agentID, v4, v6 string) error {
 	if existed {
 		record.reportedV4 = previous.reportedV4
 		record.reportedV6 = previous.reportedV6
+		record.reportedInterfaces = cloneStringMap(previous.reportedInterfaces)
+		record.directAliases = cloneStringMap(previous.directAliases)
 		record.observed = previous.observed
 		record.probedV4 = previous.probedV4
 		record.probedV6 = previous.probedV6
 		record.probedBindings = cloneStringMap(previous.probedBindings)
+		record.reflectedAliases = cloneStringMap(previous.reflectedAliases)
 		record.subscriptionDomainV4 = previous.subscriptionDomainV4
 		record.subscriptionDomainV6 = previous.subscriptionDomainV6
 	}
@@ -902,10 +947,108 @@ func (r *Registry) InterfaceAddresses(agentID string) (v4, v6 []string) {
 	return v4, v6
 }
 
+// PinnedAddressResolution describes how a stored pinned public IP maps to an
+// agent's current live interface or 1:1 NAT reflected addresses.
+type PinnedAddressResolution struct {
+	// Known is true when the agent has a live interface or probed address
+	// inventory for the pinned IP's address family.
+	Known bool
+	// Available is true when the pinned IP is still usable — directly on an
+	// interface, via its current 1:1 NAT binding, or via a remapped 1:1 NAT
+	// binding on the exact same local interface IP.
+	Available bool
+	// PublicIP is the current public IP to dial or publish (equal to the pinned
+	// IP when unchanged, or the new reflected public IP when remapped).
+	PublicIP string
+	// BindIP is the local IP sing-box should bind on the agent.
+	BindIP string
+	// Remapped is true when a 1:1 NAT private interface IP stayed active while
+	// its public IP changed.
+	Remapped bool
+}
+
+// ResolvePinnedAddress checks whether a pinned public IP is still active on
+// agentID. If a 1:1 NAT private interface IP kept its local binding while its
+// reflected public IP changed, it resolves to the same local BindIP and the
+// new PublicIP with Remapped=true. When the agent has a known inventory for
+// that address family and the IP disappeared completely, Available is false.
+func (r *Registry) ResolvePinnedAddress(agentID, pinnedIP string) PinnedAddressResolution {
+	pinnedIP = strings.TrimSpace(pinnedIP)
+	if pinnedIP == "" {
+		return PinnedAddressResolution{}
+	}
+	parsed, err := netip.ParseAddr(pinnedIP)
+	if err != nil {
+		return PinnedAddressResolution{Available: true, PublicIP: pinnedIP, BindIP: pinnedIP}
+	}
+	parsed = parsed.Unmap()
+	pinnedIP = parsed.String()
+	isV4 := parsed.Is4()
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	record, ok := r.agents[agentID]
+	if !ok {
+		return PinnedAddressResolution{Known: false, Available: true, PublicIP: pinnedIP, BindIP: pinnedIP}
+	}
+	reported := record.reportedV6
+	probed := record.probedV6
+	if isV4 {
+		reported = record.reportedV4
+		probed = record.probedV4
+	}
+	if len(reported) > 0 {
+		if slices.Contains(reported, pinnedIP) {
+			return PinnedAddressResolution{Known: true, Available: true, PublicIP: pinnedIP, BindIP: pinnedIP}
+		}
+		if target := record.directAliases[pinnedIP]; target != "" && slices.Contains(reported, target) {
+			return PinnedAddressResolution{
+				Known:     true,
+				Available: true,
+				PublicIP:  target,
+				BindIP:    target,
+				Remapped:  true,
+			}
+		}
+		return PinnedAddressResolution{Known: true, Available: false}
+	}
+	if len(probed) > 0 {
+		if local := record.probedBindings[pinnedIP]; local != "" {
+			return PinnedAddressResolution{Known: true, Available: true, PublicIP: pinnedIP, BindIP: local}
+		}
+		if aliasLocal := record.reflectedAliases[pinnedIP]; aliasLocal != "" {
+			for _, pub := range probed {
+				if record.probedBindings[pub] == aliasLocal {
+					return PinnedAddressResolution{
+						Known:     true,
+						Available: true,
+						PublicIP:  pub,
+						BindIP:    aliasLocal,
+						Remapped:  true,
+					}
+				}
+			}
+		}
+		hasFamilyBindings := false
+		for _, pub := range probed {
+			if record.probedBindings[pub] != "" {
+				hasFamilyBindings = true
+				break
+			}
+		}
+		if !hasFamilyBindings && slices.Contains(probed, pinnedIP) {
+			return PinnedAddressResolution{Known: true, Available: true, PublicIP: pinnedIP, BindIP: pinnedIP}
+		}
+		return PinnedAddressResolution{Known: true, Available: false}
+	}
+	return PinnedAddressResolution{Known: false, Available: true, PublicIP: pinnedIP, BindIP: pinnedIP}
+}
+
 // BindAddress translates a selected public IP into the local interface IP that
 // sing-box or the agent should bind on agentID. For directly-bound public IPs,
-// it returns publicIP unchanged; for 1:1 NAT reflected public IPs, it returns
-// the corresponding local private interface IP.
+// it returns publicIP unchanged; for 1:1 NAT reflected public IPs (including
+// former public IPs whose local interface IP is still active), it returns the
+// corresponding local private interface IP.
 func (r *Registry) BindAddress(agentID, publicIP string) string {
 	publicIP = strings.TrimSpace(publicIP)
 	if publicIP == "" {
@@ -917,8 +1060,19 @@ func (r *Registry) BindAddress(agentID, publicIP string) string {
 	if !ok {
 		return publicIP
 	}
+	if target := record.directAliases[publicIP]; target != "" &&
+		(slices.Contains(record.reportedV4, target) || slices.Contains(record.reportedV6, target)) {
+		return target
+	}
 	if local := record.probedBindings[publicIP]; local != "" {
 		return local
+	}
+	if aliasLocal := record.reflectedAliases[publicIP]; aliasLocal != "" {
+		for _, loc := range record.probedBindings {
+			if loc == aliasLocal {
+				return aliasLocal
+			}
+		}
 	}
 	return publicIP
 }
@@ -1354,13 +1508,19 @@ func validateDiskAgent(agent diskAgent) (agentRecord, error) {
 		}
 	}
 	probedBindings := normalizeDiskProbedBindings(agent.ProbedBindings, probedV4, probedV6)
+	reflectedAliases := normalizeDiskReflectedAliases(agent.ReflectedAliases, probedBindings)
+	reportedInterfaces := filterReportedInterfaces(agent.ReportedInterfaces, v4, v6)
+	directAliases := normalizeDiskDirectAliases(agent.DirectAliases, v4, v6)
 	return agentRecord{
 		reportedV4:           v4,
 		reportedV6:           v6,
+		reportedInterfaces:   reportedInterfaces,
+		directAliases:        directAliases,
 		observed:             observed,
 		probedV4:             probedV4,
 		probedV6:             probedV6,
 		probedBindings:       probedBindings,
+		reflectedAliases:     reflectedAliases,
 		overrideV4:           overrideV4,
 		overrideV6:           overrideV6,
 		subscriptionDomainV4: subscriptionDomainV4,
@@ -1405,6 +1565,299 @@ func normalizeDiskProbedBindings(raw map[string]string, probedV4, probedV6 []str
 		clean[pub.String()] = loc.String()
 	}
 	return clean
+}
+
+const maxReflectedAliasesPerAgent = 64
+
+func validInterfaceName(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for _, r := range name {
+		if r < 0x21 || r > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+func filterReportedInterfaces(raw map[string]string, v4, v6 []string) map[string]string {
+	if len(raw) == 0 || (len(v4) == 0 && len(v6) == 0) {
+		return nil
+	}
+	allowed := make(map[string]struct{}, len(v4)+len(v6))
+	for _, ip := range v4 {
+		allowed[ip] = struct{}{}
+	}
+	for _, ip := range v6 {
+		allowed[ip] = struct{}{}
+	}
+	var out map[string]string
+	for rawIP, rawIface := range raw {
+		parsed, err := netip.ParseAddr(strings.TrimSpace(rawIP))
+		if err != nil {
+			continue
+		}
+		ip := parsed.Unmap().String()
+		if _, ok := allowed[ip]; !ok {
+			continue
+		}
+		iface := strings.TrimSpace(rawIface)
+		if !validInterfaceName(iface) {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		out[ip] = iface
+	}
+	return out
+}
+
+func normalizeDiskDirectAliases(raw map[string]string, v4, v6 []string) map[string]string {
+	if len(raw) == 0 || (len(v4) == 0 && len(v6) == 0) {
+		return nil
+	}
+	active := make(map[string]bool, len(v4)+len(v6))
+	for _, ip := range v4 {
+		active[ip] = true
+	}
+	for _, ip := range v6 {
+		active[ip] = true
+	}
+	var out map[string]string
+	for rawOld, rawNew := range raw {
+		oldAddr, oldErr := netip.ParseAddr(strings.TrimSpace(rawOld))
+		newAddr, newErr := netip.ParseAddr(strings.TrimSpace(rawNew))
+		if oldErr != nil || newErr != nil {
+			continue
+		}
+		oldAddr = oldAddr.Unmap()
+		newAddr = newAddr.Unmap()
+		if !globallyRoutable(oldAddr) || !globallyRoutable(newAddr) || oldAddr.Is4() != newAddr.Is4() {
+			continue
+		}
+		oldStr, newStr := oldAddr.String(), newAddr.String()
+		if active[oldStr] || !active[newStr] {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		out[oldStr] = newStr
+	}
+	return trimAliasMap(out)
+}
+
+func inferDirectReplacements(
+	prevAddrs, nextAddrs []string,
+	prevIfaces, nextIfaces map[string]string,
+) map[string]string {
+	if len(prevAddrs) == 0 || len(nextAddrs) == 0 {
+		return nil
+	}
+	prevSet := make(map[string]bool, len(prevAddrs))
+	for _, ip := range prevAddrs {
+		prevSet[ip] = true
+	}
+	nextSet := make(map[string]bool, len(nextAddrs))
+	for _, ip := range nextAddrs {
+		nextSet[ip] = true
+	}
+	var removed, added []string
+	for _, ip := range prevAddrs {
+		if !nextSet[ip] {
+			removed = append(removed, ip)
+		}
+	}
+	for _, ip := range nextAddrs {
+		if !prevSet[ip] {
+			added = append(added, ip)
+		}
+	}
+	if len(removed) == 0 || len(added) == 0 {
+		return nil
+	}
+	replacements := make(map[string]string)
+	matchedRemoved := make(map[string]bool)
+	matchedAdded := make(map[string]bool)
+
+	remByIface := make(map[string][]string)
+	for _, ip := range removed {
+		if iface := prevIfaces[ip]; iface != "" {
+			remByIface[iface] = append(remByIface[iface], ip)
+		}
+	}
+	addByIface := make(map[string][]string)
+	for _, ip := range added {
+		if iface := nextIfaces[ip]; iface != "" {
+			addByIface[iface] = append(addByIface[iface], ip)
+		}
+	}
+	for iface, remList := range remByIface {
+		addList := addByIface[iface]
+		if len(remList) == 1 && len(addList) == 1 {
+			replacements[remList[0]] = addList[0]
+			matchedRemoved[remList[0]] = true
+			matchedAdded[addList[0]] = true
+		}
+	}
+	// Fallback for legacy agents without interface names: if exactly one IP
+	// was removed and one added across the family (and they aren't known to be
+	// on different interfaces), treat it as an unambiguous 1-to-1 replacement.
+	var remLeft, addLeft []string
+	for _, ip := range removed {
+		if !matchedRemoved[ip] {
+			remLeft = append(remLeft, ip)
+		}
+	}
+	for _, ip := range added {
+		if !matchedAdded[ip] {
+			addLeft = append(addLeft, ip)
+		}
+	}
+	if len(remLeft) == 1 && len(addLeft) == 1 {
+		rIface := prevIfaces[remLeft[0]]
+		aIface := nextIfaces[addLeft[0]]
+		if rIface == "" || aIface == "" || rIface == aIface {
+			replacements[remLeft[0]] = addLeft[0]
+		}
+	}
+	if len(replacements) == 0 {
+		return nil
+	}
+	return replacements
+}
+
+func updateDirectAliases(
+	previousAliases map[string]string,
+	prevV4, prevV6, nextV4, nextV6 []string,
+	prevIfaces, nextIfaces map[string]string,
+) map[string]string {
+	active := make(map[string]bool, len(nextV4)+len(nextV6))
+	for _, ip := range nextV4 {
+		active[ip] = true
+	}
+	for _, ip := range nextV6 {
+		active[ip] = true
+	}
+	if len(active) == 0 {
+		return nil
+	}
+	replacements := make(map[string]string)
+	for oldIP, newIP := range inferDirectReplacements(prevV4, nextV4, prevIfaces, nextIfaces) {
+		replacements[oldIP] = newIP
+	}
+	for oldIP, newIP := range inferDirectReplacements(prevV6, nextV6, prevIfaces, nextIfaces) {
+		replacements[oldIP] = newIP
+	}
+	candidates := make(map[string]string, len(previousAliases)+len(replacements))
+	for oldIP, target := range previousAliases {
+		if active[oldIP] {
+			continue
+		}
+		if replaced, ok := replacements[target]; ok {
+			target = replaced
+		}
+		if active[target] {
+			candidates[oldIP] = target
+		}
+	}
+	for oldIP, newIP := range replacements {
+		if !active[oldIP] && active[newIP] {
+			candidates[oldIP] = newIP
+		}
+	}
+	return trimAliasMap(candidates)
+}
+
+func trimAliasMap(candidates map[string]string) map[string]string {
+	if len(candidates) == 0 {
+		return nil
+	}
+	if len(candidates) <= maxReflectedAliasesPerAgent {
+		return candidates
+	}
+	keys := make([]string, 0, len(candidates))
+	for k := range candidates {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	trimmed := make(map[string]string, maxReflectedAliasesPerAgent)
+	for _, k := range keys[len(keys)-maxReflectedAliasesPerAgent:] {
+		trimmed[k] = candidates[k]
+	}
+	return trimmed
+}
+
+func normalizeDiskReflectedAliases(raw map[string]string, activeBindings map[string]string) map[string]string {
+	if len(raw) == 0 || len(activeBindings) == 0 {
+		return nil
+	}
+	clean := make(map[string]string, len(raw))
+	for rawPub, rawLoc := range raw {
+		pub, pubErr := netip.ParseAddr(strings.TrimSpace(rawPub))
+		loc, locErr := netip.ParseAddr(strings.TrimSpace(rawLoc))
+		if pubErr != nil || locErr != nil {
+			continue
+		}
+		pub = pub.Unmap()
+		loc = loc.Unmap()
+		if !globallyRoutable(pub) || !isBindableUnicast(loc) || pub.Is4() != loc.Is4() {
+			continue
+		}
+		clean[pub.String()] = loc.String()
+	}
+	return updateReflectedAliases(clean, nil, activeBindings)
+}
+
+func updateReflectedAliases(
+	previousAliases map[string]string,
+	previousBindings map[string]string,
+	activeBindings map[string]string,
+) map[string]string {
+	if len(activeBindings) == 0 {
+		return nil
+	}
+	activeLocals := make(map[string]struct{}, len(activeBindings))
+	for _, loc := range activeBindings {
+		if loc != "" {
+			activeLocals[loc] = struct{}{}
+		}
+	}
+	candidates := make(map[string]string, len(previousAliases)+len(previousBindings))
+	for oldPub, loc := range previousAliases {
+		if _, isActivePub := activeBindings[oldPub]; isActivePub {
+			continue
+		}
+		if _, localAlive := activeLocals[loc]; localAlive {
+			candidates[oldPub] = loc
+		}
+	}
+	for oldPub, loc := range previousBindings {
+		if _, isActivePub := activeBindings[oldPub]; isActivePub {
+			continue
+		}
+		if _, localAlive := activeLocals[loc]; localAlive {
+			candidates[oldPub] = loc
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	if len(candidates) <= maxReflectedAliasesPerAgent {
+		return candidates
+	}
+	keys := make([]string, 0, len(candidates))
+	for k := range candidates {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	trimmed := make(map[string]string, maxReflectedAliasesPerAgent)
+	for _, k := range keys[len(keys)-maxReflectedAliasesPerAgent:] {
+		trimmed[k] = candidates[k]
+	}
+	return trimmed
 }
 
 func filterProbedBindings(bindings map[string]string, probedV4, probedV6 []string) map[string]string {
@@ -1502,12 +1955,15 @@ type diskManual struct {
 // added after version 1 shipped; they are optional, so version-1 documents
 // written before them load cleanly (missing fields decode as empty).
 type diskAgent struct {
-	ReportedV4        []string `json:"reported_v4"`
-	ReportedV6        []string `json:"reported_v6"`
-	ObservedAddress   string   `json:"observed_address,omitempty"`
+	ReportedV4         []string          `json:"reported_v4"`
+	ReportedV6         []string          `json:"reported_v6"`
+	ReportedInterfaces map[string]string `json:"reported_interfaces,omitempty"`
+	DirectAliases      map[string]string `json:"direct_aliases,omitempty"`
+	ObservedAddress    string            `json:"observed_address,omitempty"`
 	ProbedV4          []string          `json:"probed_v4,omitempty"`
 	ProbedV6          []string          `json:"probed_v6,omitempty"`
 	ProbedBindings    map[string]string `json:"probed_bindings,omitempty"`
+	ReflectedAliases  map[string]string `json:"reflected_aliases,omitempty"`
 	AddressOverride   string   `json:"address_override,omitempty"` // legacy single-family field
 	AddressOverrideV4 string   `json:"address_override_v4,omitempty"`
 	AddressOverrideV6 string   `json:"address_override_v6,omitempty"`
@@ -1595,10 +2051,13 @@ func (r *Registry) marshalLocked() ([]byte, error) {
 		stored.Agents[agentID] = diskAgent{
 			ReportedV4:           append([]string(nil), record.reportedV4...),
 			ReportedV6:           append([]string(nil), record.reportedV6...),
+			ReportedInterfaces:   cloneStringMap(record.reportedInterfaces),
+			DirectAliases:        cloneStringMap(record.directAliases),
 			ObservedAddress:      record.observed,
 			ProbedV4:             append([]string(nil), record.probedV4...),
 			ProbedV6:             append([]string(nil), record.probedV6...),
 			ProbedBindings:       cloneStringMap(record.probedBindings),
+			ReflectedAliases:     cloneStringMap(record.reflectedAliases),
 			AddressOverrideV4:    record.overrideV4,
 			AddressOverrideV6:    record.overrideV6,
 			SubscriptionDomainV4: record.subscriptionDomainV4,

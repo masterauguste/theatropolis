@@ -647,6 +647,16 @@ func subscriptionAddresses(registry *pool.Registry, agentID string, mode proxyno
 			if address == "" {
 				continue
 			}
+			res := registry.ResolvePinnedAddress(agentID, address)
+			if res.Available && res.PublicIP != "" {
+				address = res.PublicIP
+			} else {
+				var exists bool
+				address, exists = registry.AgentAddressForFamily(agentID, candidate.kind)
+				if !exists {
+					continue
+				}
+			}
 		} else {
 			address = registry.SubscriptionDomainForFamily(agentID, candidate.kind)
 			if address == "" {

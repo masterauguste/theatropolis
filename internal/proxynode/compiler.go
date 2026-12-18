@@ -22,6 +22,10 @@ type bindAddressResolver interface {
 	BindAddress(agentID, publicIP string) string
 }
 
+type pinnedAddressResolver interface {
+	ResolvePinnedAddress(agentID, pinnedIP string) pool.PinnedAddressResolution
+}
+
 func resolveLocalBindAddress(resolver AddressResolver, agentID, addr string) string {
 	if addr == "" || addr == "::" || addr == "0.0.0.0" {
 		return addr
@@ -32,6 +36,85 @@ func resolveLocalBindAddress(resolver AddressResolver, agentID, addr string) str
 		}
 	}
 	return addr
+}
+
+func resolvePinnedAddress(resolver AddressResolver, agentID, pinnedIP string) pool.PinnedAddressResolution {
+	pinnedIP = strings.TrimSpace(pinnedIP)
+	if pinnedIP == "" {
+		return pool.PinnedAddressResolution{}
+	}
+	if pinned, ok := resolver.(pinnedAddressResolver); ok && pinned != nil {
+		return pinned.ResolvePinnedAddress(agentID, pinnedIP)
+	}
+	return pool.PinnedAddressResolution{
+		Known:     false,
+		Available: true,
+		PublicIP:  pinnedIP,
+		BindIP:    resolveLocalBindAddress(resolver, agentID, pinnedIP),
+	}
+}
+
+// resolveEffectiveEndpoint reconciles pinned ListenV4/ListenV6 addresses
+// against the agent's live interface/reflected addresses:
+//   - If a 1:1 NAT local interface IP kept its local bind while its reflected
+//     public IP changed, PublicIP updates to the new reflected public IP (while
+//     BindAddress still resolves to the exact same local NAT interface IP).
+//   - If a pinned listen IP disappeared completely, only that broken family
+//     falls back to the agent's current primary address for that family (or
+//     clears to "::" if no address of that family remains).
+func resolveEffectiveEndpoint(agentID string, endpoint Endpoint, resolver AddressResolver) Endpoint {
+	if endpoint.Protocol == ProtocolReverseWireGuard || (endpoint.ListenV4 == "" && endpoint.ListenV6 == "") {
+		return endpoint
+	}
+	next := endpoint
+	if endpoint.ListenV4 != "" {
+		res := resolvePinnedAddress(resolver, agentID, endpoint.ListenV4)
+		if res.Available {
+			next.ListenV4 = res.PublicIP
+		} else if fallbackV4, ok := resolver.AgentAddressForFamily(agentID, pool.FamilyIPv4); ok {
+			next.ListenV4 = fallbackV4
+		} else {
+			next.ListenV4 = ""
+		}
+	}
+	if endpoint.ListenV6 != "" {
+		res := resolvePinnedAddress(resolver, agentID, endpoint.ListenV6)
+		if res.Available {
+			next.ListenV6 = res.PublicIP
+		} else if fallbackV6, ok := resolver.AgentAddressForFamily(agentID, pool.FamilyIPv6); ok {
+			next.ListenV6 = fallbackV6
+		} else {
+			next.ListenV6 = ""
+		}
+	}
+	switch {
+	case next.ListenV4 != "" && next.ListenV6 == "":
+		next.Listen = next.ListenV4
+	case next.ListenV6 != "" && next.ListenV4 == "":
+		next.Listen = next.ListenV6
+	default:
+		next.Listen = "::"
+	}
+	return next
+}
+
+func resolveEffectivePinnedEndpoints(state *State, resolver AddressResolver) {
+	for nodeIndex := range state.ProxyNodes {
+		node := &state.ProxyNodes[nodeIndex]
+		hopAgents := make(map[string]string, len(node.Hops))
+		for _, hop := range node.Hops {
+			hopAgents[hop.ID] = hop.AgentID
+		}
+		if rootAgent := hopAgents[node.Entrance.HopID]; rootAgent != "" {
+			node.Entrance.Endpoint = resolveEffectiveEndpoint(rootAgent, node.Entrance.Endpoint, resolver)
+		}
+		for linkIndex := range node.Links {
+			link := &node.Links[linkIndex]
+			if childAgent := hopAgents[link.ChildHopID]; childAgent != "" {
+				link.Endpoint = resolveEffectiveEndpoint(childAgent, link.Endpoint, resolver)
+			}
+		}
+	}
 }
 
 // ErrAgentAddressUnavailable marks a topology which is structurally valid but
@@ -118,11 +201,12 @@ func Compile(state State, resolver AddressResolver) (CompileResult, error) {
 		return CompileResult{}, errors.New("Proxy Node compiler requires an address resolver")
 	}
 	state = cloneState(state)
-	if _, err := reconcileSharedListenerSecrets(&state, nil); err != nil {
-		return CompileResult{}, fmt.Errorf("reconcile shared listeners: %w", err)
-	}
 	if err := validateState(state); err != nil {
 		return CompileResult{}, err
+	}
+	resolveEffectivePinnedEndpoints(&state, resolver)
+	if _, err := reconcileSharedListenerSecrets(&state, nil); err != nil {
+		return CompileResult{}, fmt.Errorf("reconcile shared listeners: %w", err)
 	}
 	if err := validateListenerLayout(&state); err != nil {
 		return CompileResult{}, err
@@ -317,8 +401,20 @@ func directOutboundTagForHop(render *agentRender, hop *Hop, resolver AddressReso
 	if hop == nil || (hop.OutboundV4 == "" && hop.OutboundV6 == "") {
 		return "tp-direct"
 	}
-	bindV4 := resolveLocalBindAddress(resolver, hop.AgentID, hop.OutboundV4)
-	bindV6 := resolveLocalBindAddress(resolver, hop.AgentID, hop.OutboundV6)
+	var bindV4, bindV6 string
+	if hop.OutboundV4 != "" {
+		if res := resolvePinnedAddress(resolver, hop.AgentID, hop.OutboundV4); res.Available {
+			bindV4 = res.BindIP
+		}
+	}
+	if hop.OutboundV6 != "" {
+		if res := resolvePinnedAddress(resolver, hop.AgentID, hop.OutboundV6); res.Available {
+			bindV6 = res.BindIP
+		}
+	}
+	if bindV4 == "" && bindV6 == "" {
+		return "tp-direct"
+	}
 	tag := "tp-direct-" + shortDigest(bindV4+"|"+bindV6)
 	if !render.directOutbounds[tag] {
 		outbound := map[string]any{
@@ -932,12 +1028,17 @@ func renderLinkOutbound(node ProxyNode, link Link, parentAgentID string, child H
 		"server": address, "server_port": endpoint.ListenPort,
 	}
 	if link.SourceAddress != "" {
-		bindSource := resolveLocalBindAddress(resolver, parentAgentID, link.SourceAddress)
-		if parsed, parseErr := netip.ParseAddr(bindSource); parseErr == nil {
-			if parsed.Unmap().Is4() {
-				outbound["inet4_bind_address"] = parsed.Unmap().String()
-			} else {
-				outbound["inet6_bind_address"] = parsed.Unmap().String()
+		if res := resolvePinnedAddress(resolver, parentAgentID, link.SourceAddress); res.Available && res.BindIP != "" {
+			if parsed, parseErr := netip.ParseAddr(res.BindIP); parseErr == nil {
+				parsed = parsed.Unmap()
+				serverAddr, serverErr := netip.ParseAddr(address)
+				if serverErr != nil || serverAddr.Unmap().Is4() == parsed.Is4() {
+					if parsed.Is4() {
+						outbound["inet4_bind_address"] = parsed.String()
+					} else {
+						outbound["inet6_bind_address"] = parsed.String()
+					}
+				}
 			}
 		}
 	}

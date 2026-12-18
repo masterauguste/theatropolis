@@ -175,7 +175,12 @@ func (s *Server) RequestLinkLatencyProbe(ctx context.Context, agentID string, ta
 		}
 		sourceAddr = parsedSource.String()
 		if s.poolRegistry != nil {
-			sourceAddr = s.poolRegistry.BindAddress(agentID, sourceAddr)
+			res := s.poolRegistry.ResolvePinnedAddress(agentID, sourceAddr)
+			if res.Available && res.BindIP != "" {
+				sourceAddr = res.BindIP
+			} else {
+				sourceAddr = ""
+			}
 		}
 	}
 	if !s.Sessions.IsOnline(agentID) {

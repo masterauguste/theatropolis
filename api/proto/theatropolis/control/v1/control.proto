@@ -93,6 +93,11 @@ message MasterMigrationReport {
   string error_code = 3;
 }
 
+message ReportedInterfaceAddress {
+  string interface_name = 1;
+  string address = 2;
+}
+
 message AgentHello {
   reserved 1;
   reserved "agent_id";
@@ -108,6 +113,9 @@ message AgentHello {
   // The master resolves this enrolled key to its private server record. It is
   // not a user-facing identifier and possession is proven by the challenge.
   bytes public_key = 9;
+  // Same global-unicast addresses paired with their host interface name so the
+  // master can follow direct-IP renumbering on the same interface.
+  repeated ReportedInterfaceAddress reported_interface_addresses = 10;
 }
 
 message AgentChallenge {
@@ -136,6 +144,8 @@ message AgentHeartbeat {
   // Current global-unicast interface addresses, same encoding as in
   // AgentHello; refreshed on every heartbeat.
   repeated string reported_addresses = 4;
+  // Same global-unicast addresses paired with their host interface name.
+  repeated ReportedInterfaceAddress reported_interface_addresses = 5;
 }
 
 message ValidateConfigCommand {

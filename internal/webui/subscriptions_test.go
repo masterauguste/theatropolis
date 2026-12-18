@@ -75,6 +75,37 @@ func TestSubscriptionDomainsPublishWithoutDiscoveredIPs(t *testing.T) {
 	if len(v4Only) != 1 || v4Only[0].family != "IPv4" || v4Only[0].address != "203.0.113.11" {
 		t.Fatalf("v4Only subscriptionAddresses() = %+v", v4Only)
 	}
+
+	// 1:1 NAT remap updates exported public IP; removed NAT IP falls back to primary IP.
+	if _, err := registry.SetProbedReflected("edge-nat", pool.FamilyIPv4, []pool.ReflectedAddress{
+		{Public: "203.0.113.1", Local: "10.0.0.10"},
+		{Public: "203.0.113.2", Local: "10.0.0.11"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.SetProbedReflected("edge-nat", pool.FamilyIPv4, []pool.ReflectedAddress{
+		{Public: "203.0.113.1", Local: "10.0.0.10"},
+		{Public: "198.51.100.77", Local: "10.0.0.11"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	remapped := subscriptionAddresses(registry, "edge-nat", proxynode.SubscriptionAddressDual, proxynode.Endpoint{
+		ListenV4: "203.0.113.2",
+	})
+	if len(remapped) != 1 || remapped[0].address != "198.51.100.77" {
+		t.Fatalf("remapped NAT subscriptionAddresses() = %+v, want 198.51.100.77", remapped)
+	}
+	if _, err := registry.SetProbedReflected("edge-nat", pool.FamilyIPv4, []pool.ReflectedAddress{
+		{Public: "203.0.113.1", Local: "10.0.0.10"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fallback := subscriptionAddresses(registry, "edge-nat", proxynode.SubscriptionAddressDual, proxynode.Endpoint{
+		ListenV4: "203.0.113.2",
+	})
+	if len(fallback) != 1 || fallback[0].address != "203.0.113.1" {
+		t.Fatalf("fallback subscriptionAddresses() = %+v, want 203.0.113.1", fallback)
+	}
 }
 
 func (roundTrip geositeRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {

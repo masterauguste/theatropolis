@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -500,7 +501,7 @@ func (s *Server) Connect(stream controlv1.AgentControlService_ConnectServer) err
 	defer s.Sessions.Unregister(session)
 	// authorizationMu is released at this point; the calls below may reach
 	// QueueDeployment, which acquires it.
-	s.syncPoolAddresses(ctx, agentID, session.info.ReportedIPv4, session.info.ReportedIPv6)
+	s.syncPoolAddresses(ctx, agentID, session.info.ReportedIPv4, session.info.ReportedIPv6, session.info.ReportedInterfaces)
 	s.syncObservedAddress(ctx, agentID, observedAddress(ctx))
 	if err := s.syncProfileOnSession(ctx, agentID, session); err != nil {
 		s.Logger.Error(
@@ -959,8 +960,12 @@ func (s *Server) handleAgentFrame(
 		reportedV4, reportedV6 := sanitizeReportedAddresses(
 			payload.Heartbeat.GetReportedAddresses(),
 		)
-		if s.Sessions.SetReportedAddresses(agentID, reportedV4, reportedV6) {
-			s.syncPoolAddresses(ctx, agentID, reportedV4, reportedV6)
+		reportedInterfaces := sanitizeReportedInterfaceAddresses(
+			payload.Heartbeat.GetReportedInterfaceAddresses(),
+			reportedV4, reportedV6,
+		)
+		if s.Sessions.SetReportedAddressesWithInterfaces(agentID, reportedV4, reportedV6, reportedInterfaces) {
+			s.syncPoolAddresses(ctx, agentID, reportedV4, reportedV6, reportedInterfaces)
 		}
 		return nil
 	case *controlv1.AgentFrame_ConfigValidationReport:
@@ -1689,8 +1694,9 @@ type AgentInfo struct {
 	// ObservedAddress is the address the agent's control connection arrives
 	// from (X-Forwarded-For through Caddy, else the transport peer).
 	ObservedAddress string
-	ReportedIPv4    []string
-	ReportedIPv6    []string
+	ReportedIPv4       []string
+	ReportedIPv6       []string
+	ReportedInterfaces map[string]string
 }
 
 func newSession(agentID string) *session {
@@ -1717,6 +1723,10 @@ func newSessionFromHello(agentID string, hello *controlv1.AgentHello) *session {
 	}
 	session.info.ReportedIPv4, session.info.ReportedIPv6 =
 		sanitizeReportedAddresses(hello.GetReportedAddresses())
+	session.info.ReportedInterfaces = sanitizeReportedInterfaceAddresses(
+		hello.GetReportedInterfaceAddresses(),
+		session.info.ReportedIPv4, session.info.ReportedIPv6,
+	)
 	return session
 }
 
@@ -1732,6 +1742,7 @@ func (r *SessionRegistry) AgentInfo(agentID string) (AgentInfo, bool) {
 	info := session.info
 	info.ReportedIPv4 = slices.Clone(info.ReportedIPv4)
 	info.ReportedIPv6 = slices.Clone(info.ReportedIPv6)
+	info.ReportedInterfaces = maps.Clone(info.ReportedInterfaces)
 	return info, true
 }
 
@@ -1767,6 +1778,14 @@ func (r *SessionRegistry) SetReportedAddresses(
 	agentID string,
 	v4, v6 []string,
 ) (changed bool) {
+	return r.SetReportedAddressesWithInterfaces(agentID, v4, v6, nil)
+}
+
+func (r *SessionRegistry) SetReportedAddressesWithInterfaces(
+	agentID string,
+	v4, v6 []string,
+	interfaces map[string]string,
+) (changed bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	session, exists := r.sessions[agentID]
@@ -1774,11 +1793,13 @@ func (r *SessionRegistry) SetReportedAddresses(
 		return false
 	}
 	if slices.Equal(session.info.ReportedIPv4, v4) &&
-		slices.Equal(session.info.ReportedIPv6, v6) {
+		slices.Equal(session.info.ReportedIPv6, v6) &&
+		maps.Equal(session.info.ReportedInterfaces, interfaces) {
 		return false
 	}
 	session.info.ReportedIPv4 = slices.Clone(v4)
 	session.info.ReportedIPv6 = slices.Clone(v6)
+	session.info.ReportedInterfaces = maps.Clone(interfaces)
 	return true
 }
 
@@ -1838,6 +1859,60 @@ func sanitizeReportedAddresses(reported []string) (v4, v6 []string) {
 		}
 	}
 	return v4, v6
+}
+
+func sanitizeReportedInterfaceAddresses(
+	reported []*controlv1.ReportedInterfaceAddress,
+	allowedV4, allowedV6 []string,
+) map[string]string {
+	if len(reported) == 0 || (len(allowedV4) == 0 && len(allowedV6) == 0) {
+		return nil
+	}
+	allowed := make(map[string]struct{}, len(allowedV4)+len(allowedV6))
+	for _, ip := range allowedV4 {
+		allowed[ip] = struct{}{}
+	}
+	for _, ip := range allowedV6 {
+		allowed[ip] = struct{}{}
+	}
+	var out map[string]string
+	for index, entry := range reported {
+		if index >= maxReportedAddressEntries {
+			break
+		}
+		if entry == nil {
+			continue
+		}
+		iface := strings.TrimSpace(entry.GetInterfaceName())
+		if iface == "" || len(iface) > 64 {
+			continue
+		}
+		validName := true
+		for _, r := range iface {
+			if r < 0x21 || r > 0x7e {
+				validName = false
+				break
+			}
+		}
+		if !validName {
+			continue
+		}
+		addr, err := netip.ParseAddr(strings.TrimSpace(entry.GetAddress()))
+		if err != nil {
+			continue
+		}
+		ip := addr.Unmap().String()
+		if _, ok := allowed[ip]; !ok {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		if _, dup := out[ip]; !dup {
+			out[ip] = iface
+		}
+	}
+	return out
 }
 
 type SessionRegistry struct {
