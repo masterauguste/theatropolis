@@ -681,10 +681,30 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
       if (relayIpValue && !seenValues.has(relayIpValue)) {
         if (relayIpValue.startsWith("peer|")) {
           const [, fam, src, dst] = relayIpValue.split("|");
+          const famLabel = fam === "ipv6" ? "IPv6" : "IPv4";
+          const parentList = fam === "ipv6" ? parentV6 : parentV4;
+          const childList = fam === "ipv6" ? detectedV6 : detectedV4;
+          const matchingPairs = effectivePeeringPairs.filter(
+            (p) => p.family === fam && (!src || p.source === src) && (!dst || p.target === dst),
+          );
+          const srcAvailable = !src || parentList.includes(src) || matchingPairs.some((p) => p.source === src);
+          const dstAvailable = !dst || childList.includes(dst) || matchingPairs.some((p) => p.target === dst);
+          let detail = t("Unavailable");
+          let status: SelectOption["status"];
+          if (srcAvailable && dstAvailable) {
+            if (matchingPairs.length === 1) {
+              const only = matchingPairs[0];
+              detail = only.label && only.label !== "—" ? `${t(only.label)} · ${famLabel}` : famLabel;
+              status = only.status !== "pending" ? only.status : undefined;
+            } else {
+              detail = famLabel;
+            }
+          }
           opts.push({
             value: relayIpValue,
-            label: `${src || t("OS default")} → ${dst || (fam === "ipv6" ? "IPv6" : "IPv4")}`,
-            detail: t("Unavailable"),
+            label: `${src || t("OS default")} → ${dst || famLabel}`,
+            detail,
+            status,
           });
         } else if (relayIpValue === "family:ipv4") {
           opts.push({ value: "family:ipv4", label: "IPv4", detail: t("Automatic") });
@@ -697,7 +717,7 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
     opts.push({ value: "family:ipv4", label: "IPv4" });
     opts.push({ value: "family:ipv6", label: "IPv6" });
     return opts;
-  }, [showRevWG, effectivePeeringPairs, relayIpValue, t]);
+  }, [showRevWG, effectivePeeringPairs, relayIpValue, parentV4, parentV6, detectedV4, detectedV6, t]);
 
   const handleRelayIpChange = (next: string) => {
     if (next.startsWith("peer|")) {
