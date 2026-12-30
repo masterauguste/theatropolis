@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -121,25 +122,123 @@ func configHasReverseParent(config []byte) bool {
 	return slices.ContainsFunc(doc.Endpoints, func(endpoint struct{ Tag string }) bool { return strings.HasPrefix(endpoint.Tag, "tp-wg-parent-") })
 }
 
-func includeReverseTransportParents(state State, compiled CompileResult, changed []string) []string {
+// includeReverseTransportPeers expands a changed Agent set to include both
+// sides of any active reverse WireGuard link whose parent or child is changing:
+//   - If a child changes, its parent must be included for readiness verification.
+//   - If a parent restarts (even for an unrelated Proxy Node), its attached
+//     reverse WireGuard children must restart AFTER the parent so they
+//     immediately initiate fresh WireGuard handshakes instead of holding a
+//     stale session from the parent's previous sing-box process.
+func includeReverseTransportPeers(state State, compiled CompileResult, changed []string) []string {
 	selected := map[string]bool{}
 	for _, id := range changed {
 		selected[id] = true
 	}
-	for _, node := range state.ProxyNodes {
-		hops := map[string]string{}
+	for {
+		expanded := false
+		for _, node := range state.ProxyNodes {
+			hops := map[string]string{}
+			for _, hop := range node.Hops {
+				hops[hop.ID] = hop.AgentID
+			}
+			for _, link := range node.Links {
+				if link.Endpoint.Protocol != ProtocolReverseWireGuard {
+					continue
+				}
+				parentID := hops[link.ParentHopID]
+				childID := hops[link.ChildHopID]
+				if selected[childID] && !selected[parentID] {
+					selected[parentID] = true
+					expanded = true
+				}
+				if selected[parentID] && !selected[childID] {
+					selected[childID] = true
+					expanded = true
+				}
+			}
+		}
+		if !expanded {
+			break
+		}
+	}
+	result := []string{}
+	for _, id := range deploymentOrderForNodes(state.ProxyNodes, compiled) {
+		if selected[id] {
+			result = append(result, id)
+		}
+	}
+	return result
+}
+
+// deploymentOrderForNodes orders Agents receiver-first for ordinary links
+// (child listener before parent dialer) and listener-first for reverse
+// WireGuard links (parent UDP listener before CGNAT child initiator).
+func deploymentOrderForNodes(nodes []ProxyNode, compiled CompileResult) []string {
+	agents := deploymentOrder(compiled)
+	if len(agents) <= 1 {
+		return agents
+	}
+	present := make(map[string]bool, len(agents))
+	for _, id := range agents {
+		present[id] = true
+	}
+	adj := make(map[string]map[string]bool, len(agents))
+	inDegree := make(map[string]int, len(agents))
+	addEdge := func(before, after string) {
+		if before == "" || after == "" || before == after || !present[before] || !present[after] {
+			return
+		}
+		if adj[before] == nil {
+			adj[before] = make(map[string]bool)
+		}
+		if adj[before][after] {
+			return
+		}
+		adj[before][after] = true
+		inDegree[after]++
+	}
+	for _, node := range nodes {
+		hops := make(map[string]string, len(node.Hops))
 		for _, hop := range node.Hops {
 			hops[hop.ID] = hop.AgentID
 		}
 		for _, link := range node.Links {
-			if link.Endpoint.Protocol == ProtocolReverseWireGuard && selected[hops[link.ChildHopID]] {
-				selected[hops[link.ParentHopID]] = true
+			parent := hops[link.ParentHopID]
+			child := hops[link.ChildHopID]
+			if link.Endpoint.Protocol == ProtocolReverseWireGuard {
+				addEdge(parent, child)
+			} else {
+				addEdge(child, parent)
 			}
 		}
 	}
-	result := []string{}
-	for _, id := range deploymentOrder(compiled) {
-		if selected[id] {
+	rank := make(map[string]int, len(agents))
+	for idx, id := range agents {
+		rank[id] = idx
+	}
+	ready := make([]string, 0, len(agents))
+	for _, id := range agents {
+		if inDegree[id] == 0 {
+			ready = append(ready, id)
+		}
+	}
+	result := make([]string, 0, len(agents))
+	emitted := make(map[string]bool, len(agents))
+	for len(ready) > 0 {
+		sort.Slice(ready, func(i, j int) bool { return rank[ready[i]] < rank[ready[j]] })
+		current := ready[0]
+		ready = ready[1:]
+		result = append(result, current)
+		emitted[current] = true
+		for next := range adj[current] {
+			inDegree[next]--
+			if inDegree[next] == 0 {
+				ready = append(ready, next)
+			}
+		}
+	}
+	for _, id := range agents {
+		if !emitted[id] {
 			result = append(result, id)
 		}
 	}

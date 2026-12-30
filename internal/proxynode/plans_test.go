@@ -290,6 +290,66 @@ func TestParseAndFormatTrafficMultiplier(t *testing.T) {
 	}
 }
 
+func TestCompileTopologyAndCompileAppliedUsersWithPlanSubscriptions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "proxy-node-state.json")
+	store, err := Open(path, testBuild())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	alice, err := store.CreateUser("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeA, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name: "Applied-A", RootAgent: "edge-a", Entrance: testTLSEndpoint(ProtocolAnyTLS, 443),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkTopologyApplied(store.Snapshot().Revision, []string{"edge-a"}); err != nil {
+		t.Fatal(err)
+	}
+	// Add a second Proxy Node that is still a draft (not yet applied).
+	nodeB, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name: "Draft-B", RootAgent: "edge-b", Entrance: testTLSEndpoint(ProtocolAnyTLS, 8443),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := store.CreatePlan(CreatePlanInput{
+		Name:              "MultiNode",
+		MonthlyQuotaBytes: 100_000_000_000,
+		Nodes: []PlanNodeInput{
+			{ProxyNodeID: nodeA.ID, TrafficMultiplierMilli: 1000},
+			{ProxyNodeID: nodeB.ID, TrafficMultiplierMilli: 500},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AssignPlan(AssignPlanInput{UserID: alice.ID, PlanID: plan.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	resolver := testAddressResolver{"edge-a": "203.0.113.10", "edge-b": "203.0.113.11"}
+	state := store.Snapshot()
+	if _, err := CompileTopology(state, resolver); err != nil {
+		t.Fatalf("CompileTopology() failed with active PlanSubscription: %v", err)
+	}
+	appliedUsers, err := CompileAppliedUsers(state, resolver)
+	if err != nil {
+		t.Fatalf("CompileAppliedUsers() failed with active PlanSubscription + draft node: %v", err)
+	}
+	if _, ok := appliedUsers.Configs["edge-a"]; !ok {
+		t.Fatal("CompileAppliedUsers() missing applied Agent edge-a")
+	}
+	if _, leaked := appliedUsers.Configs["edge-b"]; leaked {
+		t.Fatal("CompileAppliedUsers() leaked draft Agent edge-b")
+	}
+}
+
 func entranceInboundTag(node ProxyNode) string {
 	for _, hop := range node.Hops {
 		if hop.ID == node.Entrance.HopID {

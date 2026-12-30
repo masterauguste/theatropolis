@@ -123,8 +123,12 @@ long-lived bidirectional stream to the master, and run/supervise sing-box.
   authenticated SOCKS readiness, then uses the existing commit/rollback barrier.
   The readiness digest is the managed topology fingerprint, not the whole
   profile, so independent entrance-user synchronization cannot invalidate it.
-  A child move includes its unchanged parent in readiness/no-op deployment;
-  retained address recovery reads the parent address from child WG peers.
+  A child change includes its parent and a parent restart includes its attached
+  reverse-only children; deployment and rollback order reverse WireGuard parents
+  (UDP listeners) before their reverse-only children (handshake initiators) so
+  children immediately establish fresh WireGuard sessions against the parent's
+  newly active sing-box process. Retained address recovery reads the parent
+  address from child WG peers.
   `THEATROPOLIS_TEST_WIREGUARD_SING_BOX=/path/to/sing-box go test
   ./internal/proxynode -run TestReverseWireGuardRealEngine` exercises real TCP
   and UDP transport without root or OS interfaces.

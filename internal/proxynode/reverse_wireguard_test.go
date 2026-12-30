@@ -489,6 +489,83 @@ func TestReverseWireGuardRealEngine(t *testing.T) {
 	}
 }
 
+type recordingReverseController struct {
+	*reverseApplyingController
+	deployed []string
+}
+
+func (c *recordingReverseController) QueueDeployment(
+	ctx context.Context,
+	agentID, deploymentID, revisionID string,
+	config []byte,
+	timeout time.Duration,
+) (deployment.Record, error) {
+	c.deployed = append(c.deployed, agentID)
+	return c.reverseApplyingController.QueueDeployment(ctx, agentID, deploymentID, revisionID, config, timeout)
+}
+
+func TestReverseWireGuardDeploysParentBeforeChildAndIncludesChildOnParentEdit(t *testing.T) {
+	store, _, _, _ := reverseFixture(t)
+	controller := &recordingReverseController{
+		reverseApplyingController: &reverseApplyingController{
+			applyingController: &applyingController{
+				store:      deployment.NewMemoryStore(),
+				deployable: map[string]bool{"nat-child": true, "public-parent": true},
+			},
+		},
+	}
+	deployer, err := NewDeployer(store, testAddressResolver{"public-parent": "203.0.113.20"}, controller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1. Initial deploy: parent (UDP WG listener) MUST deploy before nat-child (WG initiator).
+	if _, err := deployer.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitForFleetDeployment(t, deployer)
+	if !reflect.DeepEqual(controller.deployed, []string{"public-parent", "nat-child"}) {
+		t.Fatalf("initial deploy order = %v, want [public-parent nat-child]", controller.deployed)
+	}
+
+	// 2. Adding an unrelated Proxy Node on public-parent restarts public-parent, so
+	// nat-child MUST also restart AFTER public-parent to re-establish its WG handshake.
+	controller.deployed = nil
+	node2, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name: "Unrelated on Parent", RootAgent: "public-parent", Entrance: testTLSEndpoint(ProtocolAnyTLS, 8443),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deployer.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitForFleetDeployment(t, deployer)
+	if !reflect.DeepEqual(controller.deployed, []string{"public-parent", "nat-child"}) {
+		t.Fatalf("unrelated parent edit deploy order = %v, want [public-parent nat-child]", controller.deployed)
+	}
+
+	// 3. Adding a second reverse WireGuard link on the same parent+child MUST also deploy
+	// public-parent before nat-child so neither existing nor new WG tunnels hold a stale session.
+	controller.deployed = nil
+	if _, _, _, err := store.AddBranch(node2.ID, AddBranchInput{
+		AddLinkInput: AddLinkInput{
+			ParentHopID: node2.Entrance.HopID,
+			ChildAgent:  "nat-child",
+			Endpoint:    Endpoint{Protocol: ProtocolReverseWireGuard, ListenPort: 51820},
+		},
+		Match: MatchNone,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deployer.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitForFleetDeployment(t, deployer)
+	if !reflect.DeepEqual(controller.deployed, []string{"public-parent", "nat-child"}) {
+		t.Fatalf("second reverse link deploy order = %v, want [public-parent nat-child]", controller.deployed)
+	}
+}
+
 type testAddressResolver map[string]string
 
 func (r testAddressResolver) AgentAddressForFamily(id string, _ pool.Family) (string, bool) {

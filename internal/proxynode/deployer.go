@@ -568,7 +568,7 @@ func (d *Deployer) startLocked(plane deploymentPlane, rollbackState *State, rese
 		return FleetDeployment{}, err
 	}
 	if plane == deploymentTopology {
-		agents = includeReverseTransportParents(d.store.Snapshot(), compiled, agents)
+		agents = includeReverseTransportPeers(d.store.Snapshot(), compiled, agents)
 		waiting := make(map[string]string)
 		for _, agentID := range agents {
 			if !d.controller.CanDeployProxyNodeConfiguration(agentID) {
@@ -614,7 +614,7 @@ func (d *Deployer) startLocked(plane deploymentPlane, rollbackState *State, rese
 		if err != nil {
 			return FleetDeployment{}, err
 		}
-		rollbackAgents = orderedAgentSubset(deploymentOrder(rollback), agents)
+		rollbackAgents = orderedAgentSubset(deploymentOrderForNodes(d.store.Snapshot().AppliedProxyNodes, rollback), agents)
 	}
 	jobID, err := randomID("job")
 	if err != nil {
@@ -1219,7 +1219,7 @@ func appliedAgentDepths(state State) map[string]int {
 }
 
 func (d *Deployer) changedAgents(compiled CompileResult) ([]string, error) {
-	ordered := deploymentOrder(compiled)
+	ordered := deploymentOrderForNodes(d.store.Snapshot().AppliedProxyNodes, compiled)
 	changed := make([]string, 0, len(ordered))
 	for _, agentID := range ordered {
 		current, err := d.controller.LatestDeployment(context.Background(), agentID)

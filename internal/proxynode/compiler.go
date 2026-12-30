@@ -320,6 +320,7 @@ func CompileTopology(state State, resolver AddressResolver) (CompileResult, erro
 	for index := range state.ProxyNodes {
 		state.ProxyNodes[index].Memberships = []Membership{}
 	}
+	state.PlanSubscriptions = nil
 	return Compile(state, resolver)
 }
 
@@ -347,26 +348,46 @@ func compileTopologyDeployment(state State, resolver AddressResolver) (CompileRe
 // successfully applied topology. Draft Links, routing Rules, listener fields,
 // and Link credentials can therefore never leak into an automatic user sync.
 func CompileAppliedUsers(state State, resolver AddressResolver) (CompileResult, error) {
-	liveNodes := make(map[string]ProxyNode, len(state.ProxyNodes))
-	for _, node := range state.ProxyNodes {
+	cloned := cloneState(state)
+	liveNodes := make(map[string]ProxyNode, len(cloned.ProxyNodes))
+	for _, node := range cloned.ProxyNodes {
 		liveNodes[node.ID] = node
 	}
-	applied := topologySnapshot(state.AppliedProxyNodes)
+	applied := topologySnapshot(cloned.AppliedProxyNodes)
+	appliedLiveIDs := make(map[string]bool, len(applied))
 	for index := range applied {
 		live, exists := liveNodes[applied[index].ID]
 		if !exists {
 			continue
 		}
+		appliedLiveIDs[applied[index].ID] = true
 		applied[index].Memberships = make([]Membership, len(live.Memberships))
 		for membershipIndex, membership := range live.Memberships {
 			membership.PendingCredential = nil
 			applied[index].Memberships[membershipIndex] = membership
 		}
 	}
+	filteredPlans := make([]Plan, 0, len(cloned.Plans))
+	for _, plan := range cloned.Plans {
+		filteredNodes := make([]PlanNode, 0, len(plan.Nodes))
+		for _, pn := range plan.Nodes {
+			if appliedLiveIDs[pn.ProxyNodeID] {
+				filteredNodes = append(filteredNodes, pn)
+			}
+		}
+		plan.Nodes = filteredNodes
+		filteredPlans = append(filteredPlans, plan)
+	}
 	compiledState := State{
-		Revision: state.AppliedRevision, UserRevision: max(state.UserRevision, 1),
-		AppliedRevision: state.AppliedRevision, Users: cloneState(state).Users,
-		ProxyNodes: applied, AppliedProxyNodes: topologySnapshot(applied),
+		Revision:          cloned.AppliedRevision,
+		UserRevision:      max(cloned.UserRevision, 1),
+		AppliedRevision:   cloned.AppliedRevision,
+		Users:             cloned.Users,
+		Plans:             filteredPlans,
+		PlanSubscriptions: cloned.PlanSubscriptions,
+		ReverseOnlyAgents: cloned.ReverseOnlyAgents,
+		ProxyNodes:        applied,
+		AppliedProxyNodes: topologySnapshot(applied),
 	}
 	return Compile(compiledState, resolver)
 }
