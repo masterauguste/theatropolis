@@ -1447,6 +1447,10 @@
     "en": "FINAL (Unmatched Rules)",
     "zh-CN": "FINAL（未匹配规则）"
   },
+  "Failed": {
+    "en": "Failed",
+    "zh-CN": "失败"
+  },
   "Failure": {
     "en": "Failure",
     "zh-CN": "失败"
@@ -4427,6 +4431,10 @@
     "en": "and its entire downstream subtree. To keep the subtree, move the child Hop instead.",
     "zh-CN": "及其全部下游分支。如需保留子树，请改为在子 Hop 上更换服务器。"
   },
+  "applied": {
+    "en": "applied",
+    "zh-CN": "已应用"
+  },
   "assigned": {
     "en": "assigned",
     "zh-CN": "已分配"
@@ -4478,6 +4486,10 @@
   "deletion was not confirmed": {
     "en": "Confirm deletion in the confirmation dialog before continuing.",
     "zh-CN": "请先在确认对话框中确认删除操作。"
+  },
+  "deploying": {
+    "en": "deploying",
+    "zh-CN": "正在部署"
   },
   "deployment status could not be loaded": {
     "en": "Deployment status could not be loaded. Do not submit the change again yet; check the Server page and Master logs first.",
@@ -4743,6 +4755,14 @@
     "en": "This item no longer exists. Return to its list and select an existing item.",
     "zh-CN": "此项目已不存在，请返回列表选择现有项目。"
   },
+  "queued": {
+    "en": "queued",
+    "zh-CN": "已排队"
+  },
+  "queued for recovery": {
+    "en": "queued for recovery",
+    "zh-CN": "已排队等待恢复"
+  },
   "quota mode is invalid": {
     "en": "Choose a monthly traffic quota or Unlimited.",
     "zh-CN": "请选择月流量额度或“不限流量”。"
@@ -4779,6 +4799,18 @@
     "en": "The request could not be authorized. Keep your input, sign in again in another tab, then reload this page if necessary.",
     "zh-CN": "请求未通过安全验证。请保留当前输入，在另一个标签页重新登录；如仍无法提交，再刷新此页。"
   },
+  "retiring old listener": {
+    "en": "retiring old listener",
+    "zh-CN": "正在停止旧监听器"
+  },
+  "rolled back": {
+    "en": "rolled back",
+    "zh-CN": "已回滚"
+  },
+  "rolling back": {
+    "en": "rolling back",
+    "zh-CN": "正在回滚"
+  },
   "routing Rule contains an invalid value": {
     "en": "One or more match values are invalid for the selected type. Check domain names, CIDRs, protocol names, and regular expressions.",
     "zh-CN": "部分匹配值不适用于所选类型，请检查域名、CIDR、协议名称或正则表达式。"
@@ -4790,6 +4822,10 @@
   "routing target is invalid": {
     "en": "Choose an available target or DIRECT / REJECT.",
     "zh-CN": "请选择可用的目标，或选择 DIRECT（直连）/ REJECT（拒绝）。"
+  },
+  "sampling entrance traffic": {
+    "en": "sampling entrance traffic",
+    "zh-CN": "正在采集入口流量"
   },
   "select at least one subscription to compensate": {
     "en": "Select at least one finite subscription to compensate.",
@@ -5006,6 +5042,14 @@
   "waiting for address": {
     "en": "waiting for address",
     "zh-CN": "等待可用地址"
+  },
+  "waiting for current deployment": {
+    "en": "waiting for current deployment",
+    "zh-CN": "等待当前部署完成"
+  },
+  "waiting for reverse WireGuard-capable Agent and sing-box": {
+    "en": "waiting for reverse WireGuard-capable Agent and sing-box",
+    "zh-CN": "等待支持反向 WireGuard 的 Agent 与 sing-box"
   },
   "when you are ready to migrate it.": {
     "en": "when you are ready to migrate it.",

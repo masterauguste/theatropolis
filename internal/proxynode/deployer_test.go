@@ -310,14 +310,17 @@ func TestImmediateTopologyMutationAppliesAndRestoresRejectedChanges(t *testing.T
 		t.Fatal(err)
 	}
 	failed := waitForFailedFleetDeployment(t, deployer)
-	if !strings.Contains(failed.Error, "restored") {
-		t.Fatalf("runtime failure omitted rollback status: %q", failed.Error)
+	if !strings.Contains(failed.Error, "restored") || !strings.Contains(failed.Error, "unapplied changes were reverted") {
+		t.Fatalf("runtime failure omitted rollback/revert status: %q", failed.Error)
 	}
-	if got, _ := store.ProxyNode(node.ID); got.Hops[0].Final.Type != TargetDirect {
-		t.Fatalf("runtime failure lost desired terminal %q", got.Hops[0].Final.Type)
+	if got, _ := store.ProxyNode(node.ID); got.Hops[0].Final.Type != TargetReject {
+		t.Fatalf("runtime failure did not revert desired terminal, got %q", got.Hops[0].Final.Type)
 	}
 	if got, _ := store.AppliedProxyNode(node.ID); got.Hops[0].Final.Type != TargetReject {
 		t.Fatalf("runtime failure changed applied terminal %q", got.Hops[0].Final.Type)
+	}
+	if snapshot := store.Snapshot(); snapshot.Revision != snapshot.AppliedRevision {
+		t.Fatalf("reverted topology left revision %d ahead of applied %d", snapshot.Revision, snapshot.AppliedRevision)
 	}
 }
 
@@ -410,8 +413,8 @@ func TestTopologyDeploymentSamplesChangedAppliedEntrance(t *testing.T) {
 		t.Fatalf("sample failure diagnostic = %q", failed.Error)
 	}
 	desired, _ := store.ProxyNode(node.ID)
-	if desired.Entrance.Endpoint.ListenPort != 445 {
-		t.Fatalf("failed sample lost desired entrance port %d", desired.Entrance.Endpoint.ListenPort)
+	if desired.Entrance.Endpoint.ListenPort != 444 {
+		t.Fatalf("failed sample did not revert desired entrance port, got %d", desired.Entrance.Endpoint.ListenPort)
 	}
 	applied, _ := store.AppliedProxyNode(node.ID)
 	if applied.Entrance.Endpoint.ListenPort != 444 {

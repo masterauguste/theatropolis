@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ApiError, fetchJSON } from "../api/client";
+import { ApiError, fetchJSON, fetchPage } from "../api/client";
 import type {
   LinkLatencyView,
   ListenerOptionView,
@@ -241,6 +241,16 @@ export const ProxyNodeDetailPage: React.FC = () => {
         const status = await fetchJSON<ProxyDeploymentView>("/proxy-nodes/deployment-status");
         setDeployment(status);
         if ((isActive && !status.active) || (!isActive && (status.active || status.status === "applied"))) {
+          if (status.status === "failed") {
+            try {
+              await fetchPage(`/proxy-nodes/${encodeURIComponent(proxyId)}/manage`);
+            } catch (probeErr) {
+              if (probeErr instanceof ApiError && probeErr.status === 404) {
+                navigate("/proxy-nodes", { replace: true });
+                return;
+              }
+            }
+          }
           void reload();
         }
       } catch {

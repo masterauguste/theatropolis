@@ -96,9 +96,10 @@ func TestTopologyReconcilerDoesNotLoopOnDeterministicAgentRejection(t *testing.T
 	controller.mu.Lock()
 	controller.failNext = map[string]bool{"edge-a": true}
 	controller.mu.Unlock()
-	if _, err := deployer.MutateAndStart(func() error {
-		return store.SetFinal(node.ID, node.Entrance.HopID, Target{Type: TargetReject})
-	}); err != nil {
+	if err := store.SetFinal(node.ID, node.Entrance.HopID, Target{Type: TargetReject}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deployer.Start(); err != nil {
 		t.Fatal(err)
 	}
 	waitForFailedFleetDeployment(t, deployer)

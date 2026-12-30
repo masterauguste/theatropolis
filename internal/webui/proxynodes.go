@@ -461,7 +461,7 @@ func (h *Handler) proxyNodesPage(response http.ResponseWriter, request *http.Req
 	})
 	h.render(response, http.StatusOK, "proxy-nodes.html", pageData{
 		Title: "Proxy Nodes", ActiveNav: "proxy-nodes", CSRFToken: session.CSRFToken,
-		ProxyNodes: views, ProxyDeployment: h.proxyDeploymentView(),
+		ProxyNodes: views, ProxyDeployment: h.proxyDeploymentView(response.Header().Get("Content-Language")),
 	})
 }
 
@@ -473,7 +473,7 @@ func (h *Handler) newProxyNodePage(response http.ResponseWriter, request *http.R
 	h.render(response, http.StatusOK, "proxy-node-new.html", pageData{
 		Title: "New Proxy Node", ActiveNav: "proxy-nodes", CSRFToken: session.CSRFToken,
 		AgentOptions: h.proxyEntranceAgentOptions(""), Endpoint: defaultEndpointView(),
-		ListenerOptions: h.proxyListenerOptions(), ProxyDeployment: h.proxyDeploymentView(),
+		ListenerOptions: h.proxyListenerOptions(), ProxyDeployment: h.proxyDeploymentView(response.Header().Get("Content-Language")),
 	})
 }
 
@@ -533,7 +533,7 @@ func (h *Handler) proxyNodePage(response http.ResponseWriter, request *http.Requ
 	setProxyTreeCSRF(detail.Tree, session.CSRFToken)
 	h.render(response, http.StatusOK, "proxy-node.html", pageData{
 		Title: node.Name, ActiveNav: "proxy-nodes", CSRFToken: session.CSRFToken,
-		ProxyNode: detail, ProxyDeployment: h.proxyDeploymentView(),
+		ProxyNode: detail, ProxyDeployment: h.proxyDeploymentView(response.Header().Get("Content-Language")),
 		ListenerOptions: h.proxyListenerOptions(),
 	})
 }
@@ -674,11 +674,7 @@ func (h *Handler) proxyDeploymentStatus(response http.ResponseWriter, request *h
 	}
 	response.Header().Set("Content-Type", "application/json")
 	response.Header().Set("Cache-Control", "no-store")
-	view := h.proxyDeploymentView()
-	if view != nil {
-		view.Label = localizedText(response.Header().Get("Content-Language"), view.Label)
-		view.Error = localizedText(response.Header().Get("Content-Language"), view.Error)
-	}
+	view := h.proxyDeploymentView(response.Header().Get("Content-Language"))
 	_ = json.NewEncoder(response).Encode(view)
 }
 
@@ -1195,11 +1191,7 @@ func (h *Handler) reorderProxyRules(response http.ResponseWriter, request *http.
 		}
 		response.Header().Set("Content-Type", "application/json")
 		response.WriteHeader(http.StatusAccepted)
-		view := h.proxyDeploymentView()
-		if view != nil {
-			view.Label = localizedText(response.Header().Get("Content-Language"), view.Label)
-			view.Error = localizedText(response.Header().Get("Content-Language"), view.Error)
-		}
+		view := h.proxyDeploymentView(response.Header().Get("Content-Language"))
 		_ = json.NewEncoder(response).Encode(view)
 		return
 	}
@@ -3364,7 +3356,7 @@ func (h *Handler) proxyAgentOptions(selected string) []agentOptionView {
 	return options
 }
 
-func (h *Handler) proxyDeploymentView() *proxyDeploymentView {
+func (h *Handler) proxyDeploymentView(locale string) *proxyDeploymentView {
 	if h.proxyDeployer == nil {
 		return nil
 	}
@@ -3375,10 +3367,12 @@ func (h *Handler) proxyDeploymentView() *proxyDeploymentView {
 		if !topologyPending {
 			return nil
 		}
-		return &proxyDeploymentView{
+		view := &proxyDeploymentView{
 			Status: string(proxynode.FleetDeploymentPending), Label: "Pending", Class: "pending",
 			Error: "Saved topology differs from the running configuration. It remains pending across Master restarts; check the affected Servers and deployment details.",
 		}
+		h.localizeProxyDeployment(locale, view)
+		return view
 	}
 	metadata, metadataExists := h.proxyDeployer.DeploymentMetadata(job.ID)
 	currentTopologyJob := metadataExists &&
@@ -3396,10 +3390,12 @@ func (h *Handler) proxyDeploymentView() *proxyDeploymentView {
 	showCurrentFailure := job.Status == proxynode.FleetDeploymentFailed &&
 		(currentTopologyJob || currentRecoveryFailure)
 	if topologyPending && terminal && !showCurrentFailure {
-		return &proxyDeploymentView{
+		view := &proxyDeploymentView{
 			Status: string(proxynode.FleetDeploymentPending), Label: "Pending", Class: "pending",
 			Error: "Saved topology differs from the running configuration. It remains pending across Master restarts; check the affected Servers and deployment details.",
 		}
+		h.localizeProxyDeployment(locale, view)
+		return view
 	}
 	labels := map[proxynode.FleetDeploymentStatus]string{
 		proxynode.FleetDeploymentQueued:    "Queued",
@@ -3418,6 +3414,7 @@ func (h *Handler) proxyDeploymentView() *proxyDeploymentView {
 	} else if job.Status == proxynode.FleetDeploymentFailed {
 		view.Class = "attention"
 	}
+	h.localizeProxyDeployment(locale, view)
 	return view
 }
 

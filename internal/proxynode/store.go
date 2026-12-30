@@ -1756,7 +1756,44 @@ func (s *Store) RestoreTopology(expectedRevision uint64, previous State) error {
 	}
 	next.ProxyNodes = restored
 	next.ReverseOnlyAgents = append([]string(nil), previous.ReverseOnlyAgents...)
+	restoredIDs := make(map[string]bool, len(restored))
+	for _, node := range restored {
+		restoredIDs[node.ID] = true
+	}
+	previousPlansByID := make(map[string]Plan, len(previous.Plans))
+	for _, plan := range previous.Plans {
+		previousPlansByID[plan.ID] = plan
+	}
+	for planIdx := range next.Plans {
+		plan := &next.Plans[planIdx]
+		filtered := make([]PlanNode, 0, len(plan.Nodes))
+		presentInPlan := make(map[string]bool, len(plan.Nodes))
+		for _, pn := range plan.Nodes {
+			if restoredIDs[pn.ProxyNodeID] {
+				filtered = append(filtered, pn)
+				presentInPlan[pn.ProxyNodeID] = true
+			}
+		}
+		if prevPlan, existed := previousPlansByID[plan.ID]; existed {
+			for _, prevNode := range prevPlan.Nodes {
+				if restoredIDs[prevNode.ProxyNodeID] && !presentInPlan[prevNode.ProxyNodeID] {
+					filtered = append(filtered, prevNode)
+					presentInPlan[prevNode.ProxyNodeID] = true
+				}
+			}
+		}
+		plan.Nodes = filtered
+	}
+	now := s.now().UTC()
+	for _, plan := range next.Plans {
+		if err := reconcilePlanMemberships(&next, plan.ID, now); err != nil {
+			return err
+		}
+	}
 	next.Revision++
+	if previous.Revision == previous.AppliedRevision && previous.AppliedRevision > 0 {
+		next.AppliedRevision = next.Revision
+	}
 	// A failed create/delete or credential-shape edit can change the user
 	// authority projection. Force a fresh reconciliation of the restored view.
 	next.UserRevision++

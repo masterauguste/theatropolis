@@ -443,7 +443,7 @@ func (d *Deployer) MutateAndStart(mutation func() error) (FleetDeployment, error
 		d.releaseMutationReservation()
 		return FleetDeployment{}, fmt.Errorf("%w: %s", ErrAgentIdentityMissing, strings.Join(missing, ", "))
 	}
-	job, err := d.start(deploymentTopology, nil, true)
+	job, err := d.start(deploymentTopology, &previous, true)
 	if err == nil {
 		d.mu.RLock()
 		topologyHook := d.onTopologyDesired
@@ -1587,7 +1587,7 @@ func (d *Deployer) recoverTopologyTransaction(transaction *topologyTransaction, 
 	}
 	d.setJobStatus(transaction.ID, FleetDeploymentDeploying, "")
 	d.rollbackTopology(
-		transaction.ID, rollback, agents, agents, agents, nil, transaction.TopologyRevision,
+		transaction.ID, rollback, agents, agents, agents, transaction.RollbackState, transaction.TopologyRevision,
 		errors.New("recovering an interrupted topology transaction"),
 	)
 }
@@ -1672,13 +1672,19 @@ func (d *Deployer) rollbackTopology(
 		d.updateAgent(jobID, index, "rolled back", "", "")
 	}
 	message := cause.Error()
+	reverted := false
 	if rollbackState != nil {
 		if err := d.store.RestoreTopology(expectedRevision, *rollbackState); err != nil {
 			failures = append(failures, "restore topology state: "+err.Error())
 		} else {
-			d.mu.RLock()
+			reverted = true
+			restoredRevision := d.store.Snapshot().Revision
+			d.mu.Lock()
+			if d.job != nil && d.job.ID == jobID {
+				d.job.topologyRevision = restoredRevision
+			}
 			hook := d.onTopologyApplied
-			d.mu.RUnlock()
+			d.mu.Unlock()
 			if hook != nil {
 				hook()
 			}
@@ -1689,8 +1695,11 @@ func (d *Deployer) rollbackTopology(
 	} else {
 		if len(touched) > 0 {
 			message += "; all changed Agents were restored"
-		} else if rollbackState != nil {
-			message += "; candidate topology was restored"
+			if reverted {
+				message += "; unapplied changes were reverted"
+			}
+		} else if reverted {
+			message += "; unapplied changes were reverted"
 		}
 		d.mu.RLock()
 		hasTransaction := d.transaction != nil
