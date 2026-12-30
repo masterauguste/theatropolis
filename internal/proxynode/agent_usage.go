@@ -24,6 +24,7 @@ func (s *Store) EntranceUsageForAgent(agentID string) (AgentEntranceUsage, error
 
 	var result AgentEntranceUsage
 	unlimited := make(map[string]struct{})
+	seenPlanSubs := make(map[string]struct{})
 	liveNodes := make(map[string]ProxyNode, len(s.state.ProxyNodes))
 	for _, node := range s.state.ProxyNodes {
 		liveNodes[node.ID] = node
@@ -41,6 +42,12 @@ func (s *Store) EntranceUsageForAgent(agentID string) (AgentEntranceUsage, error
 			if membership.MonthlyQuotaBytes == 0 {
 				unlimited[membership.UserID] = struct{}{}
 				continue
+			}
+			if membership.PlanSubscriptionID != "" {
+				if _, counted := seenPlanSubs[membership.PlanSubscriptionID]; counted {
+					continue
+				}
+				seenPlanSubs[membership.PlanSubscriptionID] = struct{}{}
 			}
 			result.AllocatedBytes = saturatingAdd(result.AllocatedBytes, membership.MonthlyQuotaBytes)
 			result.UsedBytes = saturatingAdd(result.UsedBytes, membership.UsedBytes)

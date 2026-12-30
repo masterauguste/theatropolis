@@ -149,6 +149,9 @@ func TestSchemaSixteenMigrationOnlyAdvancesUserAuthorityRevision(t *testing.T) {
 	t.Cleanup(func() { _ = migrated.Close() })
 	want := cloneState(before)
 	want.UserRevision++
+	if migrateSchemaV22(&want) {
+		want.UserRevision++
+	}
 	normalizeTimes := func(state *State) {
 		for index := range state.Users {
 			state.Users[index].CreatedAt = state.Users[index].CreatedAt.UTC()
@@ -194,8 +197,8 @@ func TestSchemaSixteenMigrationOnlyAdvancesUserAuthorityRevision(t *testing.T) {
 	if err := json.Unmarshal(contents, &persisted); err != nil {
 		t.Fatal(err)
 	}
-	if SchemaVersion != 22 {
-		t.Fatalf("test requires current schema v22, got v%d", SchemaVersion)
+	if SchemaVersion != 23 {
+		t.Fatalf("test requires current schema v23, got v%d", SchemaVersion)
 	}
 	if persisted.SchemaVersion != SchemaVersion {
 		t.Fatalf("persisted schema version = %d, want %d", persisted.SchemaVersion, SchemaVersion)

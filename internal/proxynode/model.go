@@ -6,10 +6,13 @@ import "time"
 
 const (
 	SchemaID      = "theatropolis/proxy-node-state"
-	SchemaVersion = 22
+	SchemaVersion = 23
 
 	SystemAdministratorUserID   = "usr_theatropolis_admin00"
 	SystemAdministratorUserName = "Administrator"
+
+	DefaultTrafficMultiplierMilli uint32 = 1000
+	MaxTrafficMultiplierMilli     uint32 = 100_000
 )
 
 type Protocol string
@@ -67,12 +70,50 @@ type State struct {
 	AppliedRevision                 uint64               `json:"applied_revision"`
 	AdministratorProxyAccessEnabled bool                 `json:"administrator_proxy_access_enabled,omitempty"`
 	Users                           []User               `json:"users"`
+	Plans                           []Plan               `json:"plans,omitempty"`
+	PlanSubscriptions               []PlanSubscription   `json:"plan_subscriptions,omitempty"`
 	SubscriptionPolicy              SubscriptionPolicy   `json:"subscription_policy,omitempty"`
 	ProxyNodes                      []ProxyNode          `json:"proxy_nodes"`
 	AppliedProxyNodes               []ProxyNode          `json:"applied_proxy_nodes,omitempty"`
 	ManagedAgents                   []string             `json:"managed_agents,omitempty"`
 	TrafficObservations             []TrafficObservation `json:"traffic_observations,omitempty"`
 	AccountingFailures              []AccountingFailure  `json:"accounting_failures,omitempty"`
+}
+
+// Plan is an administrator-defined subscription tier containing a shared
+// monthly traffic pool (0 = unlimited) and a set of Proxy Nodes with per-node
+// traffic multipliers (in milli-units: 1000 = 1.0x, 500 = 0.5x, 0 = free).
+type Plan struct {
+	ID                string     `json:"id"`
+	Name              string     `json:"name"`
+	MonthlyQuotaBytes uint64     `json:"monthly_quota_bytes,omitempty"`
+	Nodes             []PlanNode `json:"nodes"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+}
+
+type PlanNode struct {
+	ProxyNodeID            string `json:"proxy_node_id"`
+	TrafficMultiplierMilli uint32 `json:"traffic_multiplier_milli"`
+}
+
+// PlanSubscription binds one End User to one Plan with its own shared traffic
+// pool usage, rolling UTC+8 monthly reset anchor, and expiration deadline.
+type PlanSubscription struct {
+	ID                    string           `json:"id"`
+	UserID                string           `json:"user_id"`
+	PlanID                string           `json:"plan_id"`
+	UsedBytes             uint64           `json:"used_bytes,omitempty"`
+	QuotaAnchorDay        int              `json:"quota_anchor_day"`
+	QuotaPeriodStartedOn  time.Time        `json:"quota_period_started_on"`
+	QuotaResetsAfter      time.Time        `json:"quota_resets_after"`
+	SubscriptionStartedAt time.Time        `json:"subscription_started_at,omitempty"`
+	SubscriptionEndsAfter time.Time        `json:"subscription_ends_after,omitempty"`
+	SubscriptionValue     int              `json:"subscription_value,omitempty"`
+	SubscriptionUnit      SubscriptionUnit `json:"subscription_unit,omitempty"`
+	DisabledReason        MembershipStatus `json:"disabled_reason,omitempty"`
+	CreatedAt             time.Time        `json:"created_at"`
+	UpdatedAt             time.Time        `json:"updated_at"`
 }
 
 type User struct {
@@ -335,6 +376,7 @@ type Target struct {
 type Membership struct {
 	ID                    string           `json:"id"`
 	UserID                string           `json:"user_id"`
+	PlanSubscriptionID    string           `json:"plan_subscription_id,omitempty"`
 	Credential            Credential       `json:"credential"`
 	PendingCredential     *Credential      `json:"pending_credential,omitempty"`
 	MonthlyQuotaBytes     uint64           `json:"monthly_quota_bytes,omitempty"`

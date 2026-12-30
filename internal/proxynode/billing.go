@@ -398,6 +398,12 @@ func (s *Store) ApplyTrafficDeltaReport(agentID string, observedAt time.Time, us
 			}
 		}
 		state.TrafficObservations = observations
+		membershipNodeID := make(map[string]string)
+		for _, node := range state.ProxyNodes {
+			for _, m := range node.Memberships {
+				membershipNodeID[m.ID] = node.ID
+			}
+		}
 		for _, usage := range users {
 			membership := targets[trafficKey(usage.InboundPath, usage.Username)]
 			if membership == nil {
@@ -409,11 +415,7 @@ func (s *Store) ApplyTrafficDeltaReport(agentID string, observedAt time.Time, us
 				continue
 			}
 			delta := saturatingAdd(usage.UplinkBytes, usage.DownlinkBytes)
-			membership.UsedBytes = saturatingAdd(membership.UsedBytes, delta)
-			daily.BytesByMembership[membership.ID] = saturatingAdd(daily.BytesByMembership[membership.ID], delta)
-			if membership.DisabledReason == MembershipEnabled && membership.MonthlyQuotaBytes > 0 &&
-				membership.UsedBytes >= membership.MonthlyQuotaBytes {
-				membership.DisabledReason = MembershipQuotaReached
+			if applyMembershipTrafficDelta(state, membershipNodeID[membership.ID], membership, delta, delta, daily) {
 				configurationChanged = true
 			}
 		}
@@ -463,6 +465,12 @@ func (s *Store) ApplyTrafficReport(agentID, epoch string, observedAt time.Time, 
 			}
 		}
 		state.TrafficObservations = observations
+		membershipNodeID := make(map[string]string)
+		for _, node := range state.ProxyNodes {
+			for _, m := range node.Memberships {
+				membershipNodeID[m.ID] = node.ID
+			}
+		}
 		for _, usage := range users {
 			key := trafficKey(usage.InboundPath, usage.Username)
 			membership := targets[key]
@@ -496,17 +504,55 @@ func (s *Store) ApplyTrafficReport(agentID, epoch string, observedAt time.Time, 
 			observation.UplinkBytes = usage.UplinkBytes
 			observation.DownlinkBytes = usage.DownlinkBytes
 			observation.ObservedAt = observedAt.UTC()
-			membership.UsedBytes = saturatingAdd(membership.UsedBytes, delta)
-			daily.BytesByMembership[membership.ID] = saturatingAdd(daily.BytesByMembership[membership.ID], dailyDelta)
-			if membership.DisabledReason == MembershipEnabled && membership.MonthlyQuotaBytes > 0 &&
-				membership.UsedBytes >= membership.MonthlyQuotaBytes {
-				membership.DisabledReason = MembershipQuotaReached
+			if applyMembershipTrafficDelta(state, membershipNodeID[membership.ID], membership, delta, dailyDelta, daily) {
 				configurationChanged = true
 			}
 		}
 		return configurationChanged, nil
 	})
 	return configurationChanged, err
+}
+
+func applyMembershipTrafficDelta(
+	state *State,
+	nodeID string,
+	membership *Membership,
+	rawDelta, dailyRawDelta uint64,
+	daily *dailyUsageDelta,
+) bool {
+	if membership.PlanSubscriptionID != "" {
+		sub := planSubscriptionByID(state, membership.PlanSubscriptionID)
+		if sub == nil {
+			return false
+		}
+		plan := planByID(state, sub.PlanID)
+		if plan == nil {
+			return false
+		}
+		multiplier := DefaultTrafficMultiplierMilli
+		if m, ok := planNodeMultiplier(*plan, nodeID); ok {
+			multiplier = m
+		}
+		billed := weightedTrafficBytes(rawDelta, multiplier)
+		dailyBilled := weightedTrafficBytes(dailyRawDelta, multiplier)
+		sub.UsedBytes = saturatingAdd(sub.UsedBytes, billed)
+		daily.BytesByMembership[membership.ID] = saturatingAdd(daily.BytesByMembership[membership.ID], dailyBilled)
+		changed := false
+		if sub.DisabledReason == MembershipEnabled && plan.MonthlyQuotaBytes > 0 && sub.UsedBytes >= plan.MonthlyQuotaBytes {
+			sub.DisabledReason = MembershipQuotaReached
+			changed = true
+		}
+		syncPlanSubscriptionMirrors(state, *sub, time.Time{})
+		return changed
+	}
+	membership.UsedBytes = saturatingAdd(membership.UsedBytes, rawDelta)
+	daily.BytesByMembership[membership.ID] = saturatingAdd(daily.BytesByMembership[membership.ID], dailyRawDelta)
+	if membership.DisabledReason == MembershipEnabled && membership.MonthlyQuotaBytes > 0 &&
+		membership.UsedBytes >= membership.MonthlyQuotaBytes {
+		membership.DisabledReason = MembershipQuotaReached
+		return true
+	}
+	return false
 }
 
 func trafficObservationMembership(
@@ -543,12 +589,32 @@ func (s *Store) advanceBilling(now time.Time, resetTraffic, expireSubscriptions 
 	authorityChanged := false
 
 	if expireSubscriptions {
+		expiredSubs := make(map[string]struct{})
+		retainedSubs := next.PlanSubscriptions[:0]
+		for _, sub := range next.PlanSubscriptions {
+			if !sub.SubscriptionEndsAfter.IsZero() && !now.Before(sub.SubscriptionEndsAfter) {
+				expiredSubs[sub.ID] = struct{}{}
+				identityChanged = true
+				authorityChanged = true
+				continue
+			}
+			retainedSubs = append(retainedSubs, sub)
+		}
+		clear(next.PlanSubscriptions[len(retainedSubs):])
+		next.PlanSubscriptions = retainedSubs
+
 		for nodeIndex := range next.ProxyNodes {
 			memberships := next.ProxyNodes[nodeIndex].Memberships
 			retained := memberships[:0]
 			for membershipIndex := range memberships {
 				membership := memberships[membershipIndex]
-				if !membership.SubscriptionEndsAfter.IsZero() && !now.Before(membership.SubscriptionEndsAfter) {
+				if membership.PlanSubscriptionID != "" {
+					if _, expired := expiredSubs[membership.PlanSubscriptionID]; expired {
+						identityChanged = true
+						authorityChanged = true
+						continue
+					}
+				} else if !membership.SubscriptionEndsAfter.IsZero() && !now.Before(membership.SubscriptionEndsAfter) {
 					identityChanged = true
 					authorityChanged = true
 					continue
@@ -561,9 +627,32 @@ func (s *Store) advanceBilling(now time.Time, resetTraffic, expireSubscriptions 
 	}
 
 	if resetTraffic {
+		for subIndex := range next.PlanSubscriptions {
+			sub := &next.PlanSubscriptions[subIndex]
+			subChanged := false
+			for today.After(sub.QuotaResetsAfter) {
+				accountingChanged = true
+				subChanged = true
+				sub.UsedBytes = 0
+				sub.QuotaPeriodStartedOn = sub.QuotaResetsAfter.AddDate(0, 0, 1)
+				sub.QuotaResetsAfter = addCalendarMonthsAnchored(
+					sub.QuotaResetsAfter, 1, sub.QuotaAnchorDay,
+				)
+				if sub.DisabledReason == MembershipQuotaReached {
+					sub.DisabledReason = MembershipEnabled
+					authorityChanged = true
+				}
+			}
+			if subChanged {
+				syncPlanSubscriptionMirrors(&next, *sub, time.Time{})
+			}
+		}
 		for nodeIndex := range next.ProxyNodes {
 			for membershipIndex := range next.ProxyNodes[nodeIndex].Memberships {
 				membership := &next.ProxyNodes[nodeIndex].Memberships[membershipIndex]
+				if membership.PlanSubscriptionID != "" {
+					continue
+				}
 				for today.After(membership.QuotaResetsAfter) {
 					accountingChanged = true
 					membership.UsedBytes = 0

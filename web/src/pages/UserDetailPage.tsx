@@ -1,19 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "../api/client";
-import type { UserProxyAccessView } from "../api/types";
+import type { UserPlanSubscriptionView } from "../api/types";
 import { AppLayout } from "../components/AppLayout";
 import { AsyncState } from "../components/AsyncState";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { CopyButton } from "../components/CopyButton";
 import { DailyUsageTable } from "../components/DailyUsageTable";
 import { LocalTime } from "../components/LocalTime";
-import {
-  MembershipPlanFields,
-  planDraftToFields,
-  planToDraft,
-  type MembershipPlanDraft,
-} from "../components/MembershipPlanFields";
 import { Modal } from "../components/Modal";
 import { SelectBox } from "../components/SelectBox";
 import { useApp, useDirtyForm } from "../context/AppContext";
@@ -32,32 +26,38 @@ export const UserDetailPage: React.FC = () => {
   const [busy, setBusy] = useState("");
 
   // Modals
-  const [activeAccess, setActiveAccess] = useState<UserProxyAccessView | null>(null);
-  const [confirmCredResetProxyId, setConfirmCredResetProxyId] = useState<string | null>(null);
-  const [grantOpen, setGrantOpen] = useState(false);
+  const [activePlan, setActivePlan] = useState<UserPlanSubscriptionView | null>(null);
+  const [assignOpen, setAssignOpen] = useState(false);
   const [resetAllCredsOpen, setResetAllCredsOpen] = useState(false);
   const [resetLoginOpen, setResetLoginOpen] = useState(false);
   const [resetTokenOpen, setResetTokenOpen] = useState(false);
 
-  // Per-role plan & extension drafts
-  const [rolePlan, setRolePlan] = useState<MembershipPlanDraft>(planToDraft());
+  // Plan subscription manage drafts
+  const [expiryMode, setExpiryMode] = useState<"none" | "finite">("none");
+  const [expiryValue, setExpiryValue] = useState("1");
+  const [expiryUnit, setExpiryUnit] = useState("months");
   const [extendValue, setExtendValue] = useState("1");
   const [extendUnit, setExtendUnit] = useState("months");
   const [modalError, setModalError] = useState("");
 
-  // Grant role modal state
-  const [grantSearch, setGrantSearch] = useState("");
-  const [grantProxyId, setGrantProxyId] = useState("");
-  const [grantPlan, setGrantPlan] = useState<MembershipPlanDraft>(planToDraft());
+  // Assign plan modal state
+  const [assignSearch, setAssignSearch] = useState("");
+  const [assignPlanId, setAssignPlanId] = useState("");
+  const [assignExpMode, setAssignExpMode] = useState<"none" | "finite">("none");
+  const [assignSubValue, setAssignSubValue] = useState("1");
+  const [assignSubUnit, setAssignSubUnit] = useState("months");
 
   useEffect(() => {
-    if (user) {
-      setRenameName(user.Name);
-      setGrantPlan(planToDraft(user.DefaultPlan));
-      if (activeAccess) {
-        const updated = (user.AssignedAccess || []).find((a) => a.ProxyID === activeAccess.ProxyID) || null;
-        setActiveAccess(updated);
-        if (updated) setRolePlan(planToDraft(updated.Plan));
+    if (!user) return;
+    setRenameName(user.Name);
+    if (activePlan) {
+      const updated =
+        (user.AssignedPlans || []).find((p) => p.SubscriptionID === activePlan.SubscriptionID) || null;
+      setActivePlan(updated);
+      if (updated) {
+        setExpiryMode(updated.ExpirationMode === "finite" ? "finite" : "none");
+        setExpiryValue(updated.SubscriptionValue || "1");
+        setExpiryUnit(updated.SubscriptionUnit || "months");
       }
     }
   }, [user]);
@@ -92,28 +92,33 @@ export const UserDetailPage: React.FC = () => {
     }
   };
 
-  const openRoleModal = (access: UserProxyAccessView) => {
-    setActiveAccess(access);
-    setRolePlan(planToDraft(access.Plan));
+  const openPlanModal = (sub: UserPlanSubscriptionView) => {
+    setActivePlan(sub);
+    setExpiryMode(sub.ExpirationMode === "finite" ? "finite" : "none");
+    setExpiryValue(sub.SubscriptionValue || "1");
+    setExpiryUnit(sub.SubscriptionUnit || "months");
     setExtendValue("1");
     setExtendUnit("months");
     setModalError("");
   };
 
-  const openGrantModal = () => {
-    setGrantSearch("");
-    setGrantProxyId("");
-    setGrantPlan(planToDraft(user?.DefaultPlan));
+  const openAssignModal = () => {
+    setAssignSearch("");
+    setAssignPlanId("");
+    setAssignExpMode("none");
+    setAssignSubValue("1");
+    setAssignSubUnit("months");
     setModalError("");
-    setGrantOpen(true);
+    setAssignOpen(true);
   };
 
-  const assigned = user?.AssignedAccess || [];
-  const available = user?.AvailableAccess || [];
-  const filteredAvailable = available.filter((item) => {
-    const q = grantSearch.trim().toLocaleLowerCase();
+  const assignedPlans = user?.AssignedPlans || [];
+  const availablePlans = user?.AvailablePlans || [];
+  const hasAnyAccess = assignedPlans.length > 0 || (user?.AssignedAccess?.length || 0) > 0;
+  const filteredAvailablePlans = availablePlans.filter((item) => {
+    const q = assignSearch.trim().toLocaleLowerCase();
     if (!q) return true;
-    return `${item.ProxyName} ${item.EntranceLabel} ${item.EntranceAgent}`.toLocaleLowerCase().includes(q);
+    return `${item.Name} ${item.QuotaLabel}`.toLocaleLowerCase().includes(q);
   });
 
   return (
@@ -136,7 +141,7 @@ export const UserDetailPage: React.FC = () => {
                 <Link className="button button--secondary" to={`/users/${encodeURIComponent(user.ID)}/subscription/nodes`}>
                   {t("Subscription")}
                 </Link>
-                {assigned.length > 0 && (
+                {hasAnyAccess && (
                   <button
                     type="button"
                     className="button button--danger"
@@ -209,18 +214,20 @@ export const UserDetailPage: React.FC = () => {
                   </span>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  className="button button--primary"
-                  disabled={Boolean(busy)}
-                  onClick={() =>
-                    void runAction("invite", `/users/${encodeURIComponent(user.ID)}/login/invitation`, {
-                      confirm_reset: "",
-                    })
-                  }
-                >
-                  {t("Create Registration Link")}
-                </button>
+                <div className="panel__actions">
+                  <button
+                    type="button"
+                    className="button button--primary"
+                    disabled={Boolean(busy)}
+                    onClick={() =>
+                      void runAction("invite", `/users/${encodeURIComponent(user.ID)}/login/invitation`, {
+                        confirm_reset: "",
+                      })
+                    }
+                  >
+                    {t("Create Registration Link")}
+                  </button>
+                </div>
               )}
             </section>
 
@@ -234,63 +241,98 @@ export const UserDetailPage: React.FC = () => {
 
             <section className="panel user-access-panel">
               <div className="panel__header">
-                <h2>{t("Node roles")}</h2>
+                <h2>{t("Assigned plans")}</h2>
                 <div className="user-access-panel__actions">
-                  <span className="panel__count">
-                    {assigned.length} {t("assigned")}
-                  </span>
+                  <span className="panel__count">{countLabel(assignedPlans.length, "plan")}</span>
+                  {user.PlanCount > 0 && (
+                    <button type="button" className="button button--primary button--small" onClick={openAssignModal}>
+                      {t("Assign plan")}
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {user.ProxyNodeCount > 0 ? (
-                <div className="user-node-roles" aria-label={t("Assigned Proxy Node roles")}>
-                  {assigned.map((access) => (
-                    <button
-                      key={access.ProxyID}
-                      type="button"
-                      className={`node-role-chip node-role-chip--${access.Tone}`}
-                      onClick={() => openRoleModal(access)}
-                    >
-                      <span className="node-role-chip__mark" aria-hidden="true">
-                        {access.Initial}
-                      </span>
-                      <span className="node-role-chip__copy">
-                        <strong>{access.ProxyName}</strong>
-                        <small>
-                          {access.EntranceLabel} · {access.EntranceAgent}
-                        </small>
-                      </span>
-                      <span className={`node-role-chip__state node-role-chip__state--${access.Plan.StatusClass}`}>
-                        {access.Plan.StatusLabel}
-                      </span>
+              {user.PlanCount > 0 ? (
+                assignedPlans.length > 0 ? (
+                  <div className="user-plan-grid" aria-label={t("Assigned plans")}>
+                    {assignedPlans.map((sub) => (
+                      <button
+                        key={sub.SubscriptionID}
+                        type="button"
+                        className="user-plan-card"
+                        onClick={() => openPlanModal(sub)}
+                      >
+                        <div className="user-plan-card__top">
+                          <span className={`node-role-chip__mark node-role-chip__mark--${sub.Tone}`} aria-hidden="true">
+                            {sub.Initial}
+                          </span>
+                          <span className="user-plan-card__title">
+                            <strong>{sub.PlanName}</strong>
+                            <small>
+                              {sub.UsageLabel} / {sub.QuotaLabel}
+                            </small>
+                          </span>
+                          <span className={`membership-status membership-status--${sub.StatusClass}`}>
+                            {sub.StatusLabel}
+                          </span>
+                        </div>
+
+                        {sub.QuotaBytes > 0 && (
+                          <div className="plan-progress" aria-hidden="true">
+                            <div
+                              className={`plan-progress__fill ${
+                                sub.StatusClass === "warning" ? "plan-progress__fill--warning" : ""
+                              }`}
+                              style={{ width: `${Math.min(100, Math.max(0, sub.UsagePercent))}%` }}
+                            />
+                          </div>
+                        )}
+
+                        <div className="user-plan-card__meta">
+                          <span>
+                            {t("Reset time")}: <LocalTime dateTime={sub.ResetAt} fallback={sub.ResetLabel} />
+                          </span>
+                          <span>
+                            {t("Expiration")}:{" "}
+                            {sub.ExpirationAt ? (
+                              <LocalTime dateTime={sub.ExpirationAt} fallback={sub.ExpirationLabel} />
+                            ) : (
+                              sub.ExpirationLabel
+                            )}
+                          </span>
+                        </div>
+
+                        {sub.Nodes && sub.Nodes.length > 0 && (
+                          <div className="plan-node-tags">
+                            {sub.Nodes.map((n) => (
+                              <span key={n.ProxyID} className="plan-node-tag plan-node-tag--static">
+                                <span className="plan-node-tag__name">{n.ProxyName}</span>
+                                <span className="multiplier-badge">{n.MultiplierLabel}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="panel__empty panel__empty--action">
+                    <strong>{t("No plans assigned yet.")}</strong>
+                    <button type="button" className="button button--primary" onClick={openAssignModal}>
+                      {t("Assign plan")}
                     </button>
-                  ))}
-                  <button
-                    type="button"
-                    className="node-role-chip node-role-chip--add"
-                    onClick={openGrantModal}
-                  >
-                    <span className="node-role-chip__add" aria-hidden="true">
-                      +
-                    </span>
-                    <span>
-                      <strong>{t("Add Node")}</strong>
-                      <small>
-                        {available.length} {t("available")}
-                      </small>
-                    </span>
-                  </button>
-                </div>
+                  </div>
+                )
               ) : (
                 <div className="user-access-empty">
                   <span className="node-role-chip__add" aria-hidden="true">
                     0
                   </span>
                   <div>
-                    <strong>{t("No Proxy Nodes exist yet")}</strong>
-                    <p>{t("Create a Proxy Node before assigning access.")}</p>
-                    <Link className="button-link" to="/proxy-nodes/new">
-                      {t("Create Proxy Node")}
+                    <strong>{t("No plans exist yet")}</strong>
+                    <p>{t("Create a Plan before assigning access to users.")}</p>
+                    <Link className="button-link" to="/plans">
+                      {t("Create plan")}
                     </Link>
                   </div>
                 </div>
@@ -359,86 +401,82 @@ export const UserDetailPage: React.FC = () => {
               </section>
             </div>
 
-            {/* Manage assigned role modal */}
+            {/* Manage assigned Plan subscription modal */}
             <Modal
-              open={Boolean(activeAccess) && !confirmCredResetProxyId}
-              onClose={() => setActiveAccess(null)}
-              eyebrow={t("Node role")}
-              title={activeAccess?.ProxyName || ""}
+              open={Boolean(activePlan)}
+              onClose={() => setActivePlan(null)}
+              eyebrow={t("Assigned plans")}
+              title={activePlan?.PlanName || ""}
               className="user-access-dialog"
               footer={
-                activeAccess && (
+                activePlan && (
                   <>
-                    <Link className="button button--secondary" to={activeAccess.ProxyURL}>
-                      {t("Open Proxy Node")}
+                    <Link className="button button--secondary" to="/plans">
+                      {t("Manage in Plans")}
                     </Link>
                     <ConfirmButton
-                      label={t("Revoke access")}
-                      confirmLabel={t("Confirm revoke")}
+                      label={t("Remove plan")}
+                      confirmLabel={t("Confirm remove")}
                       className="button button--danger"
                       confirmClassName="button button--danger"
                       disabled={Boolean(busy)}
                       onConfirm={() =>
                         void runAction(
-                          "revoke-access",
-                          `/users/${encodeURIComponent(user.ID)}/access/remove`,
-                          { proxy_id: activeAccess.ProxyID },
-                          { modalTarget: true, onDone: () => setActiveAccess(null) },
+                          "remove-plan",
+                          `/plan-subscriptions/${encodeURIComponent(activePlan.SubscriptionID)}/remove`,
+                          { return_to: "user" },
+                          { modalTarget: true, onDone: () => setActivePlan(null) },
                         )
                       }
                     />
-                    <button type="button" className="button button--secondary" onClick={() => setActiveAccess(null)}>
+                    <button type="button" className="button button--secondary" onClick={() => setActivePlan(null)}>
                       {t("Close")}
                     </button>
                   </>
                 )
               }
             >
-              {activeAccess && (
+              {activePlan && (
                 <div className="modal__body stack">
                   {modalError && (
                     <div className="notice notice--error" role="alert">
                       {modalError}
                     </div>
                   )}
-                  <div className="user-access-identity">
-                    <span className={`node-role-chip__mark node-role-chip__mark--${activeAccess.Tone}`} aria-hidden="true">
-                      {activeAccess.Initial}
-                    </span>
-                    <span>
-                      <small>{t("Authenticated user")}</small>
-                      <code>{activeAccess.AuthUser}</code>
-                    </span>
-                    <span className={`membership-status membership-status--${activeAccess.Plan.StatusClass}`}>
-                      {activeAccess.Plan.StatusLabel}
-                    </span>
-                  </div>
+
+                  {activePlan.QuotaBytes > 0 && (
+                    <div className="plan-progress" aria-hidden="true">
+                      <div
+                        className={`plan-progress__fill ${
+                          activePlan.StatusClass === "warning" ? "plan-progress__fill--warning" : ""
+                        }`}
+                        style={{ width: `${Math.min(100, Math.max(0, activePlan.UsagePercent))}%` }}
+                      />
+                    </div>
+                  )}
 
                   <dl className="membership-facts">
                     <div>
-                      <dt>{t("Traffic used")}</dt>
-                      <dd>{activeAccess.Plan.UsageLabel}</dd>
+                      <dt>{t("Shared traffic used")}</dt>
+                      <dd>{activePlan.UsageLabel}</dd>
                     </div>
                     <div>
                       <dt>{t("Monthly quota")}</dt>
-                      <dd>{activeAccess.Plan.QuotaLabel}</dd>
+                      <dd>{activePlan.QuotaLabel}</dd>
                     </div>
                     <div>
                       <dt>{t("Reset time")}</dt>
                       <dd>
-                        <LocalTime dateTime={activeAccess.Plan.ResetAt} fallback={activeAccess.Plan.ResetLabel} />
+                        <LocalTime dateTime={activePlan.ResetAt} fallback={activePlan.ResetLabel} />
                       </dd>
                     </div>
                     <div>
                       <dt>{t("Expiration")}</dt>
                       <dd>
-                        {activeAccess.Plan.ExpirationAt ? (
-                          <LocalTime
-                            dateTime={activeAccess.Plan.ExpirationAt}
-                            fallback={activeAccess.Plan.ExpirationLabel}
-                          />
+                        {activePlan.ExpirationAt ? (
+                          <LocalTime dateTime={activePlan.ExpirationAt} fallback={activePlan.ExpirationLabel} />
                         ) : (
-                          activeAccess.Plan.ExpirationLabel
+                          activePlan.ExpirationLabel
                         )}
                       </dd>
                     </div>
@@ -449,30 +487,75 @@ export const UserDetailPage: React.FC = () => {
                     onSubmit={(e) => {
                       e.preventDefault();
                       void runAction(
-                        "save-plan",
-                        `/users/${encodeURIComponent(user.ID)}/access/update`,
-                        { proxy_id: activeAccess.ProxyID, ...planDraftToFields(rolePlan) },
+                        "update-expiry",
+                        `/plan-subscriptions/${encodeURIComponent(activePlan.SubscriptionID)}/expiry`,
+                        {
+                          return_to: "user",
+                          expiration_mode: expiryMode,
+                          subscription_value: expiryMode === "finite" ? expiryValue : "",
+                          subscription_unit: expiryMode === "finite" ? expiryUnit : "",
+                        },
                         { modalTarget: true },
                       );
                     }}
                     noValidate
                   >
-                    <MembershipPlanFields value={rolePlan} onChange={setRolePlan} />
+                    <label className="field">
+                      <span>{t("Expiration")}</span>
+                      <SelectBox
+                        searchable={false}
+                        value={expiryMode}
+                        onChange={(v) => setExpiryMode(v === "finite" ? "finite" : "none")}
+                        options={[
+                          { value: "none", label: t("No expiration") },
+                          { value: "finite", label: t("Fixed duration") },
+                        ]}
+                      />
+                    </label>
+                    {expiryMode === "finite" && (
+                      <div className="membership-extension">
+                        <label className="field">
+                          <span>{t("Duration")}</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={52560000}
+                            value={expiryValue}
+                            onChange={(e) => setExpiryValue(e.target.value)}
+                            required
+                          />
+                        </label>
+                        <label className="field">
+                          <span>{t("Unit")}</span>
+                          <SelectBox
+                            searchable={false}
+                            value={expiryUnit}
+                            onChange={setExpiryUnit}
+                            options={[
+                              { value: "minutes", label: t("Minutes") },
+                              { value: "hours", label: t("Hours") },
+                              { value: "days", label: t("Days") },
+                              { value: "months", label: t("Calendar months") },
+                            ]}
+                          />
+                        </label>
+                      </div>
+                    )}
                     <button className="button button--secondary" type="submit" disabled={Boolean(busy)}>
-                      {t("Save allowance")}
+                      {t("Update expiration")}
                     </button>
                   </form>
 
                   <section className="membership-maintenance">
                     <h3>{t("Access maintenance")}</h3>
-                    {activeAccess.Plan.CanExtend && (
+                    {activePlan.CanExtend && (
                       <form
                         className="membership-extension"
                         onSubmit={(e) => {
                           e.preventDefault();
                           void runAction(
                             "extend-sub",
-                            `/proxy-nodes/${encodeURIComponent(activeAccess.ProxyID)}/users/${encodeURIComponent(user.ID)}/subscription-extend`,
+                            `/plan-subscriptions/${encodeURIComponent(activePlan.SubscriptionID)}/extend`,
                             {
                               return_to: "user",
                               extension_value: extendValue,
@@ -522,7 +605,7 @@ export const UserDetailPage: React.FC = () => {
                         onClick={() =>
                           void runAction(
                             "reset-traffic",
-                            `/proxy-nodes/${encodeURIComponent(activeAccess.ProxyID)}/users/${encodeURIComponent(user.ID)}/traffic-reset`,
+                            `/plan-subscriptions/${encodeURIComponent(activePlan.SubscriptionID)}/traffic-reset`,
                             { return_to: "user" },
                             { modalTarget: true },
                           )
@@ -530,103 +613,97 @@ export const UserDetailPage: React.FC = () => {
                       >
                         {t("Reset traffic")}
                       </button>
-                      <button
-                        type="button"
+                      <ConfirmButton
+                        label={t("Reset plan credentials")}
+                        confirmLabel={t("Confirm reset")}
                         className="button button--danger"
-                        onClick={() => setConfirmCredResetProxyId(activeAccess.ProxyID)}
-                      >
-                        {t("Reset credential")}
-                      </button>
+                        confirmClassName="button button--danger"
+                        disabled={Boolean(busy)}
+                        onConfirm={() =>
+                          void runAction(
+                            "reset-plan-creds",
+                            `/plan-subscriptions/${encodeURIComponent(activePlan.SubscriptionID)}/credential-reset`,
+                            { return_to: "user" },
+                            { modalTarget: true },
+                          )
+                        }
+                      />
                     </div>
-                    <p className="form-help">
-                      {t("Resetting the credential immediately invalidates the previous import credential.")}
-                    </p>
                   </section>
 
                   <div>
-                    <h3>{t("Import credentials")}</h3>
+                    <h3>{t("Included nodes & multipliers")}</h3>
                     <p className="form-help">{t("These values contain secrets. Copy them only to the intended user.")}</p>
                   </div>
-                  {activeAccess.URIs && activeAccess.URIs.length > 0 ? (
-                    <div className="user-access-credentials">
-                      {activeAccess.URIs.map((item) => (
-                        <div key={item.URI} className="credential-row">
-                          <span className="protocol-badge">{item.Family}</span>
-                          <code>{item.URI}</code>
-                          <CopyButton value={item.URI} />
+                  {activePlan.Nodes && activePlan.Nodes.length > 0 ? (
+                    <div className="stack">
+                      {activePlan.Nodes.map((n) => (
+                        <div key={n.ProxyID} className="user-plan-node-detail">
+                          <div className="user-plan-node-detail__header">
+                            <span className={`node-role-chip__mark node-role-chip__mark--${n.Tone}`} aria-hidden="true">
+                              {n.Initial}
+                            </span>
+                            <div>
+                              <Link to={n.ProxyURL}>
+                                <strong>{n.ProxyName}</strong>
+                              </Link>
+                              <small>
+                                {n.EntranceLabel} · {n.EntranceAgent}
+                                {n.AuthUser ? ` · ${n.AuthUser}` : ""}
+                              </small>
+                            </div>
+                            <span className="multiplier-badge">{n.MultiplierLabel}</span>
+                          </div>
+                          {n.URIs && n.URIs.length > 0 ? (
+                            <div className="user-access-credentials">
+                              {n.URIs.map((item) => (
+                                <div key={item.URI} className="credential-row">
+                                  <span className="protocol-badge">{item.Family}</span>
+                                  <code>{item.URI}</code>
+                                  <CopyButton value={item.URI} />
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="form-help">
+                              {t("Access is active, but no routable entrance address is available yet.")}
+                            </p>
+                          )}
                         </div>
                       ))}
                     </div>
                   ) : (
                     <div className="panel__empty">
-                      <p>{t("Access is active, but no routable entrance address is available yet.")}</p>
+                      <p>{t("No Proxy Nodes included yet.")}</p>
                     </div>
                   )}
                 </div>
               )}
             </Modal>
 
-            {/* Confirm credential reset for one Node */}
+            {/* Assign Plan modal */}
             <Modal
-              open={Boolean(confirmCredResetProxyId)}
-              onClose={() => setConfirmCredResetProxyId(null)}
-              eyebrow={t("Node role")}
-              title={`${t("Reset credential")}?`}
-              size="compact"
-              footer={
-                <>
-                  <button
-                    type="button"
-                    className="button button--secondary"
-                    onClick={() => setConfirmCredResetProxyId(null)}
-                  >
-                    {t("Cancel")}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--danger"
-                    disabled={Boolean(busy)}
-                    onClick={() => {
-                      if (!confirmCredResetProxyId) return;
-                      void runAction(
-                        "reset-cred",
-                        `/proxy-nodes/${encodeURIComponent(confirmCredResetProxyId)}/users/${encodeURIComponent(user.ID)}/credential-reset`,
-                        { return_to: "user", confirm_reset: "yes" },
-                        { modalTarget: true, onDone: () => setConfirmCredResetProxyId(null) },
-                      );
-                    }}
-                  >
-                    {t("Reset credential")}
-                  </button>
-                </>
-              }
-            >
-              <div className="modal__body">
-                <p>
-                  <strong>{user.Name}</strong> · <strong>{activeAccess?.ProxyName}</strong>
-                  <br />
-                  <span>{t("This credential will stop working immediately.")}</span>
-                </p>
-              </div>
-            </Modal>
-
-            {/* Grant Node access modal */}
-            <Modal
-              open={grantOpen}
-              onClose={() => setGrantOpen(false)}
-              eyebrow={t("Node roles")}
-              title={t("Add a role to %s").replace("%s", user.Name)}
+              open={assignOpen}
+              onClose={() => setAssignOpen(false)}
+              eyebrow={t("Assigned plans")}
+              title={t("Assign plan")}
               className="grant-access-dialog node-role-dialog"
             >
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!grantProxyId) return;
+                  if (!assignPlanId) return;
                   void runAction(
-                    "grant-role",
-                    `/users/${encodeURIComponent(user.ID)}/access`,
-                    { proxy_id: grantProxyId, ...planDraftToFields(grantPlan) },
-                    { modalTarget: true, onDone: () => setGrantOpen(false) },
+                    "assign-plan",
+                    `/plans/${encodeURIComponent(assignPlanId)}/assign`,
+                    {
+                      user_id: user.ID,
+                      expiration_mode: assignExpMode,
+                      subscription_value: assignExpMode === "finite" ? assignSubValue : "",
+                      subscription_unit: assignExpMode === "finite" ? assignSubUnit : "",
+                      return_to: "user",
+                    },
+                    { modalTarget: true, onDone: () => setAssignOpen(false) },
                   );
                 }}
                 noValidate
@@ -639,47 +716,45 @@ export const UserDetailPage: React.FC = () => {
                   )}
                   <section className="node-role-picker">
                     <div className="node-role-picker__heading">
-                      <h3>{t("Choose a Node")}</h3>
-                      <span>{countLabel(available.length, "available-node")}</span>
+                      <h3>{t("Choose a plan")}</h3>
+                      <span>{countLabel(availablePlans.length, "plan")}</span>
                     </div>
-                    <label className="module-search">
-                      <span className="sr-only">{t("Search available Proxy Nodes")}</span>
-                      <input
-                        type="search"
-                        value={grantSearch}
-                        onChange={(e) => setGrantSearch(e.target.value)}
-                        placeholder={t("Search Nodes, protocols, or Agents")}
-                        autoComplete="off"
-                        autoFocus
-                      />
-                      {grantSearch && (
-                        <button
-                          type="button"
-                          aria-label={t("Clear Node search")}
-                          onClick={() => setGrantSearch("")}
-                        >
-                          ×
-                        </button>
-                      )}
-                    </label>
-                    {filteredAvailable.length > 0 ? (
-                      <div className="node-role-options" role="radiogroup" aria-label={t("Available Proxy Nodes")}>
-                        {filteredAvailable.map((opt) => (
-                          <label key={opt.ProxyID} className={`node-role-option node-role-option--${opt.Tone}`}>
+                    {availablePlans.length > 4 && (
+                      <label className="module-search">
+                        <span className="sr-only">{t("Search plans")}</span>
+                        <input
+                          type="search"
+                          value={assignSearch}
+                          onChange={(e) => setAssignSearch(e.target.value)}
+                          placeholder={t("Search plans")}
+                          autoComplete="off"
+                          autoFocus
+                        />
+                        {assignSearch && (
+                          <button type="button" onClick={() => setAssignSearch("")} aria-label={t("Clear search")}>
+                            ×
+                          </button>
+                        )}
+                      </label>
+                    )}
+                    {filteredAvailablePlans.length > 0 ? (
+                      <div className="node-role-options" role="radiogroup" aria-label={t("Available plans")}>
+                        {filteredAvailablePlans.map((opt) => (
+                          <label key={opt.PlanID} className={`node-role-option node-role-option--${opt.Tone}`}>
                             <input
                               type="radio"
-                              name="proxy_id"
-                              value={opt.ProxyID}
-                              checked={grantProxyId === opt.ProxyID}
-                              onChange={() => setGrantProxyId(opt.ProxyID)}
+                              name="plan_id"
+                              value={opt.PlanID}
+                              checked={assignPlanId === opt.PlanID}
+                              onChange={() => setAssignPlanId(opt.PlanID)}
                             />
                             <span className="node-role-chip__mark" aria-hidden="true">
                               {opt.Initial}
                             </span>
                             <span>
-                              <strong>{opt.ProxyName}</strong>
+                              <strong>{opt.Name}</strong>
                               <small>
-                                {opt.EntranceLabel} · {opt.EntranceAgent}
+                                {opt.QuotaLabel} · {countLabel(opt.NodeCount, "node")}
                               </small>
                             </span>
                             <span className="node-role-option__check" aria-hidden="true">
@@ -689,27 +764,67 @@ export const UserDetailPage: React.FC = () => {
                         ))}
                       </div>
                     ) : (
-                      <p className="panel__empty">{t("No Nodes available.")}</p>
+                      <p className="panel__empty">{t("All plans are already assigned to this user.")}</p>
                     )}
                   </section>
 
-                  {available.length > 0 && (
-                    <section className="node-role-plan">
-                      <h3>{t("Role allowance")}</h3>
-                      <MembershipPlanFields value={grantPlan} onChange={setGrantPlan} />
+                  {availablePlans.length > 0 && (
+                    <section className="node-role-plan stack">
+                      <h3>{t("Expiration")}</h3>
+                      <label className="field">
+                        <span>{t("Expiration")}</span>
+                        <SelectBox
+                          searchable={false}
+                          value={assignExpMode}
+                          onChange={(v) => setAssignExpMode(v === "finite" ? "finite" : "none")}
+                          options={[
+                            { value: "none", label: t("No expiration") },
+                            { value: "finite", label: t("Fixed duration") },
+                          ]}
+                        />
+                      </label>
+                      {assignExpMode === "finite" && (
+                        <div className="membership-extension">
+                          <label className="field">
+                            <span>{t("Duration")}</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={52560000}
+                              value={assignSubValue}
+                              onChange={(e) => setAssignSubValue(e.target.value)}
+                              required
+                            />
+                          </label>
+                          <label className="field">
+                            <span>{t("Unit")}</span>
+                            <SelectBox
+                              searchable={false}
+                              value={assignSubUnit}
+                              onChange={setAssignSubUnit}
+                              options={[
+                                { value: "minutes", label: t("Minutes") },
+                                { value: "hours", label: t("Hours") },
+                                { value: "days", label: t("Days") },
+                                { value: "months", label: t("Calendar months") },
+                              ]}
+                            />
+                          </label>
+                        </div>
+                      )}
                     </section>
                   )}
                 </div>
                 <footer className="modal__footer">
-                  <button type="button" className="button button--secondary" onClick={() => setGrantOpen(false)}>
+                  <button type="button" className="button button--secondary" onClick={() => setAssignOpen(false)}>
                     {t("Cancel")}
                   </button>
                   <button
                     type="submit"
                     className="button button--primary"
-                    disabled={!grantProxyId || Boolean(busy)}
+                    disabled={!assignPlanId || Boolean(busy)}
                   >
-                    {t("Assign role")}
+                    {t("Assign plan")}
                   </button>
                 </footer>
               </form>

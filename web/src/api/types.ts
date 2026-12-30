@@ -61,6 +61,11 @@ export interface PageData {
   PoolFormJSON: string;
   ProxyNodes: ProxyNodeListView[] | null;
   ProxyNode: ProxyNodeDetailView | null;
+  Plans: PlanView[] | null;
+  PlanNodeOptions: PlanNodeOptionView[] | null;
+  PlanUserOptions: NodeUserOptionView[] | null;
+  PlanCompensationStart: string;
+  PlanCompensationEnd: string;
   EndUsers: EndUserListView[] | null;
   UserSearch: string;
   UserTotal: number;
@@ -297,6 +302,10 @@ export interface MembershipPlanView {
 export interface NodeUserAccessView {
   UserID: string;
   MembershipID: string;
+  PlanSubscriptionID?: string;
+  PlanID?: string;
+  PlanName?: string;
+  MultiplierLabel?: string;
   Name: string;
   Initial: string;
   URL: string;
@@ -573,9 +582,138 @@ export interface EndUserListView {
   Name: string;
   URL: string;
   Memberships: number;
+  PlanCount: number;
   LoginUsername: string;
   LoginStatus: string;
   LoginClass: string;
+}
+
+export interface PlanView {
+  ID: string;
+  Name: string;
+  Initial: string;
+  Tone: string;
+  QuotaMode: string;
+  QuotaGiB: string;
+  QuotaLabel: string;
+  MonthlyQuotaBytes: number;
+  Nodes: PlanNodeView[] | null;
+  Subscribers: PlanSubscriberView[] | null;
+  SubscriberCount: number;
+  FiniteSubscriberCount: number;
+  CompensationSelected: number;
+}
+
+export interface PlanNodeView {
+  ProxyID: string;
+  ProxyName: string;
+  ProxyURL: string;
+  EntranceLabel: string;
+  EntranceAgent: string;
+  Initial: string;
+  Tone: string;
+  MultiplierMilli: number;
+  MultiplierLabel: string;
+  MultiplierInput: string;
+}
+
+export interface PlanNodeOptionView {
+  ProxyID: string;
+  ProxyName: string;
+  EntranceLabel: string;
+  EntranceAgent: string;
+  Initial: string;
+  Tone: string;
+}
+
+export interface PlanOptionView {
+  PlanID: string;
+  Name: string;
+  Initial: string;
+  Tone: string;
+  QuotaLabel: string;
+  NodeCount: number;
+}
+
+export interface PlanSubscriberView {
+  SubscriptionID: string;
+  UserID: string;
+  UserName: string;
+  UserURL: string;
+  Initial: string;
+  UsageBytes: number;
+  QuotaBytes: number;
+  UsagePercent: number;
+  UsageLabel: string;
+  QuotaLabel: string;
+  ResetLabel: string;
+  ResetAt: string;
+  ExpirationMode: string;
+  ExpirationLabel: string;
+  ExpirationAt: string;
+  SubscriptionValue: string;
+  SubscriptionUnit: string;
+  CanExtend: boolean;
+  StatusLabel: string;
+  StatusClass: string;
+  SubscriptionStartedAt: string;
+  SubscriptionEndsAfter: string;
+  CompensationSelected: boolean;
+}
+
+export interface UserPlanNodeView {
+  ProxyID: string;
+  ProxyName: string;
+  ProxyURL: string;
+  Initial: string;
+  Tone: string;
+  EntranceLabel: string;
+  EntranceAgent: string;
+  MultiplierLabel: string;
+  AuthUser: string;
+  URIs: CredentialURIView[] | null;
+}
+
+export interface UserPlanSubscriptionView {
+  SubscriptionID: string;
+  PlanID: string;
+  PlanName: string;
+  Initial: string;
+  Tone: string;
+  UsageBytes: number;
+  QuotaBytes: number;
+  UsagePercent: number;
+  UsageLabel: string;
+  QuotaLabel: string;
+  ResetLabel: string;
+  ResetAt: string;
+  ExpirationMode: string;
+  ExpirationLabel: string;
+  ExpirationAt: string;
+  SubscriptionValue: string;
+  SubscriptionUnit: string;
+  CanExtend: boolean;
+  StatusLabel: string;
+  StatusClass: string;
+  Nodes: UserPlanNodeView[] | null;
+}
+
+export interface EndUserPortalPlanView {
+  SubscriptionID: string;
+  PlanID: string;
+  PlanName: string;
+  Initial: string;
+  Tone: string;
+  UsageLabel: string;
+  QuotaLabel: string;
+  UsagePercent: number;
+  ResetLabel: string;
+  ResetAt: string;
+  ExpirationLabel: string;
+  ExpirationAt: string;
+  StatusLabel: string;
+  StatusClass: string;
+  Nodes: EndUserPortalNodeView[] | null;
 }
 
 export interface DailyUsageNodeView {
@@ -640,6 +778,9 @@ export interface EndUserDetailView {
   ID: string;
   Name: string;
   ProxyNodeCount: number;
+  PlanCount: number;
+  AssignedPlans: UserPlanSubscriptionView[] | null;
+  AvailablePlans: PlanOptionView[] | null;
   AssignedAccess: UserProxyAccessView[] | null;
   AvailableAccess: UserProxyOptionView[] | null;
   DefaultPlan: MembershipPlanView;
@@ -649,6 +790,8 @@ export interface EndUserDetailView {
 
 export interface SubscriptionNodeView {
   Name: string;
+  PlanName?: string;
+  MultiplierLabel?: string;
   Initial: string;
   Protocol: string;
   AgentID: string;
@@ -728,6 +871,9 @@ export interface EndUserLoginView {
 
 export interface EndUserPortalNodeView {
   ID: string;
+  PlanSubscriptionID?: string;
+  PlanName?: string;
+  MultiplierLabel?: string;
   Name: string;
   Initial: string;
   Tone: string;
@@ -758,6 +904,7 @@ export interface EndUserPortalView {
   IsAdmin: boolean;
   AdminAccessDisabled: boolean;
   Subscription: UserSubscriptionView | null;
+  Plans: EndUserPortalPlanView[] | null;
   Nodes: EndUserPortalNodeView[] | null;
   DailyUsage: DailyUsageDayView[] | null;
 }

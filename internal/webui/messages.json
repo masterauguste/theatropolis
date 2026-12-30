@@ -83,6 +83,10 @@
     "en": "Access roster",
     "zh-CN": "已授权用户"
   },
+  "Access to Proxy Nodes is managed through Plans.": {
+    "en": "Access to Proxy Nodes is managed through Plans.",
+    "zh-CN": "普通用户的节点访问权限统一通过「套餐」分配和管理。"
+  },
   "Account access": {
     "en": "Account access",
     "zh-CN": "账户登录"
@@ -323,6 +327,10 @@
     "en": "All interfaces (::)",
     "zh-CN": "所有网卡 (::)"
   },
+  "All plans are already assigned to this user.": {
+    "en": "All plans are already assigned to this user.",
+    "zh-CN": "所有套餐均已分配给该用户。"
+  },
   "All three format links will stop working immediately.": {
     "en": "All three format links will stop working immediately.",
     "zh-CN": "三种格式的链接都会立即失效。"
@@ -363,13 +371,25 @@
     "en": "Assign a Node",
     "zh-CN": "添加节点"
   },
+  "Assign plan": {
+    "en": "Assign plan",
+    "zh-CN": "分配套餐"
+  },
   "Assign role": {
     "en": "Assign role",
     "zh-CN": "确认添加"
   },
+  "Assign user": {
+    "en": "Assign user",
+    "zh-CN": "分配用户"
+  },
   "Assigned Proxy Node roles": {
     "en": "Assigned Proxy Node roles",
     "zh-CN": "已分配的代理节点权限"
+  },
+  "Assigned plans": {
+    "en": "Assigned plans",
+    "zh-CN": "已分配套餐"
   },
   "At least one user is required.": {
     "en": "At least one user is required.",
@@ -418,6 +438,10 @@
   "Available Proxy Nodes": {
     "en": "Available Proxy Nodes",
     "zh-CN": "可用代理节点"
+  },
+  "Available plans": {
+    "en": "Available plans",
+    "zh-CN": "可用套餐"
   },
   "Average": {
     "en": "Average",
@@ -535,6 +559,10 @@
     "en": "Choose a Node",
     "zh-CN": "选择节点"
   },
+  "Choose a plan": {
+    "en": "Choose a plan",
+    "zh-CN": "选择套餐"
+  },
   "Choose a replacement for every rule, group member, and final policy that references this group.": {
     "en": "Choose a replacement for every rule, group member, and final policy that references this group.",
     "zh-CN": "请选择替代策略，用于所有引用此组的规则、组成员和最终策略。"
@@ -635,6 +663,10 @@
     "en": "Compensate",
     "zh-CN": "补偿"
   },
+  "Compensate plan": {
+    "en": "Compensate plan",
+    "zh-CN": "套餐故障补偿"
+  },
   "Compensation": {
     "en": "Compensation",
     "zh-CN": "补偿"
@@ -686,6 +718,14 @@
   "Confirm password": {
     "en": "Confirm password",
     "zh-CN": "确认密码"
+  },
+  "Confirm remove": {
+    "en": "Confirm remove",
+    "zh-CN": "确认移除"
+  },
+  "Confirm reset": {
+    "en": "Confirm reset",
+    "zh-CN": "确认重置"
   },
   "Confirm revoke": {
     "en": "Confirm revoke",
@@ -831,9 +871,25 @@
     "en": "Create Registration Link",
     "zh-CN": "创建注册链接"
   },
+  "Create a Plan before assigning access to users.": {
+    "en": "Create a Plan before assigning access to users.",
+    "zh-CN": "请先创建套餐，再为用户分配访问权限。"
+  },
+  "Create a Plan before assigning access.": {
+    "en": "Create a Plan before assigning access.",
+    "zh-CN": "请先创建一个套餐，再为用户分配节点权限。"
+  },
+  "Create a Plan with a shared monthly traffic quota and Proxy Nodes, then assign it to users.": {
+    "en": "Create a Plan with a shared monthly traffic quota and Proxy Nodes, then assign it to users.",
+    "zh-CN": "创建包含共享月流量配额和代理节点的套餐，然后将其分配给用户。"
+  },
   "Create a Proxy Node before assigning access.": {
     "en": "Create a Proxy Node before assigning access.",
     "zh-CN": "请先创建代理节点，再分配访问权限。"
+  },
+  "Create a plan to group Proxy Nodes under a shared monthly traffic quota and per-node multipliers.": {
+    "en": "Create a plan to group Proxy Nodes under a shared monthly traffic quota and per-node multipliers.",
+    "zh-CN": "创建套餐，将多个代理节点纳入共享月流量池，并为每个节点单独设置流量倍率。"
   },
   "Create an entrance, then add relay branches and grant user access.": {
     "en": "Create an entrance, then add relay branches and grant user access.",
@@ -846,6 +902,10 @@
   "Create new proxy group": {
     "en": "Create new proxy group",
     "zh-CN": "新建代理组"
+  },
+  "Create plan": {
+    "en": "Create plan",
+    "zh-CN": "新建套餐"
   },
   "Create replacement command": {
     "en": "Create replacement command",
@@ -963,6 +1023,10 @@
     "en": "Delete group",
     "zh-CN": "删除代理组"
   },
+  "Delete plan": {
+    "en": "Delete plan",
+    "zh-CN": "删除套餐"
+  },
   "Delete proxy group?": {
     "en": "Delete proxy group?",
     "zh-CN": "删除代理组？"
@@ -975,6 +1039,14 @@
     "en": "Delete this Proxy Node and all of its Links.",
     "zh-CN": "删除此代理节点及其全部链路。"
   },
+  "Delete this plan and revoke access for all its subscribers.": {
+    "en": "Delete this plan and revoke access for all its subscribers.",
+    "zh-CN": "删除此套餐并立即撤销其名下所有订阅用户的节点访问权限。"
+  },
+  "Delete this plan and revoke its subscriber access.": {
+    "en": "Delete this plan and revoke its subscriber access.",
+    "zh-CN": "删除此套餐并撤销其订阅用户的访问权限。"
+  },
   "Delete this user and all Proxy Node access.": {
     "en": "Delete this user and all Proxy Node access.",
     "zh-CN": "删除此用户及其全部代理节点访问权限。"
@@ -982,6 +1054,10 @@
   "Delete user": {
     "en": "Delete user",
     "zh-CN": "删除用户"
+  },
+  "Deleting this plan immediately removes it from all subscribers and revokes the credentials granted by this plan.": {
+    "en": "Deleting this plan immediately removes it from all subscribers and revokes the credentials granted by this plan.",
+    "zh-CN": "删除此套餐后，将立即从所有订阅用户中移除，并撤销该套餐授予的全部凭据。"
   },
   "Delivery failed": {
     "en": "Delivery failed",
@@ -1155,6 +1231,10 @@
     "en": "Edit Relay",
     "zh-CN": "编辑中继"
   },
+  "Edit plan": {
+    "en": "Edit plan",
+    "zh-CN": "编辑套餐"
+  },
   "Edit proxy group": {
     "en": "Edit proxy group",
     "zh-CN": "编辑代理组"
@@ -1295,6 +1375,10 @@
     "en": "Every Proxy Node credential for %s will stop working immediately. The subscription link will not change.",
     "zh-CN": "%s 在所有代理节点上的凭据将立即失效，订阅链接保持不变。"
   },
+  "Every plan is already assigned to this user.": {
+    "en": "Every plan is already assigned to this user.",
+    "zh-CN": "所有套餐都已分配给该用户。"
+  },
   "Every proxy each user has access to is automatically included. Optionally add PROXY (follows the user's current PROXY selection), Direct, Reject, or other groups below. The first option is selected by default.": {
     "en": "Every proxy each user has access to is automatically included. Optionally add PROXY (follows the user's current PROXY selection), Direct, Reject, or other groups below. The first option is selected by default.",
     "zh-CN": "每位用户有权限访问的所有代理均会自动包含在内。可在下方选择性添加 PROXY（跟随用户当前在 PROXY 中选择的节点）、直连、拒绝或其他策略组。排在第一位的选项将作为默认选择。"
@@ -1302,6 +1386,10 @@
   "Every routing rule needs at least one match value.": {
     "en": "Every routing rule needs at least one match value.",
     "zh-CN": "每条路由规则至少需要一个匹配值。"
+  },
+  "Every user is already assigned to this plan.": {
+    "en": "Every user is already assigned to this plan.",
+    "zh-CN": "所有用户都已分配到此套餐。"
   },
   "Exact domains": {
     "en": "Exact domains",
@@ -1410,6 +1498,10 @@
   "First match wins. Drag the handle or use its arrow keys to reorder.": {
     "en": "First match wins. Drag the handle or use its arrow keys to reorder.",
     "zh-CN": "按顺序匹配第一条命中的规则。拖动手柄或在手柄上使用方向键排序。"
+  },
+  "Fixed duration": {
+    "en": "Fixed duration",
+    "zh-CN": "固定时长"
   },
   "Fleet": {
     "en": "Fleet",
@@ -1627,6 +1719,10 @@
     "en": "Included",
     "zh-CN": "已包含"
   },
+  "Included nodes & multipliers": {
+    "en": "Included nodes & multipliers",
+    "zh-CN": "包含节点与流量倍率"
+  },
   "Includes each user's available proxies, Direct, and Reject.": {
     "en": "Includes each user's available proxies, Direct, and Reject.",
     "zh-CN": "包含每位用户的可用代理、直连和拒绝。"
@@ -1839,6 +1935,18 @@
     "en": "Main proxy selector",
     "zh-CN": "主代理选择组"
   },
+  "Manage": {
+    "en": "Manage",
+    "zh-CN": "管理"
+  },
+  "Manage in Plans": {
+    "en": "Manage in Plans",
+    "zh-CN": "前往套餐管理"
+  },
+  "Manage plans": {
+    "en": "Manage plans",
+    "zh-CN": "管理套餐"
+  },
   "Management name": {
     "en": "Management name",
     "zh-CN": "管理名称"
@@ -1919,9 +2027,17 @@
     "en": "Monthly Quota",
     "zh-CN": "每月配额"
   },
+  "Monthly limit": {
+    "en": "Monthly limit",
+    "zh-CN": "月度限额"
+  },
   "Monthly quota": {
     "en": "Monthly quota",
     "zh-CN": "每月配额"
+  },
+  "Monthly quota (GiB)": {
+    "en": "Monthly quota (GiB)",
+    "zh-CN": "月度配额 (GiB)"
   },
   "Monthly traffic": {
     "en": "Monthly traffic",
@@ -1967,6 +2083,10 @@
     "en": "Multiplex",
     "zh-CN": "多路复用"
   },
+  "Multiplier": {
+    "en": "Multiplier",
+    "zh-CN": "倍率"
+  },
   "My Access": {
     "en": "My Access",
     "zh-CN": "我的权限"
@@ -1974,6 +2094,10 @@
   "My Subscription": {
     "en": "My Subscription",
     "zh-CN": "我的配置订阅"
+  },
+  "My plans": {
+    "en": "My plans",
+    "zh-CN": "我的套餐"
   },
   "Name": {
     "en": "Name",
@@ -2047,6 +2171,10 @@
     "en": "No Proxy Nodes exist yet",
     "zh-CN": "尚未创建代理节点"
   },
+  "No Proxy Nodes included yet.": {
+    "en": "No Proxy Nodes included yet.",
+    "zh-CN": "尚未包含任何代理节点。"
+  },
   "No Proxy Nodes yet": {
     "en": "No Proxy Nodes yet",
     "zh-CN": "尚无代理节点"
@@ -2111,9 +2239,29 @@
     "en": "No node access",
     "zh-CN": "无节点访问权限"
   },
+  "No nodes included in this plan.": {
+    "en": "No nodes included in this plan.",
+    "zh-CN": "该套餐暂未包含任何节点。"
+  },
   "No nodes match your filter.": {
     "en": "No nodes match your filter.",
     "zh-CN": "没有匹配筛选条件的节点。"
+  },
+  "No plans assigned yet.": {
+    "en": "No plans assigned yet.",
+    "zh-CN": "尚未分配任何套餐。"
+  },
+  "No plans exist yet": {
+    "en": "No plans exist yet",
+    "zh-CN": "尚未创建任何套餐"
+  },
+  "No plans have been created yet.": {
+    "en": "No plans have been created yet.",
+    "zh-CN": "还没有创建任何套餐。"
+  },
+  "No plans yet": {
+    "en": "No plans yet",
+    "zh-CN": "暂无套餐"
   },
   "No public IP addresses detected yet.": {
     "en": "No public IP addresses detected yet.",
@@ -2134,6 +2282,14 @@
   "No servers enrolled yet": {
     "en": "No servers enrolled yet",
     "zh-CN": "尚无已注册服务器"
+  },
+  "No subscribers assigned yet.": {
+    "en": "No subscribers assigned yet.",
+    "zh-CN": "暂无订阅用户。"
+  },
+  "No subscribers yet.": {
+    "en": "No subscribers yet.",
+    "zh-CN": "暂无订阅用户。"
   },
   "No subscription link": {
     "en": "No subscription link",
@@ -2262,6 +2418,10 @@
   "Open User": {
     "en": "Open User",
     "zh-CN": "查看用户"
+  },
+  "Open Users": {
+    "en": "Open Users",
+    "zh-CN": "打开用户管理"
   },
   "Open server and software actions": {
     "en": "Open server and software actions",
@@ -2398,6 +2558,22 @@
   "Pin direct and relayed outgoing traffic to specific server interface IPs instead of the OS default.": {
     "en": "Pin direct and relayed outgoing traffic to specific server interface IPs instead of the OS default.",
     "zh-CN": "将直连和中继出站流量绑定到指定的服务器网卡 IP，而不使用系统默认地址。"
+  },
+  "Plan": {
+    "en": "Plan",
+    "zh-CN": "套餐"
+  },
+  "Plan name": {
+    "en": "Plan name",
+    "zh-CN": "套餐名称"
+  },
+  "Plan node list is invalid": {
+    "en": "The selected Plan node list is invalid.",
+    "zh-CN": "所选的套餐节点列表无效。"
+  },
+  "Plans": {
+    "en": "Plans",
+    "zh-CN": "套餐"
   },
   "Policy options": {
     "en": "Policy options",
@@ -2699,6 +2875,10 @@
     "en": "Remark",
     "zh-CN": "备注"
   },
+  "Remove plan": {
+    "en": "Remove plan",
+    "zh-CN": "移除套餐"
+  },
   "Rename": {
     "en": "Rename",
     "zh-CN": "保存名称"
@@ -2810,6 +2990,10 @@
   "Reset link and credentials": {
     "en": "Reset link and credentials",
     "zh-CN": "重置链接和凭据"
+  },
+  "Reset plan credentials": {
+    "en": "Reset plan credentials",
+    "zh-CN": "重置该套餐凭据"
   },
   "Reset subscription link": {
     "en": "Reset subscription link",
@@ -3087,6 +3271,10 @@
     "en": "Save group",
     "zh-CN": "保存代理组"
   },
+  "Save plan": {
+    "en": "Save plan",
+    "zh-CN": "保存套餐"
+  },
   "Save pool entry": {
     "en": "Save pool entry",
     "zh-CN": "保存池条目"
@@ -3163,6 +3351,10 @@
     "en": "Search nodes by name, protocol, or address",
     "zh-CN": "按节点名称、协议或地址搜索"
   },
+  "Search plans": {
+    "en": "Search plans",
+    "zh-CN": "搜索套餐"
+  },
   "Search rules": {
     "en": "Search rules",
     "zh-CN": "搜索规则"
@@ -3187,6 +3379,10 @@
     "en": "Select a Geosite rule set",
     "zh-CN": "请选择 Geosite 规则集"
   },
+  "Select a destination": {
+    "en": "Select a destination",
+    "zh-CN": "请选择目标服务器"
+  },
   "Select a protocol": {
     "en": "Select a protocol",
     "zh-CN": "请选择协议"
@@ -3194,10 +3390,6 @@
   "Select a transport protocol": {
     "en": "Select a transport protocol",
     "zh-CN": "请选择传输协议"
-  },
-  "Select a destination": {
-    "en": "Select a destination",
-    "zh-CN": "请选择目标服务器"
   },
   "Select an Agent and complete the socket to check availability.": {
     "en": "Select an Agent and complete the socket to check availability.",
@@ -3315,6 +3507,22 @@
     "en": "Shared listener",
     "zh-CN": "共享监听器"
   },
+  "Shared monthly quota": {
+    "en": "Shared monthly quota",
+    "zh-CN": "共享月流量上限"
+  },
+  "Shared monthly traffic quota": {
+    "en": "Shared monthly traffic quota",
+    "zh-CN": "共享月度流量配额"
+  },
+  "Shared traffic": {
+    "en": "Shared traffic",
+    "zh-CN": "共享流量"
+  },
+  "Shared traffic used": {
+    "en": "Shared traffic used",
+    "zh-CN": "已用共享流量"
+  },
   "Show": {
     "en": "Show",
     "zh-CN": "显示"
@@ -3411,6 +3619,10 @@
     "en": "Status",
     "zh-CN": "状态"
   },
+  "Subscribers": {
+    "en": "Subscribers",
+    "zh-CN": "订阅用户"
+  },
   "Subscription": {
     "en": "Subscription",
     "zh-CN": "订阅"
@@ -3442,6 +3654,10 @@
   "Subscription links": {
     "en": "Subscription links",
     "zh-CN": "订阅链接"
+  },
+  "Subscription plans": {
+    "en": "Subscription plans",
+    "zh-CN": "订阅套餐"
   },
   "Subscription rule": {
     "en": "Subscription rule",
@@ -3859,6 +4075,14 @@
     "en": "Traffic Used",
     "zh-CN": "已用流量"
   },
+  "Traffic multiplier": {
+    "en": "Traffic multiplier",
+    "zh-CN": "流量倍率"
+  },
+  "Traffic multiplier applies to each node (e.g. 0.5 for half rate, 2 for double rate, 0 for free).": {
+    "en": "Traffic multiplier applies to each node (e.g. 0.5 for half rate, 2 for double rate, 0 for free).",
+    "zh-CN": "流量倍率作用于对应节点（例如 0.5 表示半倍计费，2 表示双倍计费，0 表示免流量）。"
+  },
   "Traffic reset could not be safely recorded. No reset was applied. Check the Agent connection and Master accounting logs before retrying.": {
     "en": "Traffic reset could not be safely recorded. No reset was applied. Check the Agent connection and Master accounting logs before retrying.",
     "zh-CN": "未能安全记录流量重置，重置尚未执行。请检查代理端连接和主控端的流量统计日志后重试。"
@@ -3970,6 +4194,10 @@
   "Update diagnostic": {
     "en": "Update diagnostic",
     "zh-CN": "更新诊断"
+  },
+  "Update expiration": {
+    "en": "Update expiration",
+    "zh-CN": "修改有效期"
   },
   "Update failed": {
     "en": "Update failed",
@@ -4159,6 +4387,10 @@
     "en": "Your session expired. Your input is still on this page. Sign in in another tab, then try again.",
     "zh-CN": "登录已过期，当前输入仍保留在此页。请在另一个标签页重新登录，然后回来重试。"
   },
+  "a Plan with this name already exists": {
+    "en": "A Plan with this name already exists. Choose a different name.",
+    "zh-CN": "已存在同名套餐，请更换名称。"
+  },
   "address family is invalid": {
     "en": "Choose Automatic, IPv4, or IPv6.",
     "zh-CN": "请选择“自动”、IPv4 或 IPv6。"
@@ -4267,6 +4499,10 @@
     "en": "duplicate proxy group",
     "zh-CN": "代理组重复。"
   },
+  "e.g. Standard 200G": {
+    "en": "e.g. Standard 200G",
+    "zh-CN": "例如：标准 200G"
+  },
   "e.g. Streaming": {
     "en": "e.g. Streaming",
     "zh-CN": "例如：流媒体"
@@ -4318,6 +4554,10 @@
   "invalid Link routing mode": {
     "en": "Choose a conditional rule or ALL for the fallback branch.",
     "zh-CN": "请选择条件规则，或选择 ALL 作为兜底分支。"
+  },
+  "invalid Plan name": {
+    "en": "Enter a valid Plan name.",
+    "zh-CN": "请输入有效的套餐名称。"
   },
   "invalid Rule direction": {
     "en": "Choose Move up or Move down to change rule priority.",
@@ -4415,6 +4655,10 @@
     "en": "multiplex padding",
     "zh-CN": "多路复用填充"
   },
+  "nodes": {
+    "en": "nodes",
+    "zh-CN": "个节点"
+  },
   "not detected": {
     "en": "not detected",
     "zh-CN": "未检测到"
@@ -4466,6 +4710,14 @@
   "path probe is unavailable": {
     "en": "The path probe could not run. Check that both Servers are connected and the destination listener is active.",
     "zh-CN": "路径探测未能执行。请确认两端服务器均已连接，且目标监听器已启动。"
+  },
+  "plan": {
+    "en": "plan",
+    "zh-CN": "个套餐"
+  },
+  "plans": {
+    "en": "plans",
+    "zh-CN": "个套餐"
   },
   "private-key path": {
     "en": "private-key path",
@@ -4539,6 +4791,10 @@
     "en": "Choose an available target or DIRECT / REJECT.",
     "zh-CN": "请选择可用的目标，或选择 DIRECT（直连）/ REJECT（拒绝）。"
   },
+  "select at least one subscription to compensate": {
+    "en": "Select at least one finite subscription to compensate.",
+    "zh-CN": "请至少选择一条有限期订阅进行补偿。"
+  },
   "selected": {
     "en": "selected",
     "zh-CN": "已选择"
@@ -4586,6 +4842,10 @@
   "sing-box version": {
     "en": "sing-box version",
     "zh-CN": "sing-box 版本"
+  },
+  "subscribers": {
+    "en": "subscribers",
+    "zh-CN": "位订阅用户"
   },
   "subscription could not be rendered": {
     "en": "This client profile could not be generated. Ask the administrator to check this user's applied Nodes and subscription rules.",
@@ -4679,6 +4939,14 @@
     "en": "total",
     "zh-CN": "总计"
   },
+  "traffic multiplier must be between 0 and 100": {
+    "en": "Traffic multiplier must be between 0 and 100 (e.g., 0.5, 1, 2).",
+    "zh-CN": "流量倍率须在 0 到 100 之间（例如 0.5、1、2）。"
+  },
+  "traffic multiplier supports at most 2 decimal places": {
+    "en": "Traffic multiplier supports at most 2 decimal places.",
+    "zh-CN": "流量倍率最多支持 2 位小数。"
+  },
   "unauthorized": {
     "en": "Your session expired. Sign in again to continue.",
     "zh-CN": "登录已过期，请重新登录后继续。"
@@ -4714,6 +4982,10 @@
   "user": {
     "en": "user",
     "zh-CN": "用户"
+  },
+  "user is already assigned to this Plan": {
+    "en": "This user is already assigned to this Plan.",
+    "zh-CN": "该用户已分配此套餐。"
   },
   "user manager is unavailable": {
     "en": "User management is unavailable. Check the Master startup logs and reload this page.",

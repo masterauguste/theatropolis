@@ -41,6 +41,8 @@ func (s *Store) SetProxyNodeSubscriptionAddressMode(nodeID string, mode Subscrip
 // access rather than the full master state.
 type SubscriptionProjection struct {
 	User              User
+	Plans             []Plan
+	PlanSubscriptions []PlanSubscription
 	Policy            SubscriptionPolicy
 	ProxyNodes        []ProxyNode
 	AppliedProxyNodes map[string]ProxyNode
@@ -60,6 +62,25 @@ func (s *Store) SubscriptionProjection(userID string) (SubscriptionProjection, b
 	}
 	if projection.Policy.DefaultAction == "" {
 		projection.Policy.DefaultAction = SubscriptionProxy
+	}
+	planIDs := make(map[string]struct{})
+	for _, sub := range s.state.PlanSubscriptions {
+		if sub.UserID != userID {
+			continue
+		}
+		projection.PlanSubscriptions = append(projection.PlanSubscriptions, sub)
+		planIDs[sub.PlanID] = struct{}{}
+	}
+	if len(projection.PlanSubscriptions) > 0 {
+		projection.PlanSubscriptions = cloneState(State{PlanSubscriptions: projection.PlanSubscriptions}).PlanSubscriptions
+	}
+	for _, plan := range s.state.Plans {
+		if _, want := planIDs[plan.ID]; want {
+			projection.Plans = append(projection.Plans, plan)
+		}
+	}
+	if len(projection.Plans) > 0 {
+		projection.Plans = cloneState(State{Plans: projection.Plans}).Plans
 	}
 	for _, node := range s.state.ProxyNodes {
 		if !slices.ContainsFunc(node.Memberships, func(membership Membership) bool { return membership.UserID == userID }) {
@@ -120,14 +141,20 @@ func (s *Store) ResetUserSubscriptionAndCredentials(userID string) (UserSubscrip
 		now := s.now().UTC()
 		for nodeIndex := range state.ProxyNodes {
 			node := &state.ProxyNodes[nodeIndex]
-			if membershipForUser(node, userID) == nil {
-				continue
+			nodeRotated := false
+			for mIndex := range node.Memberships {
+				if node.Memberships[mIndex].UserID != userID {
+					continue
+				}
+				if err := resetSpecificMembershipCredential(state, node, &node.Memberships[mIndex]); err != nil {
+					return err
+				}
+				nodeRotated = true
+				rotated++
 			}
-			if err := resetMembershipCredential(state, node, userID); err != nil {
-				return err
+			if nodeRotated {
+				node.UpdatedAt = now
 			}
-			node.UpdatedAt = now
-			rotated++
 		}
 		return nil
 	})

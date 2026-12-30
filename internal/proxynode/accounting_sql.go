@@ -15,7 +15,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const accountingSchemaVersion = 4
+const accountingSchemaVersion = 5
 
 type accountingDB struct {
 	db               *sql.DB
@@ -105,6 +105,13 @@ func (a *accountingDB) initialize(state *State) error {
 			resets_after INTEGER NOT NULL,
 			updated_at INTEGER NOT NULL
 		) STRICT`,
+		`CREATE TABLE IF NOT EXISTS plan_subscription_usage (
+			subscription_id TEXT PRIMARY KEY,
+			used_bytes TEXT NOT NULL,
+			period_started_at INTEGER NOT NULL,
+			resets_after INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		) STRICT`,
 		`CREATE TABLE IF NOT EXISTS daily_membership_usage (
 			membership_id TEXT NOT NULL REFERENCES membership_usage(membership_id) ON DELETE CASCADE,
 			usage_date TEXT NOT NULL,
@@ -173,7 +180,7 @@ func (a *accountingDB) initialize(state *State) error {
 			return fmt.Errorf("record accounting schema migration: %w", err)
 		}
 		version = accountingSchemaVersion
-	case version == 3:
+	case version == 3, version == 4:
 		if _, err := transaction.Exec(
 			`UPDATE accounting_meta SET value = ? WHERE key = 'schema_version'`,
 			strconv.Itoa(accountingSchemaVersion),
@@ -312,6 +319,21 @@ func ensureAccountingMemberships(transaction *sql.Tx, state *State) error {
 			}
 		}
 	}
+	for _, sub := range state.PlanSubscriptions {
+		if _, err := transaction.Exec(
+			`INSERT INTO plan_subscription_usage(
+				subscription_id, used_bytes, period_started_at, resets_after, updated_at
+			) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(subscription_id) DO NOTHING`,
+			sub.ID,
+			strconv.FormatUint(sub.UsedBytes, 10),
+			sub.QuotaPeriodStartedOn.UTC().Unix(),
+			sub.QuotaResetsAfter.UTC().Unix(),
+			now,
+		); err != nil {
+			return fmt.Errorf("initialize plan subscription accounting: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -343,6 +365,34 @@ func pruneAccountingMemberships(transaction *sql.Tx, state *State) error {
 	for _, id := range retired {
 		if _, err := transaction.Exec(`DELETE FROM membership_usage WHERE membership_id = ?`, id); err != nil {
 			return fmt.Errorf("delete retired membership accounting: %w", err)
+		}
+	}
+
+	liveSubs := make(map[string]struct{}, len(state.PlanSubscriptions))
+	for _, sub := range state.PlanSubscriptions {
+		liveSubs[sub.ID] = struct{}{}
+	}
+	subRows, err := transaction.Query(`SELECT subscription_id FROM plan_subscription_usage`)
+	if err != nil {
+		return fmt.Errorf("list plan subscription accounting rows: %w", err)
+	}
+	var retiredSubs []string
+	for subRows.Next() {
+		var id string
+		if err := subRows.Scan(&id); err != nil {
+			subRows.Close()
+			return fmt.Errorf("decode plan subscription accounting identity: %w", err)
+		}
+		if _, exists := liveSubs[id]; !exists {
+			retiredSubs = append(retiredSubs, id)
+		}
+	}
+	if err := subRows.Close(); err != nil {
+		return fmt.Errorf("close plan subscription accounting identities: %w", err)
+	}
+	for _, id := range retiredSubs {
+		if _, err := transaction.Exec(`DELETE FROM plan_subscription_usage WHERE subscription_id = ?`, id); err != nil {
+			return fmt.Errorf("delete retired plan subscription accounting: %w", err)
 		}
 	}
 	return nil
@@ -416,6 +466,23 @@ func syncAccountingMembershipUsage(transaction *sql.Tx, state *State) error {
 			}
 		}
 	}
+	for _, sub := range state.PlanSubscriptions {
+		if _, err := transaction.Exec(
+			`UPDATE plan_subscription_usage SET
+				used_bytes = ?,
+				period_started_at = ?,
+				resets_after = ?,
+				updated_at = ?
+			 WHERE subscription_id = ?`,
+			strconv.FormatUint(sub.UsedBytes, 10),
+			sub.QuotaPeriodStartedOn.UTC().Unix(),
+			sub.QuotaResetsAfter.UTC().Unix(),
+			now,
+			sub.ID,
+		); err != nil {
+			return fmt.Errorf("synchronize plan subscription accounting: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -477,15 +544,60 @@ func (a *accountingDB) loadIntoState(state *State) error {
 	if err := usageRows.Close(); err != nil {
 		return fmt.Errorf("close membership accounting rows: %w", err)
 	}
+	subUsageRows, err := a.db.Query(
+		`SELECT subscription_id, used_bytes, period_started_at, resets_after FROM plan_subscription_usage`,
+	)
+	if err != nil {
+		return fmt.Errorf("read plan subscription accounting: %w", err)
+	}
+	subUsage := make(map[string]struct {
+		used                 uint64
+		periodStart, resetAt time.Time
+	})
+	for subUsageRows.Next() {
+		var id, usedText string
+		var periodStart, resetAt int64
+		if err := subUsageRows.Scan(&id, &usedText, &periodStart, &resetAt); err != nil {
+			subUsageRows.Close()
+			return fmt.Errorf("decode plan subscription accounting: %w", err)
+		}
+		used, err := strconv.ParseUint(usedText, 10, 64)
+		if err != nil || periodStart <= 0 || resetAt <= 0 {
+			subUsageRows.Close()
+			return fmt.Errorf("%w: invalid plan subscription accounting row", ErrInvalidState)
+		}
+		subUsage[id] = struct {
+			used                 uint64
+			periodStart, resetAt time.Time
+		}{used: used, periodStart: time.Unix(periodStart, 0).UTC(), resetAt: time.Unix(resetAt, 0).UTC()}
+	}
+	if err := subUsageRows.Close(); err != nil {
+		return fmt.Errorf("close plan subscription accounting rows: %w", err)
+	}
+
+	nowUTC := time.Now().UTC()
+	for subIndex := range state.PlanSubscriptions {
+		sub := &state.PlanSubscriptions[subIndex]
+		if row, exists := subUsage[sub.ID]; exists {
+			sub.UsedBytes = row.used
+			sub.QuotaPeriodStartedOn = row.periodStart
+			sub.QuotaResetsAfter = row.resetAt
+		}
+		recomputePlanSubscriptionStatus(state, sub, nowUTC)
+		syncPlanSubscriptionMirrors(state, *sub, time.Time{})
+	}
 	for nodeIndex := range state.ProxyNodes {
 		for membershipIndex := range state.ProxyNodes[nodeIndex].Memberships {
 			membership := &state.ProxyNodes[nodeIndex].Memberships[membershipIndex]
+			if membership.PlanSubscriptionID != "" {
+				continue
+			}
 			if row, exists := usage[membership.ID]; exists {
 				membership.UsedBytes = row.used
 				membership.QuotaPeriodStartedOn = row.periodStart
 				membership.QuotaResetsAfter = row.resetAt
 			}
-			recomputeMembershipStatus(membership, time.Now().UTC())
+			recomputeMembershipStatus(membership, nowUTC)
 		}
 	}
 
@@ -617,6 +729,36 @@ func (a *accountingDB) persistChanges(before, after State, daily *dailyUsageDelt
 		}
 	}
 
+	beforeSubs := make(map[string]PlanSubscription, len(before.PlanSubscriptions))
+	for _, sub := range before.PlanSubscriptions {
+		beforeSubs[sub.ID] = sub
+	}
+	for _, sub := range after.PlanSubscriptions {
+		previous, existed := beforeSubs[sub.ID]
+		if existed && previous.UsedBytes == sub.UsedBytes &&
+			previous.QuotaPeriodStartedOn.Equal(sub.QuotaPeriodStartedOn) &&
+			previous.QuotaResetsAfter.Equal(sub.QuotaResetsAfter) {
+			continue
+		}
+		if _, err := transaction.Exec(
+			`INSERT INTO plan_subscription_usage(
+				subscription_id, used_bytes, period_started_at, resets_after, updated_at
+			) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(subscription_id) DO UPDATE SET
+				used_bytes = excluded.used_bytes,
+				period_started_at = excluded.period_started_at,
+				resets_after = excluded.resets_after,
+				updated_at = excluded.updated_at`,
+			sub.ID,
+			strconv.FormatUint(sub.UsedBytes, 10),
+			sub.QuotaPeriodStartedOn.UTC().Unix(),
+			sub.QuotaResetsAfter.UTC().Unix(),
+			now,
+		); err != nil {
+			return fmt.Errorf("update plan subscription accounting: %w", err)
+		}
+	}
+
 	if !reflect.DeepEqual(before.TrafficObservations, after.TrafficObservations) {
 		if _, err := transaction.Exec(`DELETE FROM legacy_observations`); err != nil {
 			return fmt.Errorf("replace legacy observations: %w", err)
@@ -706,6 +848,18 @@ func persistDailyUsage(transaction *sql.Tx, daily *dailyUsageDelta, updatedAt in
 		}
 	}
 	return nil
+}
+
+func recomputePlanSubscriptionStatus(state *State, sub *PlanSubscription, now time.Time) {
+	sub.DisabledReason = MembershipEnabled
+	if !sub.SubscriptionEndsAfter.IsZero() && !now.UTC().Before(sub.SubscriptionEndsAfter) {
+		sub.DisabledReason = MembershipExpired
+		return
+	}
+	plan := planByID(state, sub.PlanID)
+	if plan != nil && plan.MonthlyQuotaBytes > 0 && sub.UsedBytes >= plan.MonthlyQuotaBytes {
+		sub.DisabledReason = MembershipQuotaReached
+	}
 }
 
 func recomputeMembershipStatus(membership *Membership, now time.Time) {

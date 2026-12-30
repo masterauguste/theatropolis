@@ -107,6 +107,10 @@ type membershipPlanView struct {
 type nodeUserAccessView struct {
 	UserID                string
 	MembershipID          string
+	PlanSubscriptionID    string
+	PlanID                string
+	PlanName              string
+	MultiplierLabel       string
 	Name                  string
 	Initial               string
 	URL                   string
@@ -237,6 +241,7 @@ type endUserListView struct {
 	Name          string
 	URL           string
 	Memberships   int
+	PlanCount     int
 	LoginUsername string
 	LoginStatus   string
 	LoginClass    string
@@ -246,6 +251,9 @@ type endUserDetailView struct {
 	ID              string
 	Name            string
 	ProxyNodeCount  int
+	PlanCount       int
+	AssignedPlans   []userPlanSubscriptionView
+	AvailablePlans  []planOptionView
 	AssignedAccess  []userProxyAccessView
 	AvailableAccess []userProxyOptionView
 	DefaultPlan     membershipPlanView
@@ -1300,6 +1308,10 @@ func (h *Handler) endUsersPage(response http.ResponseWriter, request *http.Reque
 			counts[membership.UserID]++
 		}
 	}
+	planCounts := make(map[string]int)
+	for _, sub := range state.PlanSubscriptions {
+		planCounts[sub.UserID]++
+	}
 	views := make([]endUserListView, 0, len(state.Users))
 	query := norm.NFC.String(strings.TrimSpace(request.URL.Query().Get("q")))
 	folder := cases.Fold()
@@ -1308,7 +1320,7 @@ func (h *Handler) endUsersPage(response http.ResponseWriter, request *http.Reque
 		if proxynode.IsSystemAdministrator(user) {
 			continue
 		}
-		view := endUserListView{ID: user.ID, Name: user.Name, URL: "/users/" + url.PathEscape(user.ID), Memberships: counts[user.ID], LoginStatus: "Not registered", LoginClass: "disabled"}
+		view := endUserListView{ID: user.ID, Name: user.Name, URL: "/users/" + url.PathEscape(user.ID), Memberships: counts[user.ID], PlanCount: planCounts[user.ID], LoginStatus: "Not registered", LoginClass: "disabled"}
 		if h.endUserAccess != nil {
 			status := h.endUserAccess.Status(user.ID)
 			view.LoginUsername = status.LoginUsername
@@ -1371,7 +1383,7 @@ func (h *Handler) endUserPage(response http.ResponseWriter, request *http.Reques
 		return
 	}
 	state := h.proxyNodes.Snapshot()
-	detail := &endUserDetailView{ID: user.ID, Name: user.Name, ProxyNodeCount: len(state.ProxyNodes), DefaultPlan: defaultMembershipPlanView()}
+	detail := &endUserDetailView{ID: user.ID, Name: user.Name, ProxyNodeCount: len(state.ProxyNodes), PlanCount: len(state.Plans), DefaultPlan: defaultMembershipPlanView()}
 	daily, err := h.proxyNodes.UserDailyUsage(user.ID, 30)
 	if err != nil {
 		h.logger.Error("read user daily traffic", "user_id", user.ID, "error", err)
@@ -1432,6 +1444,7 @@ func (h *Handler) endUserPage(response http.ResponseWriter, request *http.Reques
 	sort.Slice(detail.AvailableAccess, func(left, right int) bool {
 		return strings.ToLower(detail.AvailableAccess[left].ProxyName) < strings.ToLower(detail.AvailableAccess[right].ProxyName)
 	})
+	h.attachUserPlans(detail, user, state)
 	h.render(response, http.StatusOK, "user.html", pageData{
 		Title: user.Name, ActiveNav: "users", CSRFToken: session.CSRFToken, EndUser: detail,
 	})
@@ -1678,7 +1691,12 @@ func (h *Handler) compensateProxyNodeSubscriptions(response http.ResponseWriter,
 	membershipIDs := slices.DeleteFunc(slices.Clone(form["membership_ids"]), func(id string) bool {
 		return strings.TrimSpace(id) == ""
 	})
-	if _, err := h.proxyNodes.ExtendProxyNodeSubscriptions(nodeID, membershipIDs, value, unit); err != nil {
+	if len(membershipIDs) > 0 && strings.HasPrefix(strings.TrimSpace(membershipIDs[0]), "usp_") {
+		if _, err := h.proxyNodes.CompensateProxyNodePlanSubscriptions(nodeID, membershipIDs, value, unit); err != nil {
+			handleProxyMutationError(response, err)
+			return
+		}
+	} else if _, err := h.proxyNodes.ExtendProxyNodeSubscriptions(nodeID, membershipIDs, value, unit); err != nil {
 		handleProxyMutationError(response, err)
 		return
 	}
@@ -2512,38 +2530,63 @@ func nodeInitial(name string) string {
 
 func (h *Handler) attachProxyNodeUsers(detail *proxyNodeDetailView, node proxynode.ProxyNode, users []proxynode.User) {
 	detail.EndUserCount = 0
+	userByID := make(map[string]proxynode.User, len(users))
 	for _, user := range users {
+		userByID[user.ID] = user
 		if !proxynode.IsSystemAdministrator(user) {
 			detail.EndUserCount++
 		}
 	}
+	state := h.proxyNodes.Snapshot()
+	planByID := make(map[string]proxynode.Plan, len(state.Plans))
+	for _, plan := range state.Plans {
+		planByID[plan.ID] = plan
+	}
+	subByID := make(map[string]proxynode.PlanSubscription, len(state.PlanSubscriptions))
+	for _, sub := range state.PlanSubscriptions {
+		subByID[sub.ID] = sub
+	}
 	compensationStart, _ := parseBillingDateTimeLocal(detail.CompensationStart)
 	compensationEnd, _ := parseBillingDateTimeLocal(detail.CompensationEnd)
-	assigned := make(map[string]proxynode.Membership, len(node.Memberships))
+	assignedUsers := make(map[string]struct{}, len(node.Memberships))
 	for _, membership := range node.Memberships {
-		assigned[membership.UserID] = membership
+		assignedUsers[membership.UserID] = struct{}{}
+		user, exists := userByID[membership.UserID]
+		if !exists {
+			continue
+		}
 		if !membership.SubscriptionEndsAfter.IsZero() {
 			detail.FiniteMemberCount++
-		}
-	}
-	for _, user := range users {
-		membership, exists := assigned[user.ID]
-		if !exists {
-			if !proxynode.IsSystemAdministrator(user) {
-				detail.AvailableUsers = append(detail.AvailableUsers, nodeUserOptionView{UserID: user.ID, Label: user.Name})
-			}
-			continue
 		}
 		system := proxynode.IsSystemAdministrator(user)
 		access := nodeUserAccessView{
 			UserID: user.ID, Name: user.Name, Initial: nodeInitial(user.Name), URL: "/users/" + url.PathEscape(user.ID),
 			Plan: membershipPlanViewFor(membership), System: system,
 		}
+		if membership.PlanSubscriptionID != "" {
+			access.PlanSubscriptionID = membership.PlanSubscriptionID
+			if sub, ok := subByID[membership.PlanSubscriptionID]; ok {
+				access.PlanID = sub.PlanID
+				if plan, hasPlan := planByID[sub.PlanID]; hasPlan {
+					access.PlanName = plan.Name
+					for _, pn := range plan.Nodes {
+						if pn.ProxyNodeID == node.ID {
+							access.MultiplierLabel = proxynode.FormatTrafficMultiplier(pn.TrafficMultiplierMilli)
+							break
+						}
+					}
+				}
+			}
+		}
 		if system {
 			access.URL = "/subscriptions/admin"
 		}
 		if !membership.SubscriptionEndsAfter.IsZero() {
-			access.MembershipID = membership.ID
+			if membership.PlanSubscriptionID != "" {
+				access.MembershipID = membership.PlanSubscriptionID
+			} else {
+				access.MembershipID = membership.ID
+			}
 			access.SubscriptionStartedAt = membership.SubscriptionStartedAt.In(proxynode.BillingLocation()).Format(time.RFC3339)
 			access.SubscriptionEndsAfter = membership.SubscriptionEndsAfter.In(proxynode.BillingLocation()).Format(time.RFC3339)
 			access.CompensationSelected = membership.SubscriptionStartedAt.Before(compensationEnd) &&
@@ -2554,7 +2597,15 @@ func (h *Handler) attachProxyNodeUsers(detail *proxyNodeDetailView, node proxyno
 		}
 		detail.UserAccess = append(detail.UserAccess, access)
 	}
+	for _, user := range users {
+		if _, exists := assignedUsers[user.ID]; !exists && !proxynode.IsSystemAdministrator(user) {
+			detail.AvailableUsers = append(detail.AvailableUsers, nodeUserOptionView{UserID: user.ID, Label: user.Name})
+		}
+	}
 	sort.Slice(detail.UserAccess, func(left, right int) bool {
+		if strings.EqualFold(detail.UserAccess[left].Name, detail.UserAccess[right].Name) {
+			return strings.ToLower(detail.UserAccess[left].PlanName) < strings.ToLower(detail.UserAccess[right].PlanName)
+		}
 		return strings.ToLower(detail.UserAccess[left].Name) < strings.ToLower(detail.UserAccess[right].Name)
 	})
 	sort.Slice(detail.AvailableUsers, func(left, right int) bool {

@@ -206,6 +206,15 @@ func Open(path string, build BuildInfo) (*Store, error) {
 	if stored.SchemaVersion == 21 {
 		stored.SchemaVersion = 22
 	}
+	if stored.SchemaVersion == 22 {
+		if migrateSchemaV22(&stored.Data) {
+			if stored.Data.UserRevision == ^uint64(0) {
+				return nil, fmt.Errorf("%w: user revision is exhausted", ErrInvalidState)
+			}
+			stored.Data.UserRevision++
+		}
+		stored.SchemaVersion = 23
+	}
 	if stored.SchemaVersion != SchemaVersion {
 		return nil, fmt.Errorf("%w: unsupported schema version %d", ErrInvalidState, stored.SchemaVersion)
 	}
@@ -543,6 +552,9 @@ func (s *Store) DeleteUser(id string) error {
 			return ErrNotFound
 		}
 		state.Users = append(state.Users[:index], state.Users[index+1:]...)
+		state.PlanSubscriptions = slices.DeleteFunc(state.PlanSubscriptions, func(sub PlanSubscription) bool {
+			return sub.UserID == id
+		})
 		for nodeIndex := range state.ProxyNodes {
 			node := &state.ProxyNodes[nodeIndex]
 			node.Memberships = slices.DeleteFunc(node.Memberships, func(membership Membership) bool {
@@ -639,6 +651,17 @@ func (s *Store) DeleteProxyNode(id string) error {
 			return ErrNotFound
 		}
 		state.ProxyNodes = append(state.ProxyNodes[:index], state.ProxyNodes[index+1:]...)
+		now := s.now().UTC()
+		for planIndex := range state.Plans {
+			plan := &state.Plans[planIndex]
+			before := len(plan.Nodes)
+			plan.Nodes = slices.DeleteFunc(plan.Nodes, func(pn PlanNode) bool {
+				return pn.ProxyNodeID == id
+			})
+			if len(plan.Nodes) != before {
+				plan.UpdatedAt = now
+			}
+		}
 		state.UserRevision++
 		return nil
 	})
@@ -840,14 +863,20 @@ func (s *Store) ResetUserCredentials(userID string) (int, error) {
 		now := s.now().UTC()
 		for nodeIndex := range state.ProxyNodes {
 			node := &state.ProxyNodes[nodeIndex]
-			if membershipForUser(node, userID) == nil {
-				continue
+			nodeRotated := false
+			for mIndex := range node.Memberships {
+				if node.Memberships[mIndex].UserID != userID {
+					continue
+				}
+				if err := resetSpecificMembershipCredential(state, node, &node.Memberships[mIndex]); err != nil {
+					return err
+				}
+				nodeRotated = true
+				rotated++
 			}
-			if err := resetMembershipCredential(state, node, userID); err != nil {
-				return err
+			if nodeRotated {
+				node.UpdatedAt = now
 			}
-			node.UpdatedAt = now
-			rotated++
 		}
 		return nil
 	})
@@ -859,6 +888,10 @@ func resetMembershipCredential(state *State, node *ProxyNode, userID string) err
 	if membership == nil {
 		return ErrNotFound
 	}
+	return resetSpecificMembershipCredential(state, node, membership)
+}
+
+func resetSpecificMembershipCredential(state *State, node *ProxyNode, membership *Membership) error {
 	activeEndpoint := node.Entrance.Endpoint
 	if appliedEndpoint, exists := appliedEntranceEndpoint(*state, node.ID); exists {
 		activeEndpoint = appliedEndpoint

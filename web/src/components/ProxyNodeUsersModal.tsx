@@ -4,12 +4,6 @@ import { ApiError } from "../api/client";
 import type { NodeUserAccessView, ProxyNodeDetailView } from "../api/types";
 import { ConfirmButton } from "./ConfirmButton";
 import { LocalTime } from "./LocalTime";
-import {
-  MembershipPlanFields,
-  planDraftToFields,
-  planToDraft,
-  type MembershipPlanDraft,
-} from "./MembershipPlanFields";
 import { Modal } from "./Modal";
 import { SelectBox } from "./SelectBox";
 import { useApp } from "../context/AppContext";
@@ -26,6 +20,10 @@ function parseUTC8Input(val: string): number {
   return Date.parse(`${val}${val.length === 16 ? ":00" : ""}+08:00`);
 }
 
+function userAccessKey(u: NodeUserAccessView): string {
+  return `${u.PlanSubscriptionID || "direct"}-${u.UserID}`;
+}
+
 export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
   open,
   node,
@@ -37,8 +35,6 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
   const [subModal, setSubModal] = useState<
     | { kind: "roster" }
     | { kind: "user"; user: NodeUserAccessView }
-    | { kind: "reset-cred"; user: NodeUserAccessView }
-    | { kind: "grant" }
     | { kind: "compensate" }
   >({ kind: "roster" });
 
@@ -46,14 +42,9 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
   const [modalError, setModalError] = useState("");
   const [busy, setBusy] = useState("");
 
-  // Per-user plan/extend draft
-  const [planDraft, setPlanDraft] = useState<MembershipPlanDraft>(planToDraft());
+  // Per-subscription extend draft
   const [extendValue, setExtendValue] = useState("1");
   const [extendUnit, setExtendUnit] = useState("months");
-
-  // Grant modal state
-  const [grantUserId, setGrantUserId] = useState("");
-  const [grantPlan, setGrantPlan] = useState<MembershipPlanDraft>(planToDraft(node.DefaultPlan));
 
   // Compensation modal state
   const [compStart, setCompStart] = useState(node.CompensationStart || "");
@@ -71,10 +62,10 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
       return;
     }
     if (subModal.kind === "user") {
-      const refreshed = (node.UserAccess || []).find((u) => u.UserID === subModal.user.UserID);
+      const targetKey = userAccessKey(subModal.user);
+      const refreshed = (node.UserAccess || []).find((u) => userAccessKey(u) === targetKey);
       if (refreshed) {
         setSubModal({ kind: "user", user: refreshed });
-        setPlanDraft(planToDraft(refreshed.Plan));
       } else {
         setSubModal({ kind: "roster" });
       }
@@ -85,7 +76,7 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
   const filteredUsers = useMemo(() => {
     const q = rosterSearch.trim().toLocaleLowerCase();
     if (!q) return users;
-    return users.filter((u) => u.Name.toLocaleLowerCase().includes(q));
+    return users.filter((u) => `${u.Name} ${u.PlanName || ""}`.toLocaleLowerCase().includes(q));
   }, [users, rosterSearch]);
 
   const finiteCandidates = useMemo(() => users.filter((u) => Boolean(u.MembershipID)), [users]);
@@ -143,63 +134,14 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
 
   if (!open) return null;
 
-  // Nested sub-modals return cleanly to roster on close!
-  if (subModal.kind === "reset-cred") {
-    const targetUser = subModal.user;
-    return (
-      <Modal
-        open
-        onClose={() => setSubModal({ kind: "user", user: targetUser })}
-        eyebrow={`${node.Name} · ${t("User access")}`}
-        title={t("Reset %s credential?").replace("%s", targetUser.Name)}
-        size="compact"
-        footer={
-          <>
-            <button
-              type="button"
-              className="button button--secondary"
-              onClick={() => setSubModal({ kind: "user", user: targetUser })}
-            >
-              {t("Cancel")}
-            </button>
-            <button
-              type="button"
-              className="button button--danger"
-              disabled={Boolean(busy)}
-              onClick={() =>
-                void runAction(
-                  "reset-cred",
-                  `/proxy-nodes/${encodeURIComponent(node.ID)}/users/${encodeURIComponent(targetUser.UserID)}/credential-reset`,
-                  { return_to: "node", confirm_reset: "yes" },
-                  () => setSubModal({ kind: "user", user: targetUser }),
-                )
-              }
-            >
-              {t("Reset credential")}
-            </button>
-          </>
-        }
-      >
-        <div className="modal__body">
-          {modalError && <div className="notice notice--error">{modalError}</div>}
-          <p>
-            {t("The current %s credential will stop working immediately. Other Node credentials and subscription links will not change.").replace(
-              "%s",
-              node.Name,
-            )}
-          </p>
-        </div>
-      </Modal>
-    );
-  }
-
   if (subModal.kind === "user") {
     const u = subModal.user;
+    const subID = u.PlanSubscriptionID || "";
     return (
       <Modal
         open
         onClose={() => setSubModal({ kind: "roster" })}
-        eyebrow={`${node.Name} · ${t("User access")}`}
+        eyebrow={`${node.Name} · ${u.PlanName || t("User access")}`}
         title={u.Name}
         className="user-access-dialog"
         footer={
@@ -208,17 +150,22 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
               {u.System ? t("Open My Subscription") : t("Open User")}
             </Link>
             {!u.System && (
+              <Link className="button button--secondary" to="/plans" onClick={onClose}>
+                {t("Manage in Plans")}
+              </Link>
+            )}
+            {!u.System && subID && (
               <ConfirmButton
-                label={t("Revoke access")}
-                confirmLabel={t("Confirm revoke")}
+                label={t("Remove plan")}
+                confirmLabel={t("Confirm remove")}
                 className="button button--danger"
                 confirmClassName="button button--danger"
                 disabled={Boolean(busy)}
                 onConfirm={() =>
                   void runAction(
-                    "remove-user",
-                    `/proxy-nodes/${encodeURIComponent(node.ID)}/users/${encodeURIComponent(u.UserID)}/remove`,
-                    {},
+                    "remove-plan",
+                    `/plan-subscriptions/${encodeURIComponent(subID)}/remove`,
+                    { return_to: "plans" },
                     () => setSubModal({ kind: "roster" }),
                   )
                 }
@@ -233,9 +180,18 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
         <div className="modal__body stack">
           {modalError && <div className="notice notice--error">{modalError}</div>}
           <dl className="membership-facts">
+            {u.PlanName && (
+              <div>
+                <dt>{t("Plans")}</dt>
+                <dd>
+                  {u.PlanName}
+                  {u.MultiplierLabel ? ` (${u.MultiplierLabel})` : ""}
+                </dd>
+              </div>
+            )}
             {!u.System && (
               <div>
-                <dt>{t("Traffic used")}</dt>
+                <dt>{t("Shared traffic used")}</dt>
                 <dd>{u.Plan.UsageLabel}</dd>
               </div>
             )}
@@ -263,177 +219,85 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
             </div>
           </dl>
 
-          {!u.System && (
-            <>
-              <form
-                className="stack membership-plan-editor"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void runAction(
-                    "save-plan",
-                    `/proxy-nodes/${encodeURIComponent(node.ID)}/users/${encodeURIComponent(u.UserID)}/plan`,
-                    planDraftToFields(planDraft),
-                  );
-                }}
-                noValidate
-              >
-                <MembershipPlanFields value={planDraft} onChange={setPlanDraft} />
-                <button type="submit" className="button button--primary" disabled={Boolean(busy)}>
-                  {t("Save allowance")}
+          {!u.System && subID && (
+            <section className="membership-maintenance">
+              <h3>{t("Access maintenance")}</h3>
+              {u.Plan.CanExtend && (
+                <form
+                  className="membership-extension"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void runAction(
+                      "extend",
+                      `/plan-subscriptions/${encodeURIComponent(subID)}/extend`,
+                      { return_to: "plans", extension_value: extendValue, extension_unit: extendUnit },
+                    );
+                  }}
+                  noValidate
+                >
+                  <label className="field">
+                    <span>{t("Extend by")}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={52560000}
+                      value={extendValue}
+                      onChange={(e) => setExtendValue(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="field">
+                    <span>{t("Unit")}</span>
+                    <SelectBox
+                      searchable={false}
+                      value={extendUnit}
+                      onChange={setExtendUnit}
+                      options={[
+                        { value: "minutes", label: t("Minutes") },
+                        { value: "hours", label: t("Hours") },
+                        { value: "days", label: t("Days") },
+                        { value: "months", label: t("Calendar months") },
+                      ]}
+                    />
+                  </label>
+                  <button type="submit" className="button button--secondary" disabled={Boolean(busy)}>
+                    {t("Extend subscription")}
+                  </button>
+                </form>
+              )}
+              <div className="membership-maintenance__actions">
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  disabled={Boolean(busy)}
+                  onClick={() =>
+                    void runAction(
+                      "reset-traffic",
+                      `/plan-subscriptions/${encodeURIComponent(subID)}/traffic-reset`,
+                      { return_to: "plans" },
+                    )
+                  }
+                >
+                  {t("Reset traffic")}
                 </button>
-              </form>
-
-              <section className="membership-maintenance">
-                <h3>{t("Access Maintenance")}</h3>
-                {u.Plan.CanExtend && (
-                  <form
-                    className="membership-extension"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void runAction(
-                        "extend",
-                        `/proxy-nodes/${encodeURIComponent(node.ID)}/users/${encodeURIComponent(u.UserID)}/subscription-extend`,
-                        { return_to: "node", extension_value: extendValue, extension_unit: extendUnit },
-                      );
-                    }}
-                    noValidate
-                  >
-                    <label className="field">
-                      <span>{t("Extend By")}</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={52560000}
-                        value={extendValue}
-                        onChange={(e) => setExtendValue(e.target.value)}
-                        required
-                      />
-                    </label>
-                    <label className="field">
-                      <span>{t("Unit")}</span>
-                      <SelectBox
-                        searchable={false}
-                        value={extendUnit}
-                        onChange={setExtendUnit}
-                        options={[
-                          { value: "minutes", label: t("Minutes") },
-                          { value: "hours", label: t("Hours") },
-                          { value: "days", label: t("Days") },
-                          { value: "months", label: t("Calendar Months") },
-                        ]}
-                      />
-                    </label>
-                    <button type="submit" className="button button--secondary" disabled={Boolean(busy)}>
-                      {t("Extend subscription")}
-                    </button>
-                  </form>
-                )}
-                <div className="membership-maintenance__actions">
-                  <button
-                    type="button"
-                    className="button button--secondary"
-                    disabled={Boolean(busy)}
-                    onClick={() =>
-                      void runAction(
-                        "reset-traffic",
-                        `/proxy-nodes/${encodeURIComponent(node.ID)}/users/${encodeURIComponent(u.UserID)}/traffic-reset`,
-                        { return_to: "node" },
-                      )
-                    }
-                  >
-                    {t("Reset Traffic")}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button--danger"
-                    onClick={() => setSubModal({ kind: "reset-cred", user: u })}
-                  >
-                    {t("Reset Credential")}
-                  </button>
-                </div>
-              </section>
-            </>
+                <ConfirmButton
+                  label={t("Reset plan credentials")}
+                  confirmLabel={t("Confirm reset")}
+                  className="button button--danger"
+                  confirmClassName="button button--danger"
+                  disabled={Boolean(busy)}
+                  onConfirm={() =>
+                    void runAction(
+                      "reset-plan-creds",
+                      `/plan-subscriptions/${encodeURIComponent(subID)}/credential-reset`,
+                      { return_to: "plans" },
+                    )
+                  }
+                />
+              </div>
+            </section>
           )}
         </div>
-      </Modal>
-    );
-  }
-
-  if (subModal.kind === "grant") {
-    const avail = node.AvailableUsers || [];
-    return (
-      <Modal
-        open
-        onClose={() => setSubModal({ kind: "roster" })}
-        eyebrow={`${node.Name} · ${t("User access")}`}
-        title={t("Add user")}
-        className="grant-access-dialog"
-      >
-        {avail.length > 0 ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!grantUserId) return;
-              void runAction(
-                "grant-user",
-                `/proxy-nodes/${encodeURIComponent(node.ID)}/users`,
-                { user_id: grantUserId, ...planDraftToFields(grantPlan) },
-                () => setSubModal({ kind: "roster" }),
-              );
-            }}
-            noValidate
-          >
-            <div className="modal__body stack">
-              {modalError && <div className="notice notice--error">{modalError}</div>}
-              <label className="field">
-                <span>{t("End user")}</span>
-                <SelectBox
-                  value={grantUserId}
-                  onChange={setGrantUserId}
-                  placeholder={t("Search users")}
-                  options={[
-                    { value: "", label: t("Search users"), disabled: true },
-                    ...avail.map((u) => ({ value: u.UserID, label: u.Label })),
-                  ]}
-                />
-              </label>
-              <MembershipPlanFields value={grantPlan} onChange={setGrantPlan} />
-            </div>
-            <footer className="modal__footer">
-              <button
-                type="button"
-                className="button button--secondary"
-                onClick={() => setSubModal({ kind: "roster" })}
-              >
-                {t("Cancel")}
-              </button>
-              <button
-                type="submit"
-                className="button button--primary"
-                disabled={!grantUserId || Boolean(busy)}
-              >
-                {t("Grant access")}
-              </button>
-            </footer>
-          </form>
-        ) : (
-          <>
-            <div className="modal__body">
-              <div className="panel__empty">
-                <strong>{t("No users available.")}</strong>
-              </div>
-            </div>
-            <footer className="modal__footer">
-              <button
-                type="button"
-                className="button button--secondary"
-                onClick={() => setSubModal({ kind: "roster" })}
-              >
-                {t("Close")}
-              </button>
-            </footer>
-          </>
-        )}
       </Modal>
     );
   }
@@ -443,7 +307,9 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
       .filter(([, checked]) => checked)
       .map(([id]) => id);
     const q = compSearch.trim().toLocaleLowerCase();
-    const visibleCandidates = finiteCandidates.filter((c) => !q || c.Name.toLocaleLowerCase().includes(q));
+    const visibleCandidates = finiteCandidates.filter(
+      (c) => !q || `${c.Name} ${c.PlanName || ""}`.toLocaleLowerCase().includes(q),
+    );
 
     return (
       <Modal
@@ -556,7 +422,10 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
                         }
                       />
                       <span>
-                        <strong>{cand.Name}</strong>
+                        <strong>
+                          {cand.Name}
+                          {cand.PlanName ? ` · ${cand.PlanName}` : ""}
+                        </strong>
                         <small>
                           {cand.Plan.StatusLabel} ·{" "}
                           {cand.Plan.ExpirationAt ? (
@@ -606,24 +475,9 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
               {t("Compensate")}
             </button>
           )}
-          {node.EndUserCount > 0 ? (
-            <button
-              type="button"
-              className="button button--primary"
-              onClick={() => {
-                setGrantUserId("");
-                setGrantPlan(planToDraft(node.DefaultPlan));
-                setModalError("");
-                setSubModal({ kind: "grant" });
-              }}
-            >
-              {t("Add user")}
-            </button>
-          ) : (
-            <Link className="button button--primary" to="/users" onClick={onClose}>
-              {t("Add user")}
-            </Link>
-          )}
+          <Link className="button button--primary" to="/plans" onClick={onClose}>
+            {t("Manage in Plans")}
+          </Link>
           <button type="button" className="button button--secondary" onClick={onClose}>
             {t("Close")}
           </button>
@@ -633,7 +487,10 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
       <div className="modal__body proxy-node-users-dialog__body">
         <section className="panel proxy-node-user-module">
           <div className="panel__header">
-            <h3>{t("Access roster")}</h3>
+            <div>
+              <h3>{t("Access roster")}</h3>
+              <p className="form-help">{t("Access to Proxy Nodes is managed through Plans.")}</p>
+            </div>
           </div>
           {users.length > 0 ? (
             <>
@@ -665,11 +522,10 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
                 <div className="proxy-node-user-grid">
                   {filteredUsers.map((u) => (
                     <button
-                      key={u.UserID}
+                      key={userAccessKey(u)}
                       type="button"
                       className={`proxy-node-user-card ${u.System ? "proxy-node-user-card--system" : ""}`}
                       onClick={() => {
-                        setPlanDraft(planToDraft(u.Plan));
                         setExtendValue("1");
                         setExtendUnit("months");
                         setModalError("");
@@ -680,11 +536,19 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
                         {u.Initial}
                       </span>
                       <span className="proxy-node-user-card__copy">
-                        <strong>{u.Name}</strong>
+                        <strong>
+                          {u.Name}
+                          {u.MultiplierLabel ? (
+                            <>
+                              {" "}
+                              <span className="multiplier-badge">{u.MultiplierLabel}</span>
+                            </>
+                          ) : null}
+                        </strong>
                         <small>
                           {u.System
                             ? t("System Access · Unlimited")
-                            : `${t("Used")} ${u.Plan.UsageLabel} · ${u.Plan.QuotaLabel}`}
+                            : `${u.PlanName ? `${u.PlanName} · ` : ""}${t("Used")} ${u.Plan.UsageLabel} / ${u.Plan.QuotaLabel}`}
                         </small>
                       </span>
                       <span
@@ -707,24 +571,9 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
           ) : (
             <div className="panel__empty panel__empty--action">
               <strong>{t("No users assigned")}</strong>
-              {node.EndUserCount > 0 ? (
-                <button
-                  type="button"
-                  className="button button--primary"
-                  onClick={() => {
-                    setGrantUserId("");
-                    setGrantPlan(planToDraft(node.DefaultPlan));
-                    setModalError("");
-                    setSubModal({ kind: "grant" });
-                  }}
-                >
-                  {t("Add user")}
-                </button>
-              ) : (
-                <Link className="button button--primary" to="/users" onClick={onClose}>
-                  {t("Create user")}
-                </Link>
-              )}
+              <Link className="button button--primary" to="/plans" onClick={onClose}>
+                {t("Manage in Plans")}
+              </Link>
             </div>
           )}
         </section>

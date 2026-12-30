@@ -250,6 +250,11 @@ type pageData struct {
 	PoolFormJSON                    string
 	ProxyNodes                      []proxyNodeListView
 	ProxyNode                       *proxyNodeDetailView
+	Plans                           []planView
+	PlanNodeOptions                 []planNodeOptionView
+	PlanUserOptions                 []nodeUserOptionView
+	PlanCompensationStart           string
+	PlanCompensationEnd             string
 	EndUsers                        []endUserListView
 	UserSearch                      string
 	UserTotal                       int
@@ -549,6 +554,17 @@ func (h *Handler) routes() {
 	h.mux.HandleFunc("POST /proxy-nodes/{proxy_id}/links/{link_id}/fallback", h.updateProxyLinkFallback)
 	h.mux.HandleFunc("POST /proxy-nodes/{proxy_id}/links/{link_id}/move", h.moveProxyLink)
 	h.mux.HandleFunc("POST /proxy-nodes/{proxy_id}/hops/{hop_id}/final", h.updateProxyFinal)
+	h.mux.HandleFunc("GET /plans", h.spaPage(h.plansPage))
+	h.mux.HandleFunc("POST /plans", h.createPlan)
+	h.mux.HandleFunc("POST /plans/{plan_id}/update", h.updatePlan)
+	h.mux.HandleFunc("POST /plans/{plan_id}/delete", h.deletePlan)
+	h.mux.HandleFunc("POST /plans/{plan_id}/assign", h.assignPlanToUser)
+	h.mux.HandleFunc("POST /plans/{plan_id}/compensate", h.compensatePlanSubscriptions)
+	h.mux.HandleFunc("POST /plan-subscriptions/{subscription_id}/remove", h.removePlanSubscription)
+	h.mux.HandleFunc("POST /plan-subscriptions/{subscription_id}/extend", h.extendPlanSubscription)
+	h.mux.HandleFunc("POST /plan-subscriptions/{subscription_id}/expiry", h.updatePlanSubscriptionExpiry)
+	h.mux.HandleFunc("POST /plan-subscriptions/{subscription_id}/traffic-reset", h.resetPlanSubscriptionTraffic)
+	h.mux.HandleFunc("POST /plan-subscriptions/{subscription_id}/credential-reset", h.resetPlanSubscriptionCredentials)
 	h.mux.HandleFunc("GET /users", h.spaPage(h.endUsersPage))
 	h.mux.HandleFunc("POST /users", h.createEndUser)
 	h.mux.HandleFunc("GET /users/{user_id}", h.spaPage(h.endUserPage))

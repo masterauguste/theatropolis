@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 
 interface AppLayoutProps {
-  activeNav: "servers" | "proxy-nodes" | "users" | "subscriptions" | "pool" | "settings" | "";
+  activeNav: "servers" | "proxy-nodes" | "plans" | "users" | "subscriptions" | "pool" | "settings" | "";
   width?: "default" | "narrow" | "wide";
   children: React.ReactNode;
 }
@@ -75,6 +75,13 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ activeNav, width = "defaul
                 <path d="M7.2 12h3.3c2.5 0 2.5-5.5 6.3-5.5M10.5 12c2.5 0 2.5 5.5 6.3 5.5" />
               </svg>
               <span>{t("Proxy Nodes")}</span>
+            </Link>
+            <Link to="/plans" className={activeNav === "plans" ? "is-active" : undefined} aria-current={activeNav === "plans" ? "page" : undefined}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3.5" y="4.5" width="17" height="15" rx="2.2" />
+                <path d="M3.5 9.5h17M8 14h4M15.5 14h1" />
+              </svg>
+              <span>{t("Plans")}</span>
             </Link>
             <Link to="/users" className={activeNav === "users" ? "is-active" : undefined} aria-current={activeNav === "users" ? "page" : undefined}>
               <svg viewBox="0 0 24 24" aria-hidden="true">

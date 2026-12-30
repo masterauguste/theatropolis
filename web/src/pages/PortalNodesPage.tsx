@@ -18,8 +18,8 @@ export const PortalNodesPage: React.FC = () => {
     const q = query.trim().toLocaleLowerCase();
     if (!q) return nodes;
     return nodes.filter((node) =>
-      [node.Name, node.Protocol, node.EntranceAgent, ...(node.Addresses || []), node.ServerName]
-        .filter(Boolean)
+      [node.Name, node.PlanName, node.Protocol, node.EntranceAgent, ...(node.Addresses || []), node.ServerName]
+        .filter((value): value is string => Boolean(value))
         .some((value) => value.toLocaleLowerCase().includes(q)),
     );
   }, [nodes, query]);
@@ -82,17 +82,29 @@ export const PortalNodesPage: React.FC = () => {
                 ) : (
                   <div className="portal-node-detail-list">
                     {filteredNodes.map((node) => (
-                      <section key={node.ID || node.Name} className="panel portal-node-detail-card">
+                      <section
+                        key={`${node.PlanSubscriptionID || "direct"}-${node.ID || node.Name}`}
+                        className="panel portal-node-detail-card"
+                      >
                         <header className="portal-node-detail-card__header">
                           <span className={`node-role-chip__mark node-role-chip__mark--${node.Tone}`} aria-hidden="true">
                             {node.Initial}
                           </span>
                           <div className="portal-node-detail-card__title">
-                            <h2>{node.Name}</h2>
+                            <h2>
+                              {node.Name}
+                              {node.MultiplierLabel && (
+                                <>
+                                  {" "}
+                                  <span className="multiplier-badge">{node.MultiplierLabel}</span>
+                                </>
+                              )}
+                            </h2>
                             {node.PendingApply ? (
                               <small>{t("Entrance is not available until topology is applied.")}</small>
                             ) : (
                               <small>
+                                {node.PlanName ? `${node.PlanName} · ` : ""}
                                 {node.Protocol}
                                 {node.EntranceAgent ? ` · ${node.EntranceAgent}` : ""}
                               </small>

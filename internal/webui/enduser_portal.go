@@ -36,14 +36,18 @@ type endUserPortalView struct {
 	IsAdmin             bool
 	AdminAccessDisabled bool
 	Subscription        *userSubscriptionView
+	Plans               []endUserPortalPlanView
 	Nodes               []endUserPortalNodeView
 	DailyUsage          []dailyUsageDayView
 }
 
 type endUserPortalNodeView struct {
-	ID              string
-	Name            string
-	Initial         string
+	ID                 string
+	Name               string
+	PlanSubscriptionID string
+	PlanName           string
+	MultiplierLabel    string
+	Initial            string
 	Tone            string
 	Protocol        string
 	EntranceAgent   string
@@ -370,63 +374,132 @@ func (h *Handler) endUserPortal(response http.ResponseWriter, request *http.Requ
 	}
 	view.DailyUsage = dailyUsageViews(daily)
 	state := h.proxyNodes.Snapshot()
-	for _, node := range state.ProxyNodes {
-		var membership *proxynode.Membership
-		for index := range node.Memberships {
-			if node.Memberships[index].UserID == user.ID {
-				membership = &node.Memberships[index]
-				break
-			}
-		}
-		if membership == nil {
+	planByID := make(map[string]proxynode.Plan, len(state.Plans))
+	for _, plan := range state.Plans {
+		planByID[plan.ID] = plan
+	}
+	subByID := make(map[string]proxynode.PlanSubscription, len(state.PlanSubscriptions))
+	planViewsBySubID := make(map[string]*endUserPortalPlanView)
+	for _, sub := range state.PlanSubscriptions {
+		if sub.UserID != user.ID {
 			continue
 		}
-		plan := membershipPlanViewFor(*membership)
-		nodeView := endUserPortalNodeView{
-			ID: node.ID, Name: node.Name, Initial: nodeInitial(node.Name), Tone: nodeRoleTone(node.Name),
-			Active:          membership.DisabledReason == proxynode.MembershipEnabled,
-			UsageLabel:      plan.UsageLabel, QuotaLabel: plan.QuotaLabel, ResetLabel: plan.ResetLabel,
-			ResetAt:         plan.ResetAt, ExpirationLabel: plan.ExpirationLabel, ExpirationAt: plan.ExpirationAt,
-			StatusLabel:     plan.StatusLabel, StatusClass: plan.StatusClass,
+		subByID[sub.ID] = sub
+		plan, ok := planByID[sub.PlanID]
+		if !ok {
+			continue
 		}
-		if activeNode, applied := h.proxyNodes.AppliedProxyNode(node.ID); applied {
-			root, hasRoot := proxyHop(activeNode, activeNode.Entrance.HopID)
-			endpoint := activeNode.Entrance.Endpoint
-			nodeView.Protocol = protocolLabel(endpoint.Protocol)
-			nodeView.EntranceAgent = h.agentDisplayName(root.AgentID)
-			nodeView.ListenPort = endpoint.ListenPort
-			nodeView.ServerName = endpoint.TLS.ServerName
-			nodeView.Method = endpoint.Method
-			nodeView.ObfsType = endpoint.ObfsType
-			if endpoint.Protocol == proxynode.ProtocolAnyTLS || endpoint.Protocol == proxynode.ProtocolHysteria2 {
-				if endpoint.TLS.Mode == proxynode.TLSModeACME {
-					nodeView.TLSMode = "ACME"
-				} else {
-					nodeView.TLSMode = "Self-signed"
-				}
+		sv := planSubscriberViewFor(sub, plan, user, time.Time{}, time.Time{})
+		pv := &endUserPortalPlanView{
+			SubscriptionID:  sub.ID,
+			PlanID:          plan.ID,
+			PlanName:        plan.Name,
+			Initial:         nodeInitial(plan.Name),
+			Tone:            nodeRoleTone(plan.Name),
+			UsageLabel:      sv.UsageLabel,
+			QuotaLabel:      sv.QuotaLabel,
+			UsagePercent:    sv.UsagePercent,
+			ResetLabel:      sv.ResetLabel,
+			ResetAt:         sv.ResetAt,
+			ExpirationLabel: sv.ExpirationLabel,
+			ExpirationAt:    sv.ExpirationAt,
+			StatusLabel:     sv.StatusLabel,
+			StatusClass:     sv.StatusClass,
+		}
+		planViewsBySubID[sub.ID] = pv
+	}
+
+	for _, node := range state.ProxyNodes {
+		var userMemberships []proxynode.Membership
+		for index := range node.Memberships {
+			if node.Memberships[index].UserID == user.ID {
+				userMemberships = append(userMemberships, node.Memberships[index])
 			}
-			if hasRoot && h.controller != nil && h.controller.PoolRegistry() != nil {
-				addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode, node.Entrance.Endpoint)
-				for _, entry := range addresses {
-					nodeView.Addresses = append(nodeView.Addresses, entry.address)
-					if membershipVisibleInSubscription(membership.DisabledReason) {
-						if uri := membershipURI(activeNode, node.Name, *membership, entry.address); uri != "" {
-							nodeView.URIs = append(nodeView.URIs, credentialURIView{Family: entry.family, URI: uri})
+		}
+		if len(userMemberships) == 0 {
+			continue
+		}
+		multiPlanOverlap := len(userMemberships) > 1
+		for _, membership := range userMemberships {
+			plan := membershipPlanViewFor(membership)
+			planName := ""
+			multiplierLabel := ""
+			if membership.PlanSubscriptionID != "" {
+				if sub, ok := subByID[membership.PlanSubscriptionID]; ok {
+					if p, hasPlan := planByID[sub.PlanID]; hasPlan {
+						planName = p.Name
+						for _, pn := range p.Nodes {
+							if pn.ProxyNodeID == node.ID {
+								multiplierLabel = proxynode.FormatTrafficMultiplier(pn.TrafficMultiplierMilli)
+								break
+							}
 						}
 					}
 				}
 			}
-		} else {
-			// A desired-only Node has no running entrance yet. Keep the granted
-			// access visible without presenting its draft endpoint as usable.
-			nodeView.PendingApply = true
-			nodeView.Active = false
-			nodeView.StatusLabel = "Pending Apply"
-			nodeView.StatusClass = "pending"
+			uriName := node.Name
+			if multiPlanOverlap && planName != "" {
+				uriName = node.Name + " · " + planName
+			}
+			nodeView := endUserPortalNodeView{
+				ID: node.ID, Name: node.Name,
+				PlanSubscriptionID: membership.PlanSubscriptionID, PlanName: planName, MultiplierLabel: multiplierLabel,
+				Initial: nodeInitial(node.Name), Tone: nodeRoleTone(node.Name),
+				Active:          membership.DisabledReason == proxynode.MembershipEnabled,
+				UsageLabel:      plan.UsageLabel, QuotaLabel: plan.QuotaLabel, ResetLabel: plan.ResetLabel,
+				ResetAt:         plan.ResetAt, ExpirationLabel: plan.ExpirationLabel, ExpirationAt: plan.ExpirationAt,
+				StatusLabel:     plan.StatusLabel, StatusClass: plan.StatusClass,
+			}
+			if activeNode, applied := h.proxyNodes.AppliedProxyNode(node.ID); applied {
+				root, hasRoot := proxyHop(activeNode, activeNode.Entrance.HopID)
+				endpoint := activeNode.Entrance.Endpoint
+				nodeView.Protocol = protocolLabel(endpoint.Protocol)
+				nodeView.EntranceAgent = h.agentDisplayName(root.AgentID)
+				nodeView.ListenPort = endpoint.ListenPort
+				nodeView.ServerName = endpoint.TLS.ServerName
+				nodeView.Method = endpoint.Method
+				nodeView.ObfsType = endpoint.ObfsType
+				if endpoint.Protocol == proxynode.ProtocolAnyTLS || endpoint.Protocol == proxynode.ProtocolHysteria2 {
+					if endpoint.TLS.Mode == proxynode.TLSModeACME {
+						nodeView.TLSMode = "ACME"
+					} else {
+						nodeView.TLSMode = "Self-signed"
+					}
+				}
+				if hasRoot && h.controller != nil && h.controller.PoolRegistry() != nil {
+					addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode, node.Entrance.Endpoint)
+					for _, entry := range addresses {
+						nodeView.Addresses = append(nodeView.Addresses, entry.address)
+						if membershipVisibleInSubscription(membership.DisabledReason) {
+							if uri := membershipURI(activeNode, uriName, membership, entry.address); uri != "" {
+								nodeView.URIs = append(nodeView.URIs, credentialURIView{Family: entry.family, URI: uri})
+							}
+						}
+					}
+				}
+			} else {
+				nodeView.PendingApply = true
+				nodeView.Active = false
+				nodeView.StatusLabel = "Pending Apply"
+				nodeView.StatusClass = "pending"
+			}
+			view.Nodes = append(view.Nodes, nodeView)
+			if pv, ok := planViewsBySubID[membership.PlanSubscriptionID]; ok {
+				pv.Nodes = append(pv.Nodes, nodeView)
+			}
 		}
-		view.Nodes = append(view.Nodes, nodeView)
 	}
-	sort.Slice(view.Nodes, func(i, j int) bool { return strings.ToLower(view.Nodes[i].Name) < strings.ToLower(view.Nodes[j].Name) })
+	for _, pv := range planViewsBySubID {
+		sort.Slice(pv.Nodes, func(i, j int) bool { return strings.ToLower(pv.Nodes[i].Name) < strings.ToLower(pv.Nodes[j].Name) })
+		view.Plans = append(view.Plans, *pv)
+	}
+	sort.Slice(view.Plans, func(i, j int) bool { return strings.ToLower(view.Plans[i].PlanName) < strings.ToLower(view.Plans[j].PlanName) })
+	sort.Slice(view.Nodes, func(i, j int) bool {
+		if strings.EqualFold(view.Nodes[i].Name, view.Nodes[j].Name) {
+			return strings.ToLower(view.Nodes[i].PlanName) < strings.ToLower(view.Nodes[j].PlanName)
+		}
+		return strings.ToLower(view.Nodes[i].Name) < strings.ToLower(view.Nodes[j].Name)
+	})
 	h.render(response, http.StatusOK, "portal.html", pageData{
 		Title: "User Portal", EndUserPortal: view,
 	})

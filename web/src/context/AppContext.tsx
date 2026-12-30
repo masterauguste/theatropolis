@@ -176,6 +176,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             return `${count} 个可用节点`;
           case "proxy-access":
             return `已授权 ${count} 个代理节点`;
+          case "plan":
+            return `${count} 个套餐`;
+          case "subscriber":
+            return `${count} 位订阅用户`;
           case "reference":
             return `${count} 个配置`;
           default:
@@ -191,6 +195,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exit: "exit",
         "available-node": "Node available",
         "proxy-access": "Proxy Node access grant",
+        plan: "Plan",
+        subscriber: "subscriber",
         reference: "reference",
       };
       let noun = nouns[kind];

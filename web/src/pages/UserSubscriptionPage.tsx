@@ -136,8 +136,8 @@ export const UserSubscriptionPage: React.FC = () => {
               </div>
               {sub.Nodes && sub.Nodes.length > 0 ? (
                 <div className="subscription-node-list">
-                  {sub.Nodes.map((node) => (
-                    <article key={`${node.AgentID}-${node.Name}`} className="subscription-node">
+                  {sub.Nodes.map((node, idx) => (
+                    <article key={`${node.AgentID}-${node.Name}-${idx}`} className="subscription-node">
                       <span className="node-role-chip__mark" aria-hidden="true">
                         {node.Initial}
                       </span>
@@ -146,6 +146,8 @@ export const UserSubscriptionPage: React.FC = () => {
                         <small>
                           {node.Protocol}
                           {node.AgentName ? ` · ${node.AgentName}` : ""}
+                          {node.PlanName ? ` · ${node.PlanName}` : ""}
+                          {node.MultiplierLabel ? ` (${node.MultiplierLabel})` : ""}
                         </small>
                       </div>
                       <div className="subscription-node__families">
@@ -171,7 +173,7 @@ export const UserSubscriptionPage: React.FC = () => {
                   <strong>{t("No Node Access")}</strong>
                   {!sub.System && (
                     <Link className="button-link" to={`/users/${encodeURIComponent(sub.UserID)}`}>
-                      {t("Assign a Node")}
+                      {t("Assign plan")}
                     </Link>
                   )}
                 </div>

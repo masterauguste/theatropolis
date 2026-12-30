@@ -3,6 +3,37 @@
 Reference for AI agents working in this repository. Read this first; it should
 save a full re-exploration of the codebase.
 
+## Subscription plans and shared monthly traffic quotas
+
+- Schema v23 introduces Subscription Plans (`pln_...`) and User↔Plan
+  assignments (`PlanSubscription`, `usp_...`) backed by SQLite accounting
+  schema v5 (`plan_subscription_usage`). Each `Plan` defines a shared monthly
+  traffic quota (`MonthlyQuotaBytes`, `0` = unlimited) and an included list of
+  Proxy Nodes with per-node traffic multipliers in milli-units
+  (`TrafficMultiplierMilli`, `0`..`100_000` where `1000` = `1×`, `500` = `0.5×`,
+  `0` = `0×` free node).
+- Ordinary end-user Proxy Node access is managed exclusively through Plans via
+  `/plans` and `/users/{id}`. One user may hold multiple Plans simultaneously;
+  each `PlanSubscription` owns its own shared monthly traffic pool, UTC+8
+  rolling monthly reset anchor, independent expiration, and dedicated per-node
+  `Membership` (`mem_...`) linked via `PlanSubscriptionID`. Overlapping Plans on
+  the same Proxy Node receive distinct credentials and disambiguated
+  subscription export names (`<Node> · <Plan>`). Editing a Plan live-reconciles
+  every subscribed user's memberships and queues automatic user-plane sync with
+  zero Agent or sing-box protocol changes.
+- Weighted billing (`weightedTrafficBytes` using overflow-safe 128-bit integer
+  math) charges each node's raw traffic delta multiplied by its Plan node
+  multiplier into the owning `PlanSubscription.UsedBytes` and propagates
+  `quota_reached` / `expired` status across all memberships of that
+  subscription. Server detail entrance summaries de-duplicate shared quota pools
+  by `PlanSubscriptionID`. Outage compensation works on both `/plans` and the
+  Proxy Node Users dialog.
+- Schema v22 → v23 migration performs a clean cutover: all legacy ordinary
+  end-user standalone `Memberships` are cleared while preserving all `Users`,
+  unified logins/sessions, subscription tokens, Proxy Node topologies,
+  `SubscriptionPolicy`, and the reserved System Administrator
+  (`usr_theatropolis_admin00`), which remains untouched outside of Plans.
+
 ## Subscription groups and rule policies
 
 - Schema v19 adds universal subscription proxy groups (`select` and `url-test`).

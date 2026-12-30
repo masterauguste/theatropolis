@@ -238,6 +238,9 @@ func validateStateCore(state State) error {
 			}
 		}
 	}
+	if err := validatePlansAndSubscriptions(state, userIDs, proxyIDs, globalIDs); err != nil {
+		return err
+	}
 	seenManaged := make(map[string]struct{}, len(state.ManagedAgents))
 	for _, agentID := range state.ManagedAgents {
 		if !validAgentID(agentID) {
@@ -585,7 +588,7 @@ func validateProxyNode(node ProxyNode, users map[string]User) error {
 			(membership.SubscriptionStartedAt.IsZero() || membership.SubscriptionStartedAt.Nanosecond() != 0 ||
 				membership.SubscriptionEndsAfter.Nanosecond() != 0 ||
 				!membership.SubscriptionEndsAfter.After(membership.SubscriptionStartedAt) ||
-				!membership.SubscriptionEndsAfter.After(membership.CreatedAt.UTC().Truncate(time.Second))) {
+				(membership.PlanSubscriptionID == "" && !membership.SubscriptionEndsAfter.After(membership.CreatedAt.UTC().Truncate(time.Second)))) {
 			return errors.New("invalid Membership subscription")
 		}
 		if membership.LegacySubscriptionMonths != 0 ||
@@ -606,7 +609,14 @@ func validateProxyNode(node ProxyNode, users map[string]User) error {
 		if _, exists := users[membership.UserID]; !exists {
 			return errors.New("Membership references a missing End User")
 		}
-		if _, exists := membershipUsers[membership.UserID]; exists {
+		if membership.PlanSubscriptionID != "" && !validID(membership.PlanSubscriptionID, "usp_") {
+			return errors.New("Membership references an invalid Plan subscription ID")
+		}
+		ownerKey := "user:" + membership.UserID
+		if membership.PlanSubscriptionID != "" {
+			ownerKey = "sub:" + membership.PlanSubscriptionID
+		}
+		if _, exists := membershipUsers[ownerKey]; exists {
 			return errors.New("End User has two Memberships in one Proxy Node")
 		}
 		credential := membership.Credential
@@ -620,7 +630,7 @@ func validateProxyNode(node ProxyNode, users map[string]User) error {
 			return errors.New("Membership credential is reused")
 		}
 		memberships[membership.ID] = membership
-		membershipUsers[membership.UserID] = struct{}{}
+		membershipUsers[ownerKey] = struct{}{}
 		credentials[membership.Credential.Secret] = struct{}{}
 		if membership.PendingCredential != nil {
 			if membership.PendingCredential.Secret == membership.Credential.Secret {

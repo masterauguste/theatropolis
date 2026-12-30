@@ -81,88 +81,199 @@ export const PortalPage: React.FC = () => {
                   <DailyUsageTable days={portal.DailyUsage} />
                 </section>
 
-                <section className="panel">
-                  <div className="panel__header">
-                    <h2>{t("Node Access")}</h2>
-                    <div className="panel__header-actions">
-                      <span className="panel__count">{portal.Nodes?.length || 0}</span>
-                      <Link className="button button--secondary button--small" to="/portal/nodes">
-                        {t("View Nodes")}
-                      </Link>
+                {portal.Plans && portal.Plans.length > 0 ? (
+                  <section className="panel">
+                    <div className="panel__header">
+                      <h2>{t("My plans")}</h2>
+                      <div className="panel__header-actions">
+                        <span className="panel__count">{portal.Plans.length}</span>
+                        <Link className="button button--secondary button--small" to="/portal/nodes">
+                          {t("View Nodes")}
+                        </Link>
+                      </div>
                     </div>
-                  </div>
-                  {portal.Nodes && portal.Nodes.length > 0 ? (
-                    <div className="portal-node-grid">
-                      {portal.Nodes.map((node) => (
-                        <article key={node.ID || node.Name} className="portal-node-card">
-                          <header>
-                            <span className={`node-role-chip__mark node-role-chip__mark--${node.Tone}`} aria-hidden="true">
-                              {node.Initial}
+                    <div className="portal-plan-grid">
+                      {portal.Plans.map((plan) => (
+                        <article key={plan.SubscriptionID} className="portal-plan-card">
+                          <header className="portal-plan-card__header">
+                            <span
+                              className={`node-role-chip__mark node-role-chip__mark--${plan.Tone}`}
+                              aria-hidden="true"
+                            >
+                              {plan.Initial}
                             </span>
-                            <span>
-                              <strong>{node.Name}</strong>
-                              {node.PendingApply ? (
-                                <small>{t("Entrance is not available until topology is applied.")}</small>
-                              ) : (
-                                <small>
-                                  {node.Protocol} · {node.EntranceAgent}
-                                </small>
-                              )}
-                            </span>
-                            <span className={`membership-status membership-status--${node.StatusClass}`}>
-                              {node.StatusLabel}
+                            <div>
+                              <strong>{plan.PlanName}</strong>
+                              <small>
+                                {plan.UsageLabel} / {plan.QuotaLabel}
+                              </small>
+                            </div>
+                            <span className={`membership-status membership-status--${plan.StatusClass}`}>
+                              {plan.StatusLabel}
                             </span>
                           </header>
+
+                          {plan.QuotaLabel !== "Unlimited" && (
+                            <div className="plan-progress" aria-hidden="true">
+                              <div
+                                className={`plan-progress__fill ${
+                                  plan.StatusClass === "warning" ? "plan-progress__fill--warning" : ""
+                                }`}
+                                style={{ width: `${Math.min(100, Math.max(0, plan.UsagePercent))}%` }}
+                              />
+                            </div>
+                          )}
+
                           <dl className="membership-facts">
                             <div>
-                              <dt>{t("Traffic Used")}</dt>
-                              <dd>{node.UsageLabel}</dd>
+                              <dt>{t("Shared traffic used")}</dt>
+                              <dd>{plan.UsageLabel}</dd>
                             </div>
                             <div>
                               <dt>{t("Monthly Quota")}</dt>
-                              <dd>{node.QuotaLabel}</dd>
+                              <dd>{plan.QuotaLabel}</dd>
                             </div>
                             <div>
                               <dt>{t("Reset Time")}</dt>
                               <dd>
-                                <LocalTime dateTime={node.ResetAt} fallback={node.ResetLabel} />
+                                <LocalTime dateTime={plan.ResetAt} fallback={plan.ResetLabel} />
                               </dd>
                             </div>
                             <div>
                               <dt>{t("Expiration")}</dt>
                               <dd>
-                                {node.ExpirationAt ? (
-                                  <LocalTime dateTime={node.ExpirationAt} fallback={node.ExpirationLabel} />
+                                {plan.ExpirationAt ? (
+                                  <LocalTime dateTime={plan.ExpirationAt} fallback={plan.ExpirationLabel} />
                                 ) : (
-                                  node.ExpirationLabel
+                                  plan.ExpirationLabel
                                 )}
                               </dd>
                             </div>
                           </dl>
-                          {node.URIs && node.URIs.length > 0 && (
-                            <footer className="portal-node-card__actions">
-                              {node.URIs.map((item) => (
-                                <CopyButton
-                                  key={item.URI}
-                                  value={item.URI}
-                                  label={
-                                    node.URIs && node.URIs.length === 1
-                                      ? t("Copy URI")
-                                      : `${t("Copy")} ${item.Family} URI`
-                                  }
-                                />
+
+                          {plan.Nodes && plan.Nodes.length > 0 && (
+                            <div className="portal-plan-nodes">
+                              {plan.Nodes.map((node) => (
+                                <div key={`${plan.SubscriptionID}-${node.ID || node.Name}`} className="portal-plan-node-row">
+                                  <div className="portal-plan-node-row__info">
+                                    <strong>{node.Name}</strong>
+                                    {node.MultiplierLabel && (
+                                      <span className="multiplier-badge">{node.MultiplierLabel}</span>
+                                    )}
+                                    <small>
+                                      {node.PendingApply
+                                        ? t("Entrance is not available until topology is applied.")
+                                        : `${node.Protocol} · ${node.EntranceAgent}`}
+                                    </small>
+                                  </div>
+                                  {node.URIs && node.URIs.length > 0 && (
+                                    <div className="portal-plan-node-row__actions">
+                                      {node.URIs.map((item) => (
+                                        <CopyButton
+                                          key={item.URI}
+                                          value={item.URI}
+                                          label={
+                                            node.URIs && node.URIs.length === 1
+                                              ? t("Copy URI")
+                                              : `${t("Copy")} ${item.Family} URI`
+                                          }
+                                          className="button button--secondary button--small"
+                                        />
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
                               ))}
-                            </footer>
+                            </div>
                           )}
                         </article>
                       ))}
                     </div>
-                  ) : (
-                    <div className="panel__empty">
-                      <strong>{t("No Proxy Nodes are assigned to this account yet.")}</strong>
+                  </section>
+                ) : (
+                  <section className="panel">
+                    <div className="panel__header">
+                      <h2>{t("Node Access")}</h2>
+                      <div className="panel__header-actions">
+                        <span className="panel__count">{portal.Nodes?.length || 0}</span>
+                        <Link className="button button--secondary button--small" to="/portal/nodes">
+                          {t("View Nodes")}
+                        </Link>
+                      </div>
                     </div>
-                  )}
-                </section>
+                    {portal.Nodes && portal.Nodes.length > 0 ? (
+                      <div className="portal-node-grid">
+                        {portal.Nodes.map((node) => (
+                          <article key={`${node.PlanSubscriptionID || "direct"}-${node.ID || node.Name}`} className="portal-node-card">
+                            <header>
+                              <span className={`node-role-chip__mark node-role-chip__mark--${node.Tone}`} aria-hidden="true">
+                                {node.Initial}
+                              </span>
+                              <span>
+                                <strong>{node.Name}</strong>
+                                {node.PendingApply ? (
+                                  <small>{t("Entrance is not available until topology is applied.")}</small>
+                                ) : (
+                                  <small>
+                                    {node.Protocol} · {node.EntranceAgent}
+                                  </small>
+                                )}
+                              </span>
+                              <span className={`membership-status membership-status--${node.StatusClass}`}>
+                                {node.StatusLabel}
+                              </span>
+                            </header>
+                            <dl className="membership-facts">
+                              <div>
+                                <dt>{t("Traffic Used")}</dt>
+                                <dd>{node.UsageLabel}</dd>
+                              </div>
+                              <div>
+                                <dt>{t("Monthly Quota")}</dt>
+                                <dd>{node.QuotaLabel}</dd>
+                              </div>
+                              <div>
+                                <dt>{t("Reset Time")}</dt>
+                                <dd>
+                                  <LocalTime dateTime={node.ResetAt} fallback={node.ResetLabel} />
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>{t("Expiration")}</dt>
+                                <dd>
+                                  {node.ExpirationAt ? (
+                                    <LocalTime dateTime={node.ExpirationAt} fallback={node.ExpirationLabel} />
+                                  ) : (
+                                    node.ExpirationLabel
+                                  )}
+                                </dd>
+                              </div>
+                            </dl>
+                            {node.URIs && node.URIs.length > 0 && (
+                              <footer className="portal-node-card__actions">
+                                {node.URIs.map((item) => (
+                                  <CopyButton
+                                    key={item.URI}
+                                    value={item.URI}
+                                    label={
+                                      node.URIs && node.URIs.length === 1
+                                        ? t("Copy URI")
+                                        : `${t("Copy")} ${item.Family} URI`
+                                    }
+                                  />
+                                ))}
+                              </footer>
+                            )}
+                          </article>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="panel__empty">
+                        <strong>{t("No Proxy Nodes are assigned to this account yet.")}</strong>
+                      </div>
+                    )}
+                  </section>
+                )}
               </>
             )}
           </>

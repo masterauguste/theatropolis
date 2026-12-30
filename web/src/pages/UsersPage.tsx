@@ -110,7 +110,7 @@ export const UsersPage: React.FC = () => {
                     <span>
                       <strong>{user.Name}</strong>
                       <small>
-                        {countLabel(user.Memberships, "proxy-access")}
+                        {countLabel(user.PlanCount, "plan")} · {countLabel(user.Memberships, "node")}
                         {user.LoginUsername ? ` · ${user.LoginUsername}` : ""}
                       </small>
                     </span>

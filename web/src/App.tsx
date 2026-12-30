@@ -5,6 +5,7 @@ import { ClaimPage } from "./pages/ClaimPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NewProxyNodePage } from "./pages/NewProxyNodePage";
 import { NewServerPage } from "./pages/NewServerPage";
+import { PlansPage } from "./pages/PlansPage";
 import { PoolPage } from "./pages/PoolPage";
 import { PortalNodesPage } from "./pages/PortalNodesPage";
 import { PortalPage } from "./pages/PortalPage";
@@ -55,6 +56,8 @@ const AppRoutes: React.FC = () => {
       <Route path="/proxy-nodes/new" element={<NewProxyNodePage />} />
       <Route path="/proxy-nodes/:proxyId/manage" element={<ProxyNodeDetailPage />} />
       <Route path="/proxy-nodes/:proxyId/users" element={<Navigate to="../manage?dialog=proxy-node-users" relative="path" replace />} />
+
+      <Route path="/plans" element={<PlansPage />} />
 
       <Route path="/users" element={<UsersPage />} />
       <Route path="/users/:userId" element={<UserDetailPage />} />

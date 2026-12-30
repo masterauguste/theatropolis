@@ -50,7 +50,7 @@ func TestSchemaSevenAccountingMigratesOnceIntoSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	migratedNode, _ := migrated.ProxyNode(node.ID)
-	if migratedNode.Memberships[0].UsedBytes != 321 || len(migrated.Snapshot().AccountingFailures) != 1 {
+	if len(migratedNode.Memberships) != 0 || len(migrated.Snapshot().AccountingFailures) != 1 {
 		t.Fatalf("migrated accounting state = %#v", migrated.Snapshot())
 	}
 	if err := migrated.MarkReady(); err != nil {

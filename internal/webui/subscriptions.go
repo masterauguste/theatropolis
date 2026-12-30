@@ -42,15 +42,17 @@ type subscriptionPolicyView struct {
 }
 
 type subscriptionNodeView struct {
-	Name      string
-	Initial   string
-	Protocol  string
-	AgentID   string
-	AgentName string
-	Status    string
-	StatusCSS string
-	Addresses []string
-	URIs      []credentialURIView
+	Name            string
+	PlanName        string
+	MultiplierLabel string
+	Initial         string
+	Protocol        string
+	AgentID         string
+	AgentName       string
+	Status          string
+	StatusCSS       string
+	Addresses       []string
+	URIs            []credentialURIView
 }
 
 type subscriptionRuleView struct {
@@ -518,59 +520,97 @@ func (h *Handler) subscriptionViewAndProfile(userID string) (*userSubscriptionVi
 	policy := projection.Policy
 	profile := subscription.Profile{Name: user.Name, Default: policy.DefaultAction, Groups: policy.Groups,
 		Rules: append([]proxynode.SubscriptionRule(nil), policy.Rules...), RuleSetBaseURL: h.publicURL + "/subscription-rule-sets"}
+	planByID := make(map[string]proxynode.Plan, len(projection.Plans))
+	for _, plan := range projection.Plans {
+		planByID[plan.ID] = plan
+	}
+	subByID := make(map[string]proxynode.PlanSubscription, len(projection.PlanSubscriptions))
+	for _, sub := range projection.PlanSubscriptions {
+		subByID[sub.ID] = sub
+	}
 	for _, node := range projection.ProxyNodes {
-		membership, assigned := membershipForSubscriptionUser(node, user.ID)
-		if !assigned {
+		var userMemberships []proxynode.Membership
+		for _, m := range node.Memberships {
+			if m.UserID == user.ID {
+				userMemberships = append(userMemberships, m)
+			}
+		}
+		if len(userMemberships) == 0 {
 			continue
 		}
 		activeNode, applied := projection.AppliedProxyNodes[node.ID]
 		root, hasRoot := proxyHop(activeNode, activeNode.Entrance.HopID)
-		nodeView := subscriptionNodeView{Name: node.Name, Initial: nodeInitial(node.Name), Status: "Unavailable", StatusCSS: "disabled"}
-		if hasRoot {
-			nodeView.AgentID = root.AgentID
-			nodeView.AgentName = h.agentDisplayName(root.AgentID)
-			nodeView.Protocol = protocolLabel(activeNode.Entrance.Endpoint.Protocol)
-		}
-		switch membership.DisabledReason {
-		case proxynode.MembershipQuotaReached:
-			nodeView.Status, nodeView.StatusCSS = "Quota reached", "warning"
-		case proxynode.MembershipExpired:
-			nodeView.Status, nodeView.StatusCSS = "Expired", "disabled"
-		case proxynode.MembershipEnabled:
-			if applied && hasRoot {
-				nodeView.Status, nodeView.StatusCSS = "Included", "active"
-			}
-		}
-		if applied && hasRoot && membershipVisibleInSubscription(membership.DisabledReason) && h.controller.PoolRegistry() != nil {
-			addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode, node.Entrance.Endpoint)
-			for _, address := range addresses {
-				name := node.Name
-				if len(addresses) > 1 {
-					name += " - " + address.family
-				}
-				candidate := subscription.Node{
-					ID: node.ID, Family: address.family,
-					Name: name, Protocol: activeNode.Entrance.Endpoint.Protocol, Server: address.address,
-					Port: activeNode.Entrance.Endpoint.ListenPort, Password: membership.Credential.Secret,
-					Method: activeNode.Entrance.Endpoint.Method, ServerKey: activeNode.Entrance.Endpoint.ServerKey,
-					ServerName: activeNode.Entrance.Endpoint.TLS.ServerName,
-					Insecure:   activeNode.Entrance.Endpoint.TLS.Mode != proxynode.TLSModeACME,
-					UpMbps:     activeNode.Entrance.Endpoint.UpMbps, DownMbps: activeNode.Entrance.Endpoint.DownMbps,
-					ObfsType: activeNode.Entrance.Endpoint.ObfsType, ObfsSecret: activeNode.Entrance.Endpoint.ObfsSecret,
-				}
-				if subscription.ValidateNode(candidate) == nil {
-					profile.Nodes = append(profile.Nodes, candidate)
-					nodeView.Addresses = append(nodeView.Addresses, address.family)
-					if uri := membershipURI(activeNode, node.Name, membership, address.address); uri != "" {
-						nodeView.URIs = append(nodeView.URIs, credentialURIView{Family: address.family, URI: uri})
+		multiPlanOverlap := len(userMemberships) > 1
+		for _, membership := range userMemberships {
+			planName := ""
+			multiplierLabel := ""
+			if membership.PlanSubscriptionID != "" {
+				if sub, ok := subByID[membership.PlanSubscriptionID]; ok {
+					if plan, hasPlan := planByID[sub.PlanID]; hasPlan {
+						planName = plan.Name
+						for _, pn := range plan.Nodes {
+							if pn.ProxyNodeID == node.ID {
+								multiplierLabel = proxynode.FormatTrafficMultiplier(pn.TrafficMultiplierMilli)
+								break
+							}
+						}
 					}
 				}
 			}
-			if len(nodeView.Addresses) == 0 {
-				nodeView.Status, nodeView.StatusCSS = "Unavailable", "disabled"
+			displayName := node.Name
+			if multiPlanOverlap && planName != "" {
+				displayName = node.Name + " · " + planName
 			}
+			nodeView := subscriptionNodeView{
+				Name: displayName, PlanName: planName, MultiplierLabel: multiplierLabel,
+				Initial: nodeInitial(node.Name), Status: "Unavailable", StatusCSS: "disabled",
+			}
+			if hasRoot {
+				nodeView.AgentID = root.AgentID
+				nodeView.AgentName = h.agentDisplayName(root.AgentID)
+				nodeView.Protocol = protocolLabel(activeNode.Entrance.Endpoint.Protocol)
+			}
+			switch membership.DisabledReason {
+			case proxynode.MembershipQuotaReached:
+				nodeView.Status, nodeView.StatusCSS = "Quota reached", "warning"
+			case proxynode.MembershipExpired:
+				nodeView.Status, nodeView.StatusCSS = "Expired", "disabled"
+			case proxynode.MembershipEnabled:
+				if applied && hasRoot {
+					nodeView.Status, nodeView.StatusCSS = "Included", "active"
+				}
+			}
+			if applied && hasRoot && membershipVisibleInSubscription(membership.DisabledReason) && h.controller.PoolRegistry() != nil {
+				addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode, node.Entrance.Endpoint)
+				for _, address := range addresses {
+					name := displayName
+					if len(addresses) > 1 {
+						name += " - " + address.family
+					}
+					candidate := subscription.Node{
+						ID: node.ID, Family: address.family,
+						Name: name, Protocol: activeNode.Entrance.Endpoint.Protocol, Server: address.address,
+						Port: activeNode.Entrance.Endpoint.ListenPort, Password: membership.Credential.Secret,
+						Method: activeNode.Entrance.Endpoint.Method, ServerKey: activeNode.Entrance.Endpoint.ServerKey,
+						ServerName: activeNode.Entrance.Endpoint.TLS.ServerName,
+						Insecure:   activeNode.Entrance.Endpoint.TLS.Mode != proxynode.TLSModeACME,
+						UpMbps:     activeNode.Entrance.Endpoint.UpMbps, DownMbps: activeNode.Entrance.Endpoint.DownMbps,
+						ObfsType: activeNode.Entrance.Endpoint.ObfsType, ObfsSecret: activeNode.Entrance.Endpoint.ObfsSecret,
+					}
+					if subscription.ValidateNode(candidate) == nil {
+						profile.Nodes = append(profile.Nodes, candidate)
+						nodeView.Addresses = append(nodeView.Addresses, address.family)
+						if uri := membershipURI(activeNode, displayName, membership, address.address); uri != "" {
+							nodeView.URIs = append(nodeView.URIs, credentialURIView{Family: address.family, URI: uri})
+						}
+					}
+				}
+				if len(nodeView.Addresses) == 0 {
+					nodeView.Status, nodeView.StatusCSS = "Unavailable", "disabled"
+				}
+			}
+			view.Nodes = append(view.Nodes, nodeView)
 		}
-		view.Nodes = append(view.Nodes, nodeView)
 	}
 	sort.Slice(view.Nodes, func(left, right int) bool {
 		return strings.ToLower(view.Nodes[left].Name) < strings.ToLower(view.Nodes[right].Name)
