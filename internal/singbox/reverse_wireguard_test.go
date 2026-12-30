@@ -135,3 +135,51 @@ func TestReverseReadinessDigestIgnoresEntranceUserSynchronization(t *testing.T) 
 		t.Fatalf("independent user authority invalidated transport readiness: %v", err)
 	}
 }
+
+func TestRetainAuthorizedMembershipsPreservesReverseProbeBridge(t *testing.T) {
+	active := managedUserTestConfig(`[{"name":"cinema-alice-m-AAAAAAAAAAAA","password":"alice"}]`)
+	var candidateDoc map[string]any
+	if err := json.Unmarshal(active, &candidateDoc); err != nil {
+		t.Fatal(err)
+	}
+	inbounds := candidateDoc["inbounds"].([]any)
+	inbounds = append(inbounds, map[string]any{
+		"type":             "direct",
+		"tag":              "tp-wg-probe-abc123",
+		"listen":           "::1",
+		"listen_port":      20000,
+		"network":          "tcp",
+		"override_address": "fd73:7468:6561::2",
+		"override_port":    20000,
+	})
+	candidateDoc["inbounds"] = inbounds
+	candidate, err := json.Marshal(candidateDoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expectedVariant, err := BuildManagedUserAuthorityVariant(candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained, err := retainAuthorizedMemberships(active, candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retainedDoc map[string]any
+	if err := json.Unmarshal(retained, &retainedDoc); err != nil {
+		t.Fatal(err)
+	}
+	probeInbound := retainedDoc["inbounds"].([]any)[1].(map[string]any)
+	if _, hasUsers := probeInbound["users"]; hasUsers {
+		t.Fatalf("retainAuthorizedMemberships injected users into direct probe bridge: %#v", probeInbound)
+	}
+	retainedVariant, err := BuildManagedUserAuthorityVariant(retained)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retainedVariant.TopologySHA256 != expectedVariant.TopologySHA256 {
+		t.Fatalf("retainAuthorizedMemberships changed reverse-tunnel topology digest: got %x, want %x",
+			retainedVariant.TopologySHA256, expectedVariant.TopologySHA256)
+	}
+}

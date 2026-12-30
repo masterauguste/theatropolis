@@ -471,6 +471,9 @@ func retainAuthorizedMemberships(activeConfig, candidateConfig []byte) ([]byte, 
 	inbounds, _ := candidate["inbounds"].([]any)
 	for _, rawInbound := range inbounds {
 		inbound, _ := rawInbound.(map[string]any)
+		if !managedInboundType(inbound["type"]) {
+			continue
+		}
 		rawUsers, _ := inbound["users"].([]any)
 		filtered := make([]any, 0, len(rawUsers))
 		for _, rawUser := range rawUsers {

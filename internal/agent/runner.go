@@ -474,6 +474,9 @@ func (r *Runner) runControlSession(
 				reverseProbing = true
 				go func(command *controlv1.ReverseTunnelProbeCommand) {
 					err := reverseManager.CheckReverseTunnels(sessionContext, command.GetTopologySha256())
+					if err != nil {
+						slog.Warn("reverse tunnel readiness check failed", "request_id", command.GetRequestId(), "error", err)
+					}
 					select {
 					case reverseProbeReports <- &controlv1.ReverseTunnelProbeReport{RequestId: command.GetRequestId(), Ready: err == nil}:
 					case <-sessionContext.Done():
