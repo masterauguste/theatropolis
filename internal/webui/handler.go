@@ -15,6 +15,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -3237,25 +3238,49 @@ func (h *Handler) sessionToken(request *http.Request) (string, bool) {
 	return cookie.Value, true
 }
 
-// loginClientIdentity returns the peer address Caddy appended to
-// X-Forwarded-For. The web listener is loopback-only, so the last element is
-// controlled by the local reverse proxy; direct development requests fall
-// back to RemoteAddr. The value is used only as an in-memory rate-limit key.
+func lastHeaderValue(header http.Header, key string) string {
+	values := header.Values(key)
+	if len(values) == 0 {
+		return ""
+	}
+	return values[len(values)-1]
+}
+
+// loginClientIdentity returns the client address seen by Caddy via
+// X-Forwarded-For, unwrapping CF-Connecting-IP only when that immediate peer
+// belongs to Cloudflare's published proxy ranges so direct callers cannot
+// spoof rate-limit buckets. Direct development requests fall back to
+// RemoteAddr. The value is used only as an in-memory rate-limit key.
 func loginClientIdentity(request *http.Request) string {
-	if values := request.Header.Values("X-Forwarded-For"); len(values) > 0 {
-		parts := strings.Split(values[len(values)-1], ",")
+	var peerAddr netip.Addr
+	if xff := lastHeaderValue(request.Header, "X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
 		candidate := strings.TrimSpace(parts[len(parts)-1])
-		if address := net.ParseIP(candidate); address != nil {
-			return address.String()
+		if addr, err := netip.ParseAddr(candidate); err == nil {
+			peerAddr = addr.Unmap()
 		}
 	}
-	host, _, err := net.SplitHostPort(request.RemoteAddr)
-	if err == nil {
-		if address := net.ParseIP(host); address != nil {
-			return address.String()
+	if !peerAddr.IsValid() {
+		host, _, err := net.SplitHostPort(request.RemoteAddr)
+		if err != nil {
+			host = request.RemoteAddr
+		}
+		if addr, err := netip.ParseAddr(strings.TrimSpace(host)); err == nil {
+			peerAddr = addr.Unmap()
 		}
 	}
-	return "unknown"
+	if !peerAddr.IsValid() {
+		return "unknown"
+	}
+	if control.IsCloudflareProxy(peerAddr) {
+		if clientAddr, ok := control.ResolveCloudflareClientAddr(
+			lastHeaderValue(request.Header, "CF-Connecting-IP"),
+			lastHeaderValue(request.Header, "Cf-Connecting-IPv6"),
+		); ok {
+			return clientAddr.String()
+		}
+	}
+	return peerAddr.String()
 }
 
 func (h *Handler) redirectToLogin(response http.ResponseWriter, request *http.Request) {

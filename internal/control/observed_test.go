@@ -22,6 +22,10 @@ func withXFF(ctx context.Context, values ...string) context.Context {
 	return metadata.NewIncomingContext(ctx, metadata.Pairs(pairs...))
 }
 
+func withHeaders(ctx context.Context, kv ...string) context.Context {
+	return metadata.NewIncomingContext(ctx, metadata.Pairs(kv...))
+}
+
 func withPeerAddr(ctx context.Context, addr net.Addr) context.Context {
 	return peer.NewContext(ctx, &peer.Peer{Addr: addr})
 }
@@ -130,6 +134,62 @@ func TestObservedAddress(t *testing.T) {
 			ctx: withPeerAddr(
 				withXFF(background, "nope"),
 				fakeAddr("bufconn"),
+			),
+			want: "",
+		},
+		{
+			name: "cloudflare proxy extracts cf-connecting-ip regardless of edge range",
+			ctx: withHeaders(
+				background,
+				"x-forwarded-for", "203.0.113.42, 172.68.10.5",
+				"cf-connecting-ip", "203.0.113.42",
+			),
+			want: "203.0.113.42",
+		},
+		{
+			name: "cloudflare proxy with unlisted future edge ip still extracts cf-connecting-ip",
+			ctx: withHeaders(
+				background,
+				"x-forwarded-for", "198.51.100.15, 198.51.100.250",
+				"cf-connecting-ip", "198.51.100.15",
+			),
+			want: "198.51.100.15",
+		},
+		{
+			name: "cloudflare ipv4 edge extracts ipv6 cf-connecting-ip",
+			ctx: withHeaders(
+				background,
+				"x-forwarded-for", "2001:db8::88, 104.16.1.9",
+				"cf-connecting-ip", "2001:db8::88",
+			),
+			want: "2001:db8::88",
+		},
+		{
+			name: "cloudflare pseudo ipv4 recovers cf-connecting-ipv6",
+			ctx: withHeaders(
+				background,
+				"x-forwarded-for", "240.0.1.2, 162.158.1.5",
+				"cf-connecting-ip", "240.0.1.2",
+				"cf-connecting-ipv6", "2001:db8::99",
+			),
+			want: "2001:db8::99",
+		},
+		{
+			name: "direct agent over warp without cf-connecting-ip keeps source ip",
+			ctx:  withXFF(background, "104.28.12.34"),
+			want: "104.28.12.34",
+		},
+		{
+			name: "direct agent over ipv6 warp without cf-connecting-ip keeps source ip",
+			ctx:  withXFF(background, "2606:4700:110::1"),
+			want: "2606:4700:110::1",
+		},
+		{
+			name: "non-routable cf-connecting-ip returns empty instead of leaking edge ip",
+			ctx: withHeaders(
+				background,
+				"x-forwarded-for", "10.0.0.5, 172.68.10.5",
+				"cf-connecting-ip", "10.0.0.5",
 			),
 			want: "",
 		},

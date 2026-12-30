@@ -325,6 +325,9 @@ prompt_for_master_endpoint() {
 	if ! IFS= read -r DOMAIN </dev/tty; then
 		fail "could not read the public domain from the terminal"
 	fi
+	printf '%s\n' \
+		'Use port 443 if you plan to place this Master behind Cloudflare Proxy (gRPC requires 443); use 8443 to keep 443 free for a co-located sing-box inbound.' \
+		>/dev/tty
 	printf 'Caddy HTTPS port [%s]: ' "$DEFAULT_HTTPS_PORT" >/dev/tty
 	if ! IFS= read -r CADDY_HTTPS_PORT_INPUT </dev/tty; then
 		fail "could not read the Caddy HTTPS port from the terminal"
@@ -1621,7 +1624,7 @@ if [ "$ROLE" = "master" ] || [ "$ROLE" = "all" ]; then
 	printf 'Master endpoint: https://%s:%s (HTTP-01 uses port 80).\n' \
 		"$DOMAIN" "$HTTPS_PORT"
 	if [ "$HTTPS_PORT" != "443" ]; then
-		printf 'Port 443 remains available for a sing-box inbound.\n'
+		printf 'Port 443 remains available for a sing-box inbound (Cloudflare Proxy gRPC requires port 443).\n'
 	fi
 	if { [ "$WEB_AUTH_CREATED" = "yes" ] && [ "$WEB_AUTH_MIGRATED" != "yes" ]; } ||
 		[ "$WEB_AUTH_RESET_APPLIED" = "yes" ]; then

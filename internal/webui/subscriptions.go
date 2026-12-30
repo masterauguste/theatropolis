@@ -395,18 +395,6 @@ func (h *Handler) publicSurgeRuleSet(response http.ResponseWriter, request *http
 }
 
 func publicClientIdentity(request *http.Request) string {
-	if candidate := strings.TrimSpace(request.Header.Get("CF-Connecting-IP")); candidate != "" {
-		if address, err := netip.ParseAddr(candidate); err == nil {
-			return address.String()
-		}
-	}
-	if values := request.Header.Values("X-Forwarded-For"); len(values) > 0 {
-		for _, candidate := range strings.Split(values[0], ",") {
-			if address, err := netip.ParseAddr(strings.TrimSpace(candidate)); err == nil {
-				return address.String()
-			}
-		}
-	}
 	return loginClientIdentity(request)
 }
 

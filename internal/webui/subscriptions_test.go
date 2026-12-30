@@ -218,8 +218,15 @@ func TestPublicSurgeRuleSetRateLimit(t *testing.T) {
 func TestPublicClientIdentityUsesCloudflareAddress(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/subscription-rule-sets/geosite/example", nil)
 	request.Header.Set("CF-Connecting-IP", "2001:db8::42")
-	request.Header.Set("X-Forwarded-For", "198.51.100.10, 127.0.0.1")
+	request.Header.Set("X-Forwarded-For", "2001:db8::42, 172.68.10.5")
 	if got := publicClientIdentity(request); got != "2001:db8::42" {
 		t.Fatalf("public client identity = %q", got)
+	}
+
+	directSpoof := httptest.NewRequest(http.MethodGet, "/subscription-rule-sets/geosite/example", nil)
+	directSpoof.Header.Set("CF-Connecting-IP", "2001:db8::42")
+	directSpoof.Header.Set("X-Forwarded-For", "198.51.100.10")
+	if got := publicClientIdentity(directSpoof); got != "198.51.100.10" {
+		t.Fatalf("direct spoofed public client identity = %q, want 198.51.100.10", got)
 	}
 }

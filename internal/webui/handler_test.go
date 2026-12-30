@@ -6264,6 +6264,26 @@ func TestLoginClientIdentityFallsBackToRemoteAddress(t *testing.T) {
 	}
 }
 
+func TestLoginClientIdentityVerifiesCloudflarePeer(t *testing.T) {
+	t.Parallel()
+
+	proxied := httptest.NewRequest(http.MethodPost, testPublicURL+"/login", nil)
+	proxied.RemoteAddr = "127.0.0.1:12345"
+	proxied.Header.Set("X-Forwarded-For", "203.0.113.77, 172.68.10.5")
+	proxied.Header.Set("CF-Connecting-IP", "203.0.113.77")
+	if got := loginClientIdentity(proxied); got != "203.0.113.77" {
+		t.Fatalf("proxied loginClientIdentity() = %q, want 203.0.113.77", got)
+	}
+
+	spoofed := httptest.NewRequest(http.MethodPost, testPublicURL+"/login", nil)
+	spoofed.RemoteAddr = "127.0.0.1:12345"
+	spoofed.Header.Set("X-Forwarded-For", "198.51.100.24")
+	spoofed.Header.Set("CF-Connecting-IP", "203.0.113.77")
+	if got := loginClientIdentity(spoofed); got != "198.51.100.24" {
+		t.Fatalf("spoofed loginClientIdentity() = %q, want 198.51.100.24", got)
+	}
+}
+
 func netJoinHostPort(host, port string) string {
 	if strings.Contains(host, ":") {
 		return "[" + host + "]:" + port
