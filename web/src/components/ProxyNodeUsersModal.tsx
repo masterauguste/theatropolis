@@ -392,9 +392,29 @@ export const ProxyNodeUsersModal: React.FC<ProxyNodeUsersModalProps> = ({
             <section className="compensation-selector">
               <div className="compensation-selector__header">
                 <h3>{t("Affected subscriptions")}</h3>
-                <strong>
-                  {selectedIds.length} {t("selected")}
-                </strong>
+                <span className="plan-checklist__summary">
+                  <strong>
+                    {selectedIds.length} {t("selected")}
+                  </strong>
+                  {visibleCandidates.length > 0 && (() => {
+                    const allVisibleChecked = visibleCandidates.every((cand) => Boolean(compSelected[cand.MembershipID]));
+                    return (
+                      <button
+                        type="button"
+                        className="button-link checklist-select-all"
+                        onClick={() =>
+                          setCompSelected((prev) => {
+                            const next = { ...prev };
+                            for (const cand of visibleCandidates) next[cand.MembershipID] = !allVisibleChecked;
+                            return next;
+                          })
+                        }
+                      >
+                        {allVisibleChecked ? t("Deselect all") : t("Select all")}
+                      </button>
+                    );
+                  })()}
+                </span>
               </div>
               <label className="module-search">
                 <span className="sr-only">{t("Search affected users")}</span>

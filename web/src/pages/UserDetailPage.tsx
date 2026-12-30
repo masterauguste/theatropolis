@@ -789,6 +789,24 @@ export const UserDetailPage: React.FC = () => {
                         {planDiff.removed > 0 && (
                           <em className="plan-checklist__delta plan-checklist__delta--remove">-{planDiff.removed}</em>
                         )}
+                        {filteredPlanItems.length > 0 && (() => {
+                          const allVisibleChecked = filteredPlanItems.every((opt) => Boolean(selectedPlanIds[opt.PlanID]));
+                          return (
+                            <button
+                              type="button"
+                              className="button-link checklist-select-all"
+                              onClick={() =>
+                                setSelectedPlanIds((prev) => {
+                                  const next = { ...prev };
+                                  for (const opt of filteredPlanItems) next[opt.PlanID] = !allVisibleChecked;
+                                  return next;
+                                })
+                              }
+                            >
+                              {allVisibleChecked ? t("Deselect all") : t("Select all")}
+                            </button>
+                          );
+                        })()}
                       </span>
                     </div>
                     <p className="form-help">

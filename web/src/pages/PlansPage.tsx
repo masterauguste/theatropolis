@@ -507,7 +507,37 @@ export const PlansPage: React.FC = () => {
             <section className="plan-node-picker">
               <div className="plan-node-picker__header">
                 <h3>{t("Included nodes & multipliers")}</h3>
-                <span>{countLabel(selectedNodeCount, "node")}</span>
+                <span className="plan-checklist__summary">
+                  <span>{countLabel(selectedNodeCount, "node")}</span>
+                  {filteredNodeOptions.length > 0 && (() => {
+                    const allVisibleChecked = filteredNodeOptions.every((opt) =>
+                      Object.prototype.hasOwnProperty.call(selectedNodes, opt.ProxyID),
+                    );
+                    return (
+                      <button
+                        type="button"
+                        className="button-link checklist-select-all"
+                        onClick={() =>
+                          setSelectedNodes((prev) => {
+                            const next = { ...prev };
+                            if (allVisibleChecked) {
+                              for (const opt of filteredNodeOptions) delete next[opt.ProxyID];
+                            } else {
+                              for (const opt of filteredNodeOptions) {
+                                if (!Object.prototype.hasOwnProperty.call(next, opt.ProxyID)) {
+                                  next[opt.ProxyID] = "1";
+                                }
+                              }
+                            }
+                            return next;
+                          })
+                        }
+                      >
+                        {allVisibleChecked ? t("Deselect all") : t("Select all")}
+                      </button>
+                    );
+                  })()}
+                </span>
               </div>
               <p className="form-help">
                 {t("Traffic multiplier applies to each node (e.g. 0.5 for half rate, 2 for double rate, 0 for free).")}
@@ -650,6 +680,24 @@ export const PlansPage: React.FC = () => {
                     {subscriberDiff.removed > 0 && (
                       <em className="plan-checklist__delta plan-checklist__delta--remove">-{subscriberDiff.removed}</em>
                     )}
+                    {filteredSubscriberUsers.length > 0 && (() => {
+                      const allVisibleChecked = filteredSubscriberUsers.every((u) => Boolean(selectedSubscriberIds[u.UserID]));
+                      return (
+                        <button
+                          type="button"
+                          className="button-link checklist-select-all"
+                          onClick={() =>
+                            setSelectedSubscriberIds((prev) => {
+                              const next = { ...prev };
+                              for (const u of filteredSubscriberUsers) next[u.UserID] = !allVisibleChecked;
+                              return next;
+                            })
+                          }
+                        >
+                          {allVisibleChecked ? t("Deselect all") : t("Select all")}
+                        </button>
+                      );
+                    })()}
                   </span>
                 </div>
                 <p className="form-help">
@@ -903,9 +951,29 @@ export const PlansPage: React.FC = () => {
                 <section className="compensation-selector">
                   <div className="compensation-selector__header">
                     <h3>{t("Affected subscriptions")}</h3>
-                    <strong>
-                      {selectedIds.length} {t("selected")}
-                    </strong>
+                    <span className="plan-checklist__summary">
+                      <strong>
+                        {selectedIds.length} {t("selected")}
+                      </strong>
+                      {visible.length > 0 && (() => {
+                        const allVisibleChecked = visible.every((cand) => Boolean(compSelected[cand.SubscriptionID]));
+                        return (
+                          <button
+                            type="button"
+                            className="button-link checklist-select-all"
+                            onClick={() =>
+                              setCompSelected((prev) => {
+                                const next = { ...prev };
+                                for (const cand of visible) next[cand.SubscriptionID] = !allVisibleChecked;
+                                return next;
+                              })
+                            }
+                          >
+                            {allVisibleChecked ? t("Deselect all") : t("Select all")}
+                          </button>
+                        );
+                      })()}
+                    </span>
                   </div>
                   <label className="module-search">
                     <span className="sr-only">{t("Search affected users")}</span>

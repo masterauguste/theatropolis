@@ -5151,6 +5151,14 @@
     "en": "Will remove",
     "zh-CN": "将移除"
   },
+  "Deselect all": {
+    "en": "Deselect all",
+    "zh-CN": "取消全选"
+  },
+  "Select all": {
+    "en": "Select all",
+    "zh-CN": "全选"
+  },
   "plan list is invalid": {
     "en": "The selected plan list is invalid. Reopen the dialog and try again.",
     "zh-CN": "所选套餐列表无效，请重新打开弹窗后重试。"

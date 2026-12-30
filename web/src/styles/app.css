@@ -6601,7 +6601,14 @@ a.plan-node-tag:hover {
 .plan-checklist__summary {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
+}
+
+.checklist-select-all {
+  padding: 0.1rem 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 650;
+  white-space: nowrap;
 }
 
 .plan-checklist__delta {
