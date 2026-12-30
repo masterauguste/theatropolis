@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"sort"
@@ -42,10 +43,21 @@ type linkLatencyProbeTarget struct {
 	sourceAddress string
 	port          uint16
 	probeType     controlv1.LinkLatencyProbeType
+	transport     string
+	probePort     uint16
+	username      string
+	password      string
 }
 
 func collectLinkLatency(ctx context.Context, provider linkLatencyTargetProvider, now time.Time) linkLatencyCollectionResult {
-	return collectLinkLatencyWithProbe(ctx, provider, now, probeTCPPath)
+	return collectLinkLatencyWithProbe(ctx, provider, now, probeLinkPath)
+}
+
+func probeLinkPath(ctx context.Context, target linkLatencyProbeTarget) (controlv1.LinkLatencyStatus, time.Duration) {
+	if target.transport == "reverse_wireguard" {
+		return probeReverseWireGuardPath(ctx, target)
+	}
+	return probeTCPPath(ctx, target)
 }
 
 func collectLinkLatencyWithProbe(
@@ -68,6 +80,24 @@ func collectLinkLatencyWithProbe(
 	byPath := make(map[string]*physicalTarget)
 	for _, target := range targets {
 		probeType := controlv1.LinkLatencyProbeType_LINK_LATENCY_PROBE_TYPE_TCP
+		if target.Transport == "reverse_wireguard" {
+			pathKey := "reverse_wireguard\x00" + target.Address + "\x00" + strconv.Itoa(int(target.ProbePort))
+			physical := byPath[pathKey]
+			if physical == nil {
+				physical = &physicalTarget{linkLatencyProbeTarget: linkLatencyProbeTarget{
+					address:   target.Address,
+					port:      target.Port,
+					probeType: probeType,
+					transport: "reverse_wireguard",
+					probePort: target.ProbePort,
+					username:  target.Username,
+					password:  target.Password,
+				}}
+				byPath[pathKey] = physical
+			}
+			physical.tags = append(physical.tags, target.OutboundTag)
+			continue
+		}
 		port := target.Port
 		if port == 0 {
 			port = singbox.PeerLatencyListenPort
@@ -80,6 +110,7 @@ func collectLinkLatencyWithProbe(
 				sourceAddress: target.SourceAddress,
 				port:          port,
 				probeType:     probeType,
+				transport:     "tcp",
 			}}
 			byPath[pathKey] = physical
 		}
@@ -152,6 +183,46 @@ func linkLatencyTargetID(probeType controlv1.LinkLatencyProbeType, sourceAddress
 	}
 	digest := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(digest[:16])
+}
+
+func probeReverseWireGuardPath(ctx context.Context, target linkLatencyProbeTarget) (controlv1.LinkLatencyStatus, time.Duration) {
+	if target.probePort == 0 || len(target.username) < 1 || len(target.username) > 255 || len(target.password) < 1 || len(target.password) > 255 {
+		return controlv1.LinkLatencyStatus_LINK_LATENCY_STATUS_UNREACHABLE, 0
+	}
+	probeContext, cancel := context.WithTimeout(ctx, defaultLinkLatencyTimeout)
+	defer cancel()
+	conn, err := (&net.Dialer{}).DialContext(probeContext, "tcp", net.JoinHostPort("::1", strconv.Itoa(int(target.probePort))))
+	if err != nil {
+		return controlv1.LinkLatencyStatus_LINK_LATENCY_STATUS_UNREACHABLE, 0
+	}
+	defer conn.Close()
+	if deadline, ok := probeContext.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+	stop := context.AfterFunc(probeContext, func() { _ = conn.Close() })
+	defer stop()
+	// Complete SOCKS5 method negotiation first so the gVisor TCP stream across
+	// the WireGuard tunnel is already open before timing one clean RTT.
+	if _, err := conn.Write([]byte{5, 1, 2}); err != nil {
+		return controlv1.LinkLatencyStatus_LINK_LATENCY_STATUS_UNREACHABLE, 0
+	}
+	reply := make([]byte, 2)
+	if _, err := io.ReadFull(conn, reply); err != nil || reply[0] != 5 || reply[1] != 2 {
+		return controlv1.LinkLatencyStatus_LINK_LATENCY_STATUS_UNREACHABLE, 0
+	}
+	auth := make([]byte, 0, 3+len(target.username)+len(target.password))
+	auth = append(auth, 1, byte(len(target.username)))
+	auth = append(auth, target.username...)
+	auth = append(auth, byte(len(target.password)))
+	auth = append(auth, target.password...)
+	started := time.Now()
+	if _, err := conn.Write(auth); err != nil {
+		return controlv1.LinkLatencyStatus_LINK_LATENCY_STATUS_UNREACHABLE, 0
+	}
+	if _, err := io.ReadFull(conn, reply); err != nil || reply[0] != 1 || reply[1] != 0 {
+		return controlv1.LinkLatencyStatus_LINK_LATENCY_STATUS_UNREACHABLE, 0
+	}
+	return controlv1.LinkLatencyStatus_LINK_LATENCY_STATUS_REACHABLE, time.Since(started)
 }
 
 func probeTCPPath(ctx context.Context, target linkLatencyProbeTarget) (controlv1.LinkLatencyStatus, time.Duration) {
