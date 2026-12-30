@@ -304,6 +304,14 @@ func localizePageData(locale string, data *pageData) {
 		}
 	}
 	if data.UserSubscription != nil {
+		for index := range data.UserSubscription.Plans {
+			plan := &data.UserSubscription.Plans[index]
+			plan.QuotaLabel = localizeQuotaLabel(locale, plan.QuotaLabel)
+			plan.StatusLabel = localizedText(locale, plan.StatusLabel)
+			for nodeIdx := range plan.Nodes {
+				plan.Nodes[nodeIdx].Status = localizedText(locale, plan.Nodes[nodeIdx].Status)
+			}
+		}
 		for index := range data.UserSubscription.Nodes {
 			data.UserSubscription.Nodes[index].Status = localizedText(locale, data.UserSubscription.Nodes[index].Status)
 		}

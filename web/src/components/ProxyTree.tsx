@@ -48,7 +48,12 @@ const TerminalOutcome: React.FC<{ route: ProxyTreeRouteView; onOpenInspector: (i
   const { t } = useApp();
   return (
     <div className="proxy-map__outcome">
-      <div className={`proxy-map__route-label ${route.Uncertain ? "proxy-map__route-label--runtime" : ""}`}>
+      <button
+        type="button"
+        className="proxy-map__route-label"
+        onClick={() => onOpenInspector(route.InspectorID)}
+        aria-label={`${route.Label} · ${route.TargetLabel}`}
+      >
         <span className="proxy-map__condition">
           <b>{route.Label}</b>
           {(route.Match || route.Values) && (
@@ -58,16 +63,7 @@ const TerminalOutcome: React.FC<{ route: ProxyTreeRouteView; onOpenInspector: (i
             </span>
           )}
         </span>
-        {route.Uncertain && (
-          <span
-            className="proxy-map__runtime"
-            title={t("Reachability depends on runtime DNS or Rule Set data")}
-            aria-label={t("Runtime-dependent path")}
-          >
-            ?
-          </span>
-        )}
-      </div>
+      </button>
       <button
         type="button"
         className={`proxy-map__node proxy-map__node--terminal proxy-map__node--${route.TargetKind}`}
@@ -241,7 +237,6 @@ export const ProxyTree: React.FC<ProxyTreeProps> = ({
             !branch.Block && branch.LinkID ? "proxy-map__link--with-latency" : "",
             !branch.Used ? "proxy-map__link--unused" : "",
             branch.Fallback ? "proxy-map__link--fallback" : "",
-            branch.Uncertain ? "proxy-map__link--runtime" : "",
             canDrag ? "proxy-map__link--draggable" : "",
           ]
             .filter(Boolean)
@@ -272,15 +267,6 @@ export const ProxyTree: React.FC<ProxyTreeProps> = ({
               </span>
             )}
           </span>
-          {branch.Uncertain && (
-            <span
-              className="proxy-map__runtime"
-              title={t("Reachability depends on runtime DNS or Rule Set data")}
-              aria-hidden="true"
-            >
-              ?
-            </span>
-          )}
         </button>
 
         {branch.Block ? (() => {

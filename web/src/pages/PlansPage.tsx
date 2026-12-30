@@ -29,15 +29,18 @@ export const PlansPage: React.FC = () => {
   const [quotaMode, setQuotaMode] = useState<"unlimited" | "limited">("limited");
   const [quotaGiB, setQuotaGiB] = useState("100");
   const [nodeSearch, setNodeSearch] = useState("");
+  const [initialPlanNodeIds, setInitialPlanNodeIds] = useState<Set<string>>(() => new Set());
   const [selectedNodes, setSelectedNodes] = useState<Record<string, string>>({});
 
   // Delete plan modal
   const [deleteTarget, setDeleteTarget] = useState<PlanView | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // Assign user modal
+  // Manage subscribers modal (multi-select add/remove)
   const [assignTarget, setAssignTarget] = useState<PlanView | null>(null);
-  const [assignUserId, setAssignUserId] = useState("");
+  const [initialSubscriberIds, setInitialSubscriberIds] = useState<Set<string>>(() => new Set());
+  const [selectedSubscriberIds, setSelectedSubscriberIds] = useState<Record<string, boolean>>({});
+  const [subscriberSearch, setSubscriberSearch] = useState("");
   const [assignExpMode, setAssignExpMode] = useState<"none" | "finite">("none");
   const [assignSubValue, setAssignSubValue] = useState("1");
   const [assignSubUnit, setAssignSubUnit] = useState("months");
@@ -103,6 +106,7 @@ export const PlansPage: React.FC = () => {
     setQuotaMode("limited");
     setQuotaGiB("100");
     setNodeSearch("");
+    setInitialPlanNodeIds(new Set());
     setSelectedNodes({});
     setModalError("");
     setEditorMode({ kind: "create" });
@@ -114,17 +118,28 @@ export const PlansPage: React.FC = () => {
     setQuotaGiB(plan.QuotaGiB || "100");
     setNodeSearch("");
     const map: Record<string, string> = {};
+    const initialSet = new Set<string>();
     for (const n of plan.Nodes || []) {
       map[n.ProxyID] = n.MultiplierInput || "1";
+      initialSet.add(n.ProxyID);
     }
+    setInitialPlanNodeIds(initialSet);
     setSelectedNodes(map);
     setModalError("");
     setEditorMode({ kind: "edit", plan });
   };
 
   const openAssignModal = (plan: PlanView) => {
+    const initialSet = new Set<string>();
+    const initialMap: Record<string, boolean> = {};
+    for (const sub of plan.Subscribers || []) {
+      initialSet.add(sub.UserID);
+      initialMap[sub.UserID] = true;
+    }
     setAssignTarget(plan);
-    setAssignUserId("");
+    setInitialSubscriberIds(initialSet);
+    setSelectedSubscriberIds(initialMap);
+    setSubscriberSearch("");
     setAssignExpMode("none");
     setAssignSubValue("1");
     setAssignSubUnit("months");
@@ -177,17 +192,58 @@ export const PlansPage: React.FC = () => {
 
   const filteredNodeOptions = useMemo(() => {
     const q = nodeSearch.trim().toLocaleLowerCase();
-    if (!q) return nodeOptions;
-    return nodeOptions.filter((n) =>
-      `${n.ProxyName} ${n.EntranceLabel} ${n.EntranceAgent}`.toLocaleLowerCase().includes(q),
-    );
-  }, [nodeOptions, nodeSearch]);
+    const list = !q
+      ? [...nodeOptions]
+      : nodeOptions.filter((n) =>
+          `${n.ProxyName} ${n.EntranceLabel} ${n.EntranceAgent}`.toLocaleLowerCase().includes(q),
+        );
+    list.sort((a, b) => {
+      const aPinned = initialPlanNodeIds.has(a.ProxyID) ? 0 : 1;
+      const bPinned = initialPlanNodeIds.has(b.ProxyID) ? 0 : 1;
+      if (aPinned !== bPinned) return aPinned - bPinned;
+      return a.ProxyName.toLocaleLowerCase().localeCompare(b.ProxyName.toLocaleLowerCase());
+    });
+    return list;
+  }, [nodeOptions, nodeSearch, initialPlanNodeIds]);
 
-  const assignableUsers = useMemo(() => {
-    if (!assignTarget) return [];
-    const existing = new Set((assignTarget.Subscribers || []).map((s) => s.UserID));
-    return userOptions.filter((u) => !existing.has(u.UserID));
-  }, [assignTarget, userOptions]);
+  const subscriberByUserId = useMemo(() => {
+    const map = new Map<string, PlanSubscriberView>();
+    for (const sub of assignTarget?.Subscribers || []) {
+      map.set(sub.UserID, sub);
+    }
+    return map;
+  }, [assignTarget]);
+
+  const filteredSubscriberUsers = useMemo(() => {
+    const q = subscriberSearch.trim().toLocaleLowerCase();
+    const list = !q
+      ? [...userOptions]
+      : userOptions.filter((u) => u.Label.toLocaleLowerCase().includes(q));
+    list.sort((a, b) => {
+      const aPinned = initialSubscriberIds.has(a.UserID) ? 0 : 1;
+      const bPinned = initialSubscriberIds.has(b.UserID) ? 0 : 1;
+      if (aPinned !== bPinned) return aPinned - bPinned;
+      return a.Label.toLocaleLowerCase().localeCompare(b.Label.toLocaleLowerCase());
+    });
+    return list;
+  }, [userOptions, subscriberSearch, initialSubscriberIds]);
+
+  const subscriberDiff = useMemo(() => {
+    const checkedIds: string[] = [];
+    let added = 0;
+    let removed = 0;
+    for (const u of userOptions) {
+      const isChecked = Boolean(selectedSubscriberIds[u.UserID]);
+      const wasAssigned = initialSubscriberIds.has(u.UserID);
+      if (isChecked) {
+        checkedIds.push(u.UserID);
+        if (!wasAssigned) added++;
+      } else if (wasAssigned) {
+        removed++;
+      }
+    }
+    return { checkedIds, added, removed };
+  }, [userOptions, selectedSubscriberIds, initialSubscriberIds]);
 
   const handleSavePlan = (e: React.FormEvent) => {
     e.preventDefault();
@@ -271,7 +327,7 @@ export const PlansPage: React.FC = () => {
                       className="button button--primary button--small"
                       onClick={() => openAssignModal(plan)}
                     >
-                      {t("Assign user")}
+                      {t("Manage subscribers")}
                     </button>
                     {plan.FiniteSubscriberCount > 0 && (
                       <button
@@ -550,28 +606,26 @@ export const PlansPage: React.FC = () => {
         </form>
       </Modal>
 
-      {/* Assign User Modal */}
+      {/* Manage Subscribers Modal */}
       <Modal
         open={Boolean(assignTarget)}
         onClose={() => setAssignTarget(null)}
         eyebrow={assignTarget?.Name || t("Subscription plans")}
-        title={t("Assign user")}
+        title={t("Manage subscribers")}
         className="grant-access-dialog"
       >
-        {assignTarget && assignableUsers.length > 0 ? (
+        {assignTarget && userOptions.length > 0 ? (
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!assignUserId) return;
               void runAction(
-                "assign-plan",
-                `/plans/${encodeURIComponent(assignTarget.ID)}/assign`,
+                "sync-plan-subscribers",
+                `/plans/${encodeURIComponent(assignTarget.ID)}/subscribers`,
                 {
-                  user_id: assignUserId,
-                  expiration_mode: assignExpMode,
-                  subscription_value: assignExpMode === "finite" ? assignSubValue : "",
-                  subscription_unit: assignExpMode === "finite" ? assignSubUnit : "",
-                  return_to: "plans",
+                  user_ids_json: JSON.stringify(subscriberDiff.checkedIds),
+                  expiration_mode: subscriberDiff.added > 0 ? assignExpMode : "none",
+                  subscription_value: subscriberDiff.added > 0 && assignExpMode === "finite" ? assignSubValue : "",
+                  subscription_unit: subscriberDiff.added > 0 && assignExpMode === "finite" ? assignSubUnit : "",
                 },
                 () => setAssignTarget(null),
               );
@@ -584,62 +638,149 @@ export const PlansPage: React.FC = () => {
                   {modalError}
                 </div>
               )}
-              <label className="field">
-                <span>{t("End user")}</span>
-                <SelectBox
-                  value={assignUserId}
-                  onChange={setAssignUserId}
-                  placeholder={t("Search users")}
-                  options={[
-                    { value: "", label: t("Search users"), disabled: true },
-                    ...assignableUsers.map((u) => ({ value: u.UserID, label: u.Label })),
-                  ]}
-                />
-              </label>
 
-              <div className="membership-plan-fields">
-                <label className="field">
-                  <span>{t("Expiration")}</span>
-                  <SelectBox
-                    searchable={false}
-                    value={assignExpMode}
-                    onChange={(v) => setAssignExpMode(v === "finite" ? "finite" : "none")}
-                    options={[
-                      { value: "none", label: t("No expiration") },
-                      { value: "finite", label: t("Fixed duration") },
-                    ]}
-                  />
-                </label>
-                {assignExpMode === "finite" && (
-                  <div className="membership-extension">
-                    <label className="field">
-                      <span>{t("Duration")}</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={52560000}
-                        value={assignSubValue}
-                        onChange={(e) => setAssignSubValue(e.target.value)}
-                        required
-                      />
-                    </label>
-                    <label className="field">
-                      <span>{t("Unit")}</span>
-                      <SelectBox
-                        searchable={false}
-                        value={assignSubUnit}
-                        onChange={setAssignSubUnit}
-                        options={[
-                          { value: "minutes", label: t("Minutes") },
-                          { value: "hours", label: t("Hours") },
-                          { value: "days", label: t("Days") },
-                          { value: "months", label: t("Calendar months") },
-                        ]}
-                      />
-                    </label>
-                  </div>
+              <section className="plan-node-picker">
+                <div className="plan-node-picker__header">
+                  <h3>{t("Select subscribers")}</h3>
+                  <span className="plan-checklist__summary">
+                    <span>{countLabel(subscriberDiff.checkedIds.length, "subscriber")}</span>
+                    {subscriberDiff.added > 0 && (
+                      <em className="plan-checklist__delta plan-checklist__delta--add">+{subscriberDiff.added}</em>
+                    )}
+                    {subscriberDiff.removed > 0 && (
+                      <em className="plan-checklist__delta plan-checklist__delta--remove">-{subscriberDiff.removed}</em>
+                    )}
+                  </span>
+                </div>
+                <p className="form-help">
+                  {t("Existing subscriptions keep their current usage, reset schedule, and expiration.")}
+                </p>
+                {userOptions.length > 4 && (
+                  <label className="module-search">
+                    <span className="sr-only">{t("Search users")}</span>
+                    <input
+                      type="search"
+                      value={subscriberSearch}
+                      onChange={(e) => setSubscriberSearch(e.target.value)}
+                      placeholder={t("Search users")}
+                      autoComplete="off"
+                    />
+                    {subscriberSearch && (
+                      <button type="button" onClick={() => setSubscriberSearch("")} aria-label={t("Clear search")}>
+                        ×
+                      </button>
+                    )}
+                  </label>
                 )}
-              </div>
+                {filteredSubscriberUsers.length > 0 ? (
+                  <div className="plan-checklist__list" role="group" aria-label={t("Select subscribers")}>
+                    {filteredSubscriberUsers.map((u) => {
+                      const checked = Boolean(selectedSubscriberIds[u.UserID]);
+                      const wasAssigned = initialSubscriberIds.has(u.UserID);
+                      const sub = subscriberByUserId.get(u.UserID);
+                      const rowState =
+                        checked && !wasAssigned
+                          ? "is-adding"
+                          : !checked && wasAssigned
+                            ? "is-removing"
+                            : checked
+                              ? "is-checked"
+                              : "";
+                      return (
+                        <label key={u.UserID} className={`plan-checklist__row ${rowState}`.trim()}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setSelectedSubscriberIds((prev) => ({
+                                ...prev,
+                                [u.UserID]: e.target.checked,
+                              }))
+                            }
+                          />
+                          <span className="proxy-node-user-card__avatar" aria-hidden="true">
+                            {sub?.Initial || u.Label.slice(0, 1).toUpperCase()}
+                          </span>
+                          <span className="plan-checklist__copy">
+                            <strong>{u.Label}</strong>
+                            <small>
+                              {sub
+                                ? `${sub.UsageLabel} / ${sub.QuotaLabel} · ${sub.StatusLabel}`
+                                : t("Not assigned")}
+                            </small>
+                          </span>
+                          <span className="plan-checklist__meta">
+                            {checked && !wasAssigned && (
+                              <span className="plan-checklist__badge plan-checklist__badge--add">+ {t("Add")}</span>
+                            )}
+                            {!checked && wasAssigned && (
+                              <span className="plan-checklist__badge plan-checklist__badge--remove">
+                                {t("Will remove")}
+                              </span>
+                            )}
+                            {checked && wasAssigned && (
+                              <span className="plan-checklist__badge plan-checklist__badge--assigned">
+                                {t("Assigned")}
+                              </span>
+                            )}
+                            <span className="plan-checklist__box" aria-hidden="true">
+                              {checked ? "✓" : ""}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="panel__empty">{t("No matching users.")}</p>
+                )}
+              </section>
+
+              {subscriberDiff.added > 0 && (
+                <div className="membership-plan-fields">
+                  <label className="field">
+                    <span>{t("Expiration for new assignments")}</span>
+                    <SelectBox
+                      searchable={false}
+                      value={assignExpMode}
+                      onChange={(v) => setAssignExpMode(v === "finite" ? "finite" : "none")}
+                      options={[
+                        { value: "none", label: t("No expiration") },
+                        { value: "finite", label: t("Fixed duration") },
+                      ]}
+                    />
+                  </label>
+                  {assignExpMode === "finite" && (
+                    <div className="membership-extension">
+                      <label className="field">
+                        <span>{t("Duration")}</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={52560000}
+                          value={assignSubValue}
+                          onChange={(e) => setAssignSubValue(e.target.value)}
+                          required
+                        />
+                      </label>
+                      <label className="field">
+                        <span>{t("Unit")}</span>
+                        <SelectBox
+                          searchable={false}
+                          value={assignSubUnit}
+                          onChange={setAssignSubUnit}
+                          options={[
+                            { value: "minutes", label: t("Minutes") },
+                            { value: "hours", label: t("Hours") },
+                            { value: "days", label: t("Days") },
+                            { value: "months", label: t("Calendar months") },
+                          ]}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             <footer className="modal__footer">
               <button type="button" className="button button--secondary" onClick={() => setAssignTarget(null)}>
@@ -648,9 +789,9 @@ export const PlansPage: React.FC = () => {
               <button
                 type="submit"
                 className="button button--primary"
-                disabled={!assignUserId || Boolean(busy)}
+                disabled={(subscriberDiff.added === 0 && subscriberDiff.removed === 0) || Boolean(busy)}
               >
-                {t("Assign plan")}
+                {busy === "sync-plan-subscribers" ? t("Saving…") : t("Save changes")}
               </button>
             </footer>
           </form>

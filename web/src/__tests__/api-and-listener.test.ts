@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, fetchPage, submitForm } from "../api/client";
-import { endpointDraftToFields, endpointToDraft, suggestFreePort } from "../components/ListenerEditor";
+import { endpointDraftToFields, endpointToDraft, findHostPortConflict, suggestFreePort } from "../components/ListenerEditor";
 import { parseTimestamp } from "../components/LocalTime";
 import { planDraftToFields, planToDraft } from "../components/MembershipPlanFields";
 import { computeDropIndex, isNoOpSameListDrop, moveBetweenLists, reorderList } from "../utils/dragSort";
@@ -225,5 +225,36 @@ describe("Timestamp normalization and free-port suggestion", () => {
     expect(port).not.toBe(20045);
     expect(port).not.toBe(20000);
     expect(port).not.toBe(443);
+  });
+
+  it("detects per-interface host port conflicts and respects NAT interface bindings", () => {
+    const sockets = [
+      { network: "tcp", address: "::", port: 443, managed: false },
+      { network: "tcp", address: "127.0.0.1", port: 8080, managed: false },
+      { network: "udp", address: "10.0.0.5", port: 9000, managed: false },
+      { network: "tcp", address: "::", port: 8443, managed: true },
+    ];
+    // Wildcard :: conflicts with Caddy [::]:443 TCP and master 127.0.0.1:8080 TCP
+    expect(findHostPortConflict({ protocol: "anytls", listen: "::", listenV4: "", listenV6: "", port: 443 }, sockets)?.port).toBe(443);
+    expect(findHostPortConflict({ protocol: "anytls", listen: "::", listenV4: "", listenV6: "", port: 8080 }, sockets)?.address).toBe("127.0.0.1");
+    // Specific public NIC IP does NOT conflict with 127.0.0.1:8080
+    expect(findHostPortConflict({ protocol: "anytls", listen: "::", listenV4: "45.131.71.16", listenV6: "", port: 8080 }, sockets)).toBeNull();
+    // Specific public NIC IP mapped via 1:1 NAT to 10.0.0.5 DOES conflict with UDP 10.0.0.5:9000 for hysteria2, NOT for TCP-only anytls
+    expect(
+      findHostPortConflict(
+        { protocol: "hysteria2", listen: "::", listenV4: "159.54.178.112", listenV6: "", port: 9000 },
+        sockets,
+        { "159.54.178.112": "10.0.0.5" },
+      )?.address,
+    ).toBe("10.0.0.5");
+    expect(
+      findHostPortConflict(
+        { protocol: "anytls", listen: "::", listenV4: "159.54.178.112", listenV6: "", port: 9000 },
+        sockets,
+        { "159.54.178.112": "10.0.0.5" },
+      ),
+    ).toBeNull();
+    // Theatropolis-managed sockets are ignored here (handled by catalog compatibility check)
+    expect(findHostPortConflict({ protocol: "anytls", listen: "::", listenV4: "", listenV6: "", port: 8443 }, sockets)).toBeNull();
   });
 });

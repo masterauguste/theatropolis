@@ -176,21 +176,61 @@ func TestPlansWebUILifecycleMultiPlanOverlapAndCompensation(t *testing.T) {
 		t.Fatalf("could not find Plan A subscription ID in %+v", userEnv.Data.EndUser.AssignedPlans)
 	}
 
-	// 5. Verify Subscription Nodes disambiguate overlapping JP-Tokyo into "JP-Tokyo · Bonus" & "JP-Tokyo · Standard".
+	// 5. Verify each assigned Plan has its own independent subscription URL and
+	// clean node names without plan-name suffixes.
 	subEnv := getSPA("/users/" + user.ID + "/subscription/nodes")
 	if subEnv.Data.UserSubscription == nil {
 		t.Fatalf("UserSubscription is nil")
 	}
-	var exportedNames []string
-	for _, n := range subEnv.Data.UserSubscription.Nodes {
-		exportedNames = append(exportedNames, n.Name)
+	if len(subEnv.Data.UserSubscription.Plans) != 2 {
+		t.Fatalf("UserSubscription.Plans = %+v, want 2 independent plans", subEnv.Data.UserSubscription.Plans)
 	}
-	if len(exportedNames) != 3 {
-		t.Fatalf("subscription exported nodes = %v, want 3 (DE-Berlin + 2 disambiguated JP-Tokyo)", exportedNames)
+	var planASubView, planBSubView userSubscriptionPlanView
+	for _, pv := range subEnv.Data.UserSubscription.Plans {
+		switch pv.PlanID {
+		case planA.ID:
+			planASubView = pv
+		case planB.ID:
+			planBSubView = pv
+		}
 	}
-	joined := strings.Join(exportedNames, "|")
-	if !strings.Contains(joined, "JP-Tokyo · Standard") || !strings.Contains(joined, "JP-Tokyo · Bonus") {
-		t.Fatalf("overlapping node names not disambiguated: %v", exportedNames)
+	if !planASubView.Enabled || !planBSubView.Enabled || planASubView.ClashURL == "" || planBSubView.ClashURL == "" || planASubView.ClashURL == planBSubView.ClashURL {
+		t.Fatalf("expected distinct enabled per-plan ClashURLs: A=%+v B=%+v", planASubView, planBSubView)
+	}
+	if len(planASubView.Nodes) != 2 || len(planBSubView.Nodes) != 1 {
+		t.Fatalf("unexpected per-plan node counts: A=%d B=%d", len(planASubView.Nodes), len(planBSubView.Nodes))
+	}
+	for _, n := range append(planASubView.Nodes, planBSubView.Nodes...) {
+		if strings.Contains(n.Name, " · ") {
+			t.Fatalf("exported node name should not include plan suffix: %q", n.Name)
+		}
+	}
+
+	// Fetch each Plan's independent Clash subscription URL and verify clean node
+	// names, plan isolation, and Subscription-Userinfo header.
+	fetchPublic := func(fullURL string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, fullURL, nil)
+		rec := httptest.NewRecorder()
+		fixture.handler.ServeHTTP(rec, req)
+		return rec
+	}
+	planAClash := fetchPublic(planASubView.ClashURL)
+	if planAClash.Code != http.StatusOK {
+		t.Fatalf("GET Plan A Clash = %d body=%s", planAClash.Code, planAClash.Body.String())
+	}
+	if body := planAClash.Body.String(); !strings.Contains(body, "JP-Tokyo") || !strings.Contains(body, "DE-Berlin") || strings.Contains(body, "JP-Tokyo · ") {
+		t.Fatalf("Plan A Clash export should have clean node names without plan suffix:\n%s", body)
+	}
+	if info := planAClash.Header().Get("Subscription-Userinfo"); !strings.Contains(info, "total=100000000000") || !strings.Contains(info, "expire=") {
+		t.Fatalf("Plan A Subscription-Userinfo = %q, want total and expire", info)
+	}
+	planBClash := fetchPublic(planBSubView.ClashURL)
+	if planBClash.Code != http.StatusOK {
+		t.Fatalf("GET Plan B Clash = %d body=%s", planBClash.Code, planBClash.Body.String())
+	}
+	if body := planBClash.Body.String(); !strings.Contains(body, "JP-Tokyo") || strings.Contains(body, "DE-Berlin") || strings.Contains(body, "JP-Tokyo · ") {
+		t.Fatalf("Plan B Clash export should contain only clean JP-Tokyo:\n%s", body)
 	}
 
 	// 6. Verify ProxyNode detail page lists both memberships for JP-Tokyo with PlanName and MultiplierLabel.
@@ -297,5 +337,44 @@ func TestPlansWebUILifecycleMultiPlanOverlapAndCompensation(t *testing.T) {
 	userEnvAfter := getSPA("/users/" + user.ID)
 	if len(userEnvAfter.Data.EndUser.AssignedPlans) != 1 || userEnvAfter.Data.EndUser.AssignedPlans[0].PlanName != "Standard Plus" {
 		t.Fatalf("AssignedPlans after deleting Plan B = %+v", userEnvAfter.Data.EndUser.AssignedPlans)
+	}
+
+	// 11. Batch sync plan subscribers (/plans/{id}/subscribers) and user plans (/users/{id}/plans).
+	bob, err := fixture.proxyNodes.CreateUser("bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	planC, err := fixture.proxyNodes.CreatePlan(proxynode.CreatePlanInput{
+		Name: "Plan C", MonthlyQuotaBytes: 50_000_000_000,
+		Nodes: []proxynode.PlanNodeInput{{ProxyNodeID: nodeA.ID, TrafficMultiplierMilli: 1000}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Replace alice with bob on planA in a single sync call.
+	userIDsJSON, _ := json.Marshal([]string{bob.ID})
+	rec = postForm("/plans/"+planA.ID+"/subscribers", url.Values{
+		"user_ids_json":      {string(userIDsJSON)},
+		"expiration_mode":    {"finite"},
+		"subscription_value": {"14"},
+		"subscription_unit":  {"days"},
+	})
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/plans" {
+		t.Fatalf("POST /plans/%s/subscribers = %d loc=%q body=%s", planA.ID, rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	// Assign both planA and planC to alice in a single sync call.
+	planIDsJSON, _ := json.Marshal([]string{planA.ID, planC.ID})
+	rec = postForm("/users/"+user.ID+"/plans", url.Values{
+		"plan_ids_json":      {string(planIDsJSON)},
+		"expiration_mode":    {"none"},
+		"subscription_value": {""},
+		"subscription_unit":  {""},
+	})
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/users/"+user.ID {
+		t.Fatalf("POST /users/%s/plans = %d loc=%q body=%s", user.ID, rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	userEnvBatch := getSPA("/users/" + user.ID)
+	if len(userEnvBatch.Data.EndUser.AssignedPlans) != 2 {
+		t.Fatalf("AssignedPlans after batch user sync = %+v, want 2", userEnvBatch.Data.EndUser.AssignedPlans)
 	}
 }

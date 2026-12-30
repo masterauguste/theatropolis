@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchJSON } from "../api/client";
-import type { EndpointView, ListenerOptionView, PeeringProbePairView, PeeringProbeResponseView } from "../api/types";
+import type {
+  EndpointView,
+  HostListeningSocketView,
+  HostPortsResponseView,
+  ListenerOptionView,
+  PeeringProbePairView,
+  PeeringProbeResponseView,
+} from "../api/types";
 import { useApp } from "../context/AppContext";
 import { SelectBox, type SelectOption } from "./SelectBox";
 
@@ -138,6 +145,29 @@ function listenersOverlap(
   return addrsA.some((x) => addrsB.some((y) => addressesOverlap(x, y)));
 }
 
+export function findHostPortConflict(
+  candidate: { protocol: string; listen: string; listenV4: string; listenV6: string; port: number },
+  hostSockets: readonly HostListeningSocketView[],
+  interfaceBindings?: Record<string, string> | null,
+): HostListeningSocketView | null {
+  if (!candidate.port || hostSockets.length === 0) return null;
+  const nets = listenerNetworks(candidate.protocol).map((n) => n.toLowerCase());
+  const rawAddrs =
+    candidate.protocol === "reverse_wireguard"
+      ? ["::"]
+      : boundAddresses(candidate.listen, candidate.listenV4, candidate.listenV6);
+  const targetAddrs = rawAddrs.map((addr) => interfaceBindings?.[addr] || addr);
+  for (const sock of hostSockets) {
+    if (sock.managed) continue;
+    if (sock.port !== candidate.port) continue;
+    if (!nets.includes(sock.network.toLowerCase())) continue;
+    if (targetAddrs.some((target) => addressesOverlap(target, sock.address))) {
+      return sock;
+    }
+  }
+  return null;
+}
+
 export function suggestFreePort(
   ownerAgent: string,
   protocol: string,
@@ -147,11 +177,14 @@ export function suggestFreePort(
   currentPort = 0,
   listenV4 = "",
   listenV6 = "",
+  hostSockets: readonly HostListeningSocketView[] = [],
+  interfaceBindings?: Record<string, string> | null,
 ): number {
   const others = catalog.filter((preset) => preset.AgentID === ownerAgent && preset.ID !== currentListenerId);
   const isAvailable = (port: number): boolean => {
     if (port < 1024 || port > 65535 || port === 80 || port === 20045 || port === currentPort) return false;
     const cand = { protocol, listen: listen || "::", listenV4, listenV6, port };
+    if (findHostPortConflict(cand, hostSockets, interfaceBindings)) return false;
     return !others.some(
       (preset) =>
         listenersOverlap(cand, {
@@ -317,6 +350,46 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
 
   const ownerAgent = value.protocol === "reverse_wireguard" ? parentAgentId || agentId : agentId;
 
+  const [hostPorts, setHostPorts] = useState<HostListeningSocketView[]>([]);
+  const [hostPortsLoading, setHostPortsLoading] = useState(false);
+  const [hostPortsSupported, setHostPortsSupported] = useState(false);
+  const hostPortsAbortRef = useRef<AbortController | null>(null);
+
+  const scanHostPorts = useCallback(async (targetAgent: string) => {
+    hostPortsAbortRef.current?.abort();
+    if (!targetAgent) {
+      setHostPorts([]);
+      setHostPortsSupported(false);
+      setHostPortsLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    hostPortsAbortRef.current = controller;
+    setHostPortsLoading(true);
+    try {
+      const res = await fetchJSON<HostPortsResponseView>(
+        `/api/agents/${encodeURIComponent(targetAgent)}/host-ports`,
+        { signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      setHostPortsSupported(Boolean(res.online && res.supported && !res.error));
+      setHostPorts(Array.isArray(res.sockets) ? res.sockets : []);
+    } catch {
+      if (controller.signal.aborted) return;
+      setHostPortsSupported(false);
+      setHostPorts([]);
+    } finally {
+      if (!controller.signal.aborted) setHostPortsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void scanHostPorts(ownerAgent);
+    return () => {
+      hostPortsAbortRef.current?.abort();
+    };
+  }, [ownerAgent, scanHostPorts]);
+
   const availablePresets = useMemo(
     () =>
       catalog.filter(
@@ -462,6 +535,21 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
       };
     }
 
+    const hostConflict = findHostPortConflict(candidate, hostPorts, interfaceBindings);
+    if (hostConflict) {
+      const protoLabel = hostConflict.network.toUpperCase();
+      const msg =
+        locale === "zh-CN"
+          ? `端口 ${hostConflict.port}（${protoLabel}）已被本机其他进程占用（${hostConflict.address}），请更换端口或选择其他网卡地址。`
+          : `Port ${hostConflict.port} (${protoLabel}) is already in use by another process on this server (${hostConflict.address}). Choose another port or interface address.`;
+      return {
+        kind: "conflict" as const,
+        title: t("Port in use on host"),
+        message: msg,
+        conflict: msg,
+      };
+    }
+
     const current = catalog.find((preset) => preset.ID === currentListenerId && preset.AgentID === ownerAgent);
     if (current && current.ReferenceCount > 1) {
       return {
@@ -485,10 +573,14 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
     return {
       kind: "compatible" as const,
       title: t("Listener ready"),
-      message: t("This socket is available for a new physical listener."),
+      message: hostPortsLoading
+        ? t("Checking host port usage…")
+        : hostPortsSupported
+          ? t("This socket is available on this server for a new physical listener.")
+          : t("This socket is available for a new physical listener."),
       conflict: "",
     };
-  }, [selectedPreset, value, ownerAgent, catalog, currentListenerId, locale, t]);
+  }, [selectedPreset, value, ownerAgent, catalog, currentListenerId, hostPorts, hostPortsLoading, hostPortsSupported, interfaceBindings, locale, t]);
 
   useEffect(() => {
     onConflictChange?.(statusInfo.conflict);
@@ -842,6 +934,16 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
               {statusInfo.title && <strong>{statusInfo.title}</strong>}
               <span>{statusInfo.message}</span>
             </span>
+            {ownerAgent && !selectedPreset && (hostPortsSupported || hostPortsLoading) && (
+              <button
+                type="button"
+                className="button-link"
+                disabled={hostPortsLoading}
+                onClick={() => void scanHostPorts(ownerAgent)}
+              >
+                {hostPortsLoading ? t("Scanning…") : t("Rescan ports")}
+              </button>
+            )}
           </div>
         </div>
 
@@ -866,6 +968,21 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
                 : `shared by ${selectedPreset.ReferenceCount} logical reference${selectedPreset.ReferenceCount === 1 ? "" : "s"}`}
             </span>
           </div>
+        )}
+
+        {selectedPreset && !showFamilyAndMux && showSS && (
+          <label className="field">
+            <span>{t("Multiplex")}</span>
+            <SelectBox
+              searchable={false}
+              value={value.mux_enabled}
+              onChange={(mux_enabled) => onChange({ ...value, mux_enabled })}
+              options={[
+                { value: "0", label: t("Disabled") },
+                { value: "1", label: t("Enabled (smux)") },
+              ]}
+            />
+          </label>
         )}
 
         {selectedPreset && showRelayIpField && (
@@ -929,6 +1046,8 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
                         Number(value.listen_port || 0),
                         value.listen_v4,
                         value.listen_v6,
+                        hostPorts,
+                        interfaceBindings,
                       );
                       onChange({ ...value, listen_port: String(nextPort) });
                     }}
@@ -978,19 +1097,35 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
             )}
 
             {showSS && (
-              <label className="field">
-                <span>{t("Method")}</span>
-                <SelectBox
-                  searchable={false}
-                  value={value.method}
-                  onChange={(method) => onChange({ ...value, method })}
-                  options={[
-                    { value: "2022-blake3-aes-128-gcm", label: "AES-128-GCM" },
-                    { value: "2022-blake3-aes-256-gcm", label: "AES-256-GCM" },
-                    { value: "2022-blake3-chacha20-poly1305", label: "ChaCha20-Poly1305" },
-                  ]}
-                />
-              </label>
+              <div className={!showFamilyAndMux ? "builder-fields" : undefined}>
+                <label className="field">
+                  <span>{t("Method")}</span>
+                  <SelectBox
+                    searchable={false}
+                    value={value.method}
+                    onChange={(method) => onChange({ ...value, method })}
+                    options={[
+                      { value: "2022-blake3-aes-128-gcm", label: "AES-128-GCM" },
+                      { value: "2022-blake3-aes-256-gcm", label: "AES-256-GCM" },
+                      { value: "2022-blake3-chacha20-poly1305", label: "ChaCha20-Poly1305" },
+                    ]}
+                  />
+                </label>
+                {!showFamilyAndMux && (
+                  <label className="field">
+                    <span>{t("Multiplex")}</span>
+                    <SelectBox
+                      searchable={false}
+                      value={value.mux_enabled}
+                      onChange={(mux_enabled) => onChange({ ...value, mux_enabled })}
+                      options={[
+                        { value: "0", label: t("Disabled") },
+                        { value: "1", label: t("Enabled (smux)") },
+                      ]}
+                    />
+                  </label>
+                )}
+              </div>
             )}
 
             {showTLS && (

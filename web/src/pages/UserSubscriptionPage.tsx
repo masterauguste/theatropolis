@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { ApiError } from "../api/client";
+import type { SubscriptionNodeView, UserSubscriptionPlanView } from "../api/types";
 import { AppLayout } from "../components/AppLayout";
 import { AsyncState } from "../components/AsyncState";
 import { CopyButton } from "../components/CopyButton";
@@ -18,8 +19,8 @@ export const UserSubscriptionPage: React.FC = () => {
   const { data, loading, error, reload } = usePageData(url);
 
   const sub = data?.UserSubscription;
-  const [resetOpen, setResetOpen] = useState(false);
-  const [revokeOpen, setRevokeOpen] = useState(false);
+  const [resetPlanTarget, setResetPlanTarget] = useState<UserSubscriptionPlanView | null>(null);
+  const [revokePlanTarget, setRevokePlanTarget] = useState<UserSubscriptionPlanView | null>(null);
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -37,6 +38,46 @@ export const UserSubscriptionPage: React.FC = () => {
       setBusy(false);
     }
   };
+
+  const renderNodeRow = (node: SubscriptionNodeView, key: string) => (
+    <article key={key} className="subscription-node">
+      <span className="node-role-chip__mark" aria-hidden="true">
+        {node.Initial}
+      </span>
+      <div>
+        <strong>
+          {node.Name}
+          {node.MultiplierLabel && (
+            <>
+              {" "}
+              <span className="multiplier-badge">{node.MultiplierLabel}</span>
+            </>
+          )}
+        </strong>
+        <small>
+          {node.Protocol}
+          {node.AgentName ? ` · ${node.AgentName}` : ""}
+        </small>
+      </div>
+      <div className="subscription-node__families">
+        {node.URIs && node.URIs.length > 0
+          ? node.URIs.map((item) => (
+              <CopyButton
+                key={item.URI}
+                value={item.URI}
+                label={`${t("Copy")} ${item.Family} URI`}
+                className="button button--secondary button--small"
+              />
+            ))
+          : (node.Addresses || []).map((addr) => <span key={addr}>{addr}</span>)}
+      </div>
+      <span className={`membership-status membership-status--${node.StatusCSS}`}>
+        {node.Status}
+      </span>
+    </article>
+  );
+
+  const plans = sub?.Plans || [];
 
   return (
     <AppLayout activeNav={isAdminSub ? "subscriptions" : "users"}>
@@ -68,6 +109,13 @@ export const UserSubscriptionPage: React.FC = () => {
                 </p>
                 <h1>{sub.System ? t("My Subscription") : sub.UserName}</h1>
               </div>
+              {!sub.System && (
+                <div className="page-header__actions">
+                  <Link className="button button--secondary" to={`/users/${encodeURIComponent(sub.UserID)}`}>
+                    {t("Manage plans")}
+                  </Link>
+                </div>
+              )}
             </header>
 
             {actionError && (
@@ -76,132 +124,198 @@ export const UserSubscriptionPage: React.FC = () => {
               </div>
             )}
 
-            <section className="panel subscription-links-panel">
-              <div className="panel__header">
-                <h2>{t("Subscription links")}</h2>
-                <span className={`membership-status membership-status--${sub.Enabled ? "active" : "disabled"}`}>
-                  {sub.Enabled ? t("Active") : t("Inactive")}
-                </span>
-              </div>
-
-              {sub.Enabled ? (
-                <>
-                  <div className="subscription-link-grid">
-                    <article>
-                      <span className="protocol-badge">Clash</span>
-                      <code>{sub.ClashURL}</code>
-                      <CopyButton value={sub.ClashURL} />
-                    </article>
-                    <article>
-                      <span className="protocol-badge">Surge</span>
-                      <code>{sub.SurgeURL}</code>
-                      <CopyButton value={sub.SurgeURL} />
-                    </article>
-                    <article>
-                      <span className="protocol-badge">sing-box</span>
-                      <code>{sub.SingBoxURL}</code>
-                      <CopyButton value={sub.SingBoxURL} />
-                    </article>
+            {sub.System ? (
+              <>
+                <section className="panel subscription-links-panel">
+                  <div className="panel__header">
+                    <h2>{t("Subscription links")}</h2>
+                    <span className={`membership-status membership-status--${sub.Enabled ? "active" : "disabled"}`}>
+                      {sub.Enabled ? t("Active") : t("Inactive")}
+                    </span>
                   </div>
-                  {!sub.System && (
-                    <div className="panel__actions">
-                      <button type="button" className="button button--danger" onClick={() => setResetOpen(true)}>
-                        {t("Reset subscription link")}
-                      </button>
-                      <button type="button" className="button button--danger" onClick={() => setRevokeOpen(true)}>
-                        {t("Revoke link")}
-                      </button>
+                  {sub.Enabled ? (
+                    <div className="subscription-link-grid">
+                      <article>
+                        <span className="protocol-badge">Clash</span>
+                        <code>{sub.ClashURL}</code>
+                        <CopyButton value={sub.ClashURL} />
+                      </article>
+                      <article>
+                        <span className="protocol-badge">Surge</span>
+                        <code>{sub.SurgeURL}</code>
+                        <CopyButton value={sub.SurgeURL} />
+                      </article>
+                      <article>
+                        <span className="protocol-badge">sing-box</span>
+                        <code>{sub.SingBoxURL}</code>
+                        <CopyButton value={sub.SingBoxURL} />
+                      </article>
+                    </div>
+                  ) : (
+                    <div className="panel__empty">
+                      <strong>{t("No subscription link")}</strong>
                     </div>
                   )}
-                </>
-              ) : (
-                <div className="panel__empty panel__empty--action">
-                  <strong>{t("No subscription link")}</strong>
-                  <button
-                    type="button"
-                    className="button button--primary"
-                    disabled={busy}
-                    onClick={() => void runAction(`/users/${encodeURIComponent(sub.UserID)}/subscription/token`, {})}
-                  >
-                    {t("Create subscription")}
-                  </button>
-                </div>
-              )}
-            </section>
+                </section>
 
-            <section className="panel">
-              <div className="panel__header">
-                <h2>{t("Nodes")}</h2>
-                <span className="panel__count">{countLabel(sub.Nodes?.length || 0, "node")}</span>
-              </div>
-              {sub.Nodes && sub.Nodes.length > 0 ? (
-                <div className="subscription-node-list">
-                  {sub.Nodes.map((node, idx) => (
-                    <article key={`${node.AgentID}-${node.Name}-${idx}`} className="subscription-node">
-                      <span className="node-role-chip__mark" aria-hidden="true">
-                        {node.Initial}
-                      </span>
-                      <div>
-                        <strong>{node.Name}</strong>
-                        <small>
-                          {node.Protocol}
-                          {node.AgentName ? ` · ${node.AgentName}` : ""}
-                          {node.PlanName ? ` · ${node.PlanName}` : ""}
-                          {node.MultiplierLabel ? ` (${node.MultiplierLabel})` : ""}
-                        </small>
-                      </div>
-                      <div className="subscription-node__families">
-                        {node.URIs && node.URIs.length > 0
-                          ? node.URIs.map((item) => (
-                              <CopyButton
-                                key={item.URI}
-                                value={item.URI}
-                                label={`${t("Copy")} ${item.Family} URI`}
-                                className="button button--secondary button--small"
-                              />
-                            ))
-                          : (node.Addresses || []).map((addr) => <span key={addr}>{addr}</span>)}
-                      </div>
-                      <span className={`membership-status membership-status--${node.StatusCSS}`}>
-                        {node.Status}
-                      </span>
-                    </article>
-                  ))}
-                </div>
-              ) : (
-                <div className="panel__empty">
-                  <strong>{t("No Node Access")}</strong>
-                  {!sub.System && (
-                    <Link className="button-link" to={`/users/${encodeURIComponent(sub.UserID)}`}>
-                      {t("Assign plan")}
-                    </Link>
+                <section className="panel">
+                  <div className="panel__header">
+                    <h2>{t("Nodes")}</h2>
+                    <span className="panel__count">{countLabel(sub.Nodes?.length || 0, "node")}</span>
+                  </div>
+                  {sub.Nodes && sub.Nodes.length > 0 ? (
+                    <div className="subscription-node-list">
+                      {sub.Nodes.map((node, idx) => renderNodeRow(node, `${node.AgentID}-${node.Name}-${idx}`))}
+                    </div>
+                  ) : (
+                    <div className="panel__empty">
+                      <strong>{t("No Node Access")}</strong>
+                    </div>
                   )}
+                </section>
+              </>
+            ) : plans.length > 0 ? (
+              <div className="subscription-plan-stack">
+                {plans.map((plan) => {
+                  const planNodes = plan.Nodes || [];
+                  return (
+                    <section key={plan.SubscriptionID} className="panel subscription-links-panel">
+                      <div className="panel__header">
+                        <div className="plan-card__identity">
+                          <span
+                            className={`node-role-chip__mark node-role-chip__mark--${plan.Tone}`}
+                            aria-hidden="true"
+                          >
+                            {plan.Initial}
+                          </span>
+                          <div>
+                            <h2>{plan.PlanName}</h2>
+                            <p className="plan-card__meta">
+                              <span>
+                                {plan.UsageLabel} / {plan.QuotaLabel}
+                              </span>
+                              <span>·</span>
+                              <span>{countLabel(planNodes.length, "node")}</span>
+                            </p>
+                          </div>
+                        </div>
+                        <span className={`membership-status membership-status--${plan.StatusClass}`}>
+                          {plan.StatusLabel}
+                        </span>
+                      </div>
+
+                      {plan.Enabled ? (
+                        <>
+                          <div className="subscription-link-grid">
+                            <article>
+                              <span className="protocol-badge">Clash</span>
+                              <code>{plan.ClashURL}</code>
+                              <CopyButton value={plan.ClashURL} />
+                            </article>
+                            <article>
+                              <span className="protocol-badge">Surge</span>
+                              <code>{plan.SurgeURL}</code>
+                              <CopyButton value={plan.SurgeURL} />
+                            </article>
+                            <article>
+                              <span className="protocol-badge">sing-box</span>
+                              <code>{plan.SingBoxURL}</code>
+                              <CopyButton value={plan.SingBoxURL} />
+                            </article>
+                          </div>
+                          <div className="panel__actions">
+                            <button
+                              type="button"
+                              className="button button--danger button--small"
+                              disabled={busy}
+                              onClick={() => setResetPlanTarget(plan)}
+                            >
+                              {t("Reset subscription link")}
+                            </button>
+                            <button
+                              type="button"
+                              className="button button--danger button--small"
+                              disabled={busy}
+                              onClick={() => setRevokePlanTarget(plan)}
+                            >
+                              {t("Revoke link")}
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="panel__empty panel__empty--action">
+                          <strong>{t("No subscription link")}</strong>
+                          <button
+                            type="button"
+                            className="button button--primary"
+                            disabled={busy}
+                            onClick={() =>
+                              void runAction(
+                                `/plan-subscriptions/${encodeURIComponent(plan.SubscriptionID)}/subscription/token`,
+                                {},
+                              )
+                            }
+                          >
+                            {t("Create subscription")}
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="subscription-plan-group">
+                        <div className="subscription-plan-group__header">
+                          <h3>{t("Nodes")}</h3>
+                          <span className="panel__count">{countLabel(planNodes.length, "node")}</span>
+                        </div>
+                        {planNodes.length > 0 ? (
+                          <div className="subscription-node-list">
+                            {planNodes.map((node, idx) =>
+                              renderNodeRow(node, `${plan.SubscriptionID}-${node.AgentID}-${node.Name}-${idx}`),
+                            )}
+                          </div>
+                        ) : (
+                          <div className="panel__empty">
+                            <strong>{t("No Proxy Nodes included yet.")}</strong>
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            ) : (
+              <section className="panel">
+                <div className="panel__empty panel__empty--action">
+                  <strong>{t("No plans assigned yet.")}</strong>
+                  <Link className="button button--primary" to={`/users/${encodeURIComponent(sub.UserID)}`}>
+                    {t("Assign plans")}
+                  </Link>
                 </div>
-              )}
-            </section>
+              </section>
+            )}
 
             <Modal
-              open={resetOpen}
-              onClose={() => setResetOpen(false)}
-              eyebrow={t("Subscription link")}
+              open={Boolean(resetPlanTarget)}
+              onClose={() => setResetPlanTarget(null)}
+              eyebrow={resetPlanTarget?.PlanName || t("Subscription link")}
               title={t("Reset subscription link?")}
               size="compact"
               footer={
                 <>
-                  <button type="button" className="button button--secondary" onClick={() => setResetOpen(false)}>
+                  <button type="button" className="button button--secondary" onClick={() => setResetPlanTarget(null)}>
                     {t("Cancel")}
                   </button>
                   <button
                     type="button"
                     className="button button--danger"
-                    disabled={busy}
-                    onClick={() =>
+                    disabled={busy || !resetPlanTarget}
+                    onClick={() => {
+                      if (!resetPlanTarget) return;
                       void runAction(
-                        `/users/${encodeURIComponent(sub.UserID)}/subscription/reset`,
+                        `/plan-subscriptions/${encodeURIComponent(resetPlanTarget.SubscriptionID)}/subscription/reset`,
                         { confirm_reset: "yes" },
-                        () => setResetOpen(false),
-                      )
-                    }
+                        () => setResetPlanTarget(null),
+                      );
+                    }}
                   >
                     {t("Reset link and credentials")}
                   </button>
@@ -216,27 +330,28 @@ export const UserSubscriptionPage: React.FC = () => {
             </Modal>
 
             <Modal
-              open={revokeOpen}
-              onClose={() => setRevokeOpen(false)}
-              eyebrow={t("Subscription link")}
+              open={Boolean(revokePlanTarget)}
+              onClose={() => setRevokePlanTarget(null)}
+              eyebrow={revokePlanTarget?.PlanName || t("Subscription link")}
               title={t("Revoke link")}
               size="compact"
               footer={
                 <>
-                  <button type="button" className="button button--secondary" onClick={() => setRevokeOpen(false)}>
+                  <button type="button" className="button button--secondary" onClick={() => setRevokePlanTarget(null)}>
                     {t("Cancel")}
                   </button>
                   <button
                     type="button"
                     className="button button--danger"
-                    disabled={busy}
-                    onClick={() =>
+                    disabled={busy || !revokePlanTarget}
+                    onClick={() => {
+                      if (!revokePlanTarget) return;
                       void runAction(
-                        `/users/${encodeURIComponent(sub.UserID)}/subscription/revoke`,
+                        `/plan-subscriptions/${encodeURIComponent(revokePlanTarget.SubscriptionID)}/subscription/revoke`,
                         {},
-                        () => setRevokeOpen(false),
-                      )
-                    }
+                        () => setRevokePlanTarget(null),
+                      );
+                    }}
                   >
                     {t("Revoke link")}
                   </button>

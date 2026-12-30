@@ -197,8 +197,8 @@ func TestSchemaSixteenMigrationOnlyAdvancesUserAuthorityRevision(t *testing.T) {
 	if err := json.Unmarshal(contents, &persisted); err != nil {
 		t.Fatal(err)
 	}
-	if SchemaVersion != 23 {
-		t.Fatalf("test requires current schema v23, got v%d", SchemaVersion)
+	if SchemaVersion != 24 {
+		t.Fatalf("test requires current schema v24, got v%d", SchemaVersion)
 	}
 	if persisted.SchemaVersion != SchemaVersion {
 		t.Fatalf("persisted schema version = %d, want %d", persisted.SchemaVersion, SchemaVersion)
@@ -2809,6 +2809,105 @@ func TestDirectBranchRoutesMatchingTrafficToHopDirectOutbound(t *testing.T) {
 		parsedGeo.HTTPClients[0].Tag != "tp-rule-set-http" ||
 		parsedGeo.HTTPClients[0].Detour != "tp-direct" {
 		t.Fatalf("geosite config missing direct http_client: %+v", parsedGeo)
+	}
+}
+
+func TestConvertBlockBranchToLinkPreservesPriorityAndRejectsLoops(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "proxy-node-state.json"), testBuild())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name:      "ConvertTest",
+		RootAgent: "edge-a",
+		Entrance: Endpoint{
+			Protocol:   ProtocolShadowsocks,
+			Listen:     "::",
+			ListenPort: 8388,
+			Family:     "ipv4",
+			Method:     "2022-blake3-aes-128-gcm",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Rule 0: conditional block
+	first, err := store.AddBlockBranch(node.ID, AddBlockBranchInput{
+		ParentHopID: node.Entrance.HopID,
+		Action:      TargetReject,
+		Match:       MatchDomainSuffix,
+		Values:      []string{"ads.example"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Rule 1: conditional direct (this is the one we will convert to a Link)
+	middle, err := store.AddBlockBranch(node.ID, AddBlockBranchInput{
+		ParentHopID: node.Entrance.HopID,
+		Action:      TargetDirect,
+		Match:       MatchGeosite,
+		Values:      []string{"category-ai-!cn"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Rule 2: conditional block after middle
+	last, err := store.AddBlockBranch(node.ID, AddBlockBranchInput{
+		ParentHopID: node.Entrance.HopID,
+		Action:      TargetReject,
+		Match:       MatchDomainSuffix,
+		Values:      []string{"tracker.example"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Ancestor loop (edge-a -> edge-a) must fail without modifying state.
+	if _, _, _, err := store.ConvertBlockBranchToLink(node.ID, middle.Rule.ID, AddBranchInput{
+		AddLinkInput: AddLinkInput{
+			ChildAgent: "edge-a",
+			Endpoint:   Endpoint{Protocol: ProtocolShadowsocks, Listen: "::", ListenPort: 8443, Family: "ipv4", Method: "2022-blake3-aes-128-gcm"},
+		},
+		Match:  MatchGeosite,
+		Values: []string{"category-ai-!cn"},
+	}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("ancestor loop convert err = %v, want ErrConflict", err)
+	}
+
+	// Convert middle Direct rule into a Link to edge-b while preserving priority order 1.
+	link, child, rule, err := store.ConvertBlockBranchToLink(node.ID, middle.Rule.ID, AddBranchInput{
+		AddLinkInput: AddLinkInput{
+			ChildAgent: "edge-b",
+			Endpoint:   Endpoint{Protocol: ProtocolShadowsocks, Listen: "::", ListenPort: 8443, Family: "ipv4", Method: "2022-blake3-aes-128-gcm"},
+		},
+		Match:  MatchGeosite,
+		Values: []string{"openai"},
+	})
+	if err != nil {
+		t.Fatalf("ConvertBlockBranchToLink() error = %v", err)
+	}
+	if link.ChildHopID != child.ID || child.AgentID != "edge-b" || rule.ID != middle.Rule.ID {
+		t.Fatalf("converted link=%+v child=%+v rule=%+v", link, child, rule)
+	}
+
+	updated, ok := store.ProxyNode(node.ID)
+	if !ok {
+		t.Fatal("missing node after conversion")
+	}
+	if len(updated.BlockBranches) != 2 || len(updated.Links) != 1 || len(updated.Hops) != 2 {
+		t.Fatalf("unexpected topology counts: blocks=%d links=%d hops=%d", len(updated.BlockBranches), len(updated.Links), len(updated.Hops))
+	}
+	ordered := orderedRulesForHop(updated, node.Entrance.HopID)
+	if len(ordered) != 3 {
+		t.Fatalf("ordered rule count = %d, want 3", len(ordered))
+	}
+	if ordered[0].rule.ID != first.Rule.ID || ordered[1].rule.ID != middle.Rule.ID || ordered[2].rule.ID != last.Rule.ID {
+		t.Fatalf("rule priority order shifted: got [%s, %s, %s], want [%s, %s, %s]",
+			ordered[0].rule.ID, ordered[1].rule.ID, ordered[2].rule.ID,
+			first.Rule.ID, middle.Rule.ID, last.Rule.ID)
+	}
+	if ordered[1].linkIndex < 0 || !slices.Equal(ordered[1].rule.Values, []string{"openai"}) {
+		t.Fatalf("converted middle rule = %+v, want link rule with updated values", ordered[1])
 	}
 }
 

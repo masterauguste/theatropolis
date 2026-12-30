@@ -39,39 +39,41 @@ export const PortalPage: React.FC = () => {
               </section>
             ) : (
               <>
-                <section className="panel subscription-links-panel">
-                  <div className="panel__header">
-                    <h2>{t("Configuration Subscriptions")}</h2>
+                {!(portal.Plans && portal.Plans.length > 0) && (
+                  <section className="panel subscription-links-panel">
+                    <div className="panel__header">
+                      <h2>{t("Configuration Subscriptions")}</h2>
+                      {portal.Subscription?.Enabled ? (
+                        <span className="membership-status membership-status--active">{t("Available")}</span>
+                      ) : (
+                        <span className="membership-status membership-status--disabled">{t("Unavailable")}</span>
+                      )}
+                    </div>
                     {portal.Subscription?.Enabled ? (
-                      <span className="membership-status membership-status--active">{t("Available")}</span>
+                      <div className="subscription-link-grid">
+                        <article>
+                          <span className="protocol-badge">Clash</span>
+                          <code>{portal.Subscription.ClashURL}</code>
+                          <CopyButton value={portal.Subscription.ClashURL} />
+                        </article>
+                        <article>
+                          <span className="protocol-badge">Surge</span>
+                          <code>{portal.Subscription.SurgeURL}</code>
+                          <CopyButton value={portal.Subscription.SurgeURL} />
+                        </article>
+                        <article>
+                          <span className="protocol-badge">sing-box</span>
+                          <code>{portal.Subscription.SingBoxURL}</code>
+                          <CopyButton value={portal.Subscription.SingBoxURL} />
+                        </article>
+                      </div>
                     ) : (
-                      <span className="membership-status membership-status--disabled">{t("Unavailable")}</span>
+                      <div className="panel__empty">
+                        <strong>{t("Configuration subscriptions are unavailable.")}</strong>
+                      </div>
                     )}
-                  </div>
-                  {portal.Subscription?.Enabled ? (
-                    <div className="subscription-link-grid">
-                      <article>
-                        <span className="protocol-badge">Clash</span>
-                        <code>{portal.Subscription.ClashURL}</code>
-                        <CopyButton value={portal.Subscription.ClashURL} />
-                      </article>
-                      <article>
-                        <span className="protocol-badge">Surge</span>
-                        <code>{portal.Subscription.SurgeURL}</code>
-                        <CopyButton value={portal.Subscription.SurgeURL} />
-                      </article>
-                      <article>
-                        <span className="protocol-badge">sing-box</span>
-                        <code>{portal.Subscription.SingBoxURL}</code>
-                        <CopyButton value={portal.Subscription.SingBoxURL} />
-                      </article>
-                    </div>
-                  ) : (
-                    <div className="panel__empty">
-                      <strong>{t("Configuration subscriptions are unavailable.")}</strong>
-                    </div>
-                  )}
-                </section>
+                  </section>
+                )}
 
                 <section className="panel daily-usage-panel">
                   <div className="panel__header">
@@ -150,6 +152,30 @@ export const PortalPage: React.FC = () => {
                               </dd>
                             </div>
                           </dl>
+
+                          {plan.SubscriptionEnabled ? (
+                            <div className="portal-plan-subscriptions">
+                              <div className="subscription-link-grid">
+                                <article>
+                                  <span className="protocol-badge">Clash</span>
+                                  <code>{plan.ClashURL}</code>
+                                  <CopyButton value={plan.ClashURL || ""} />
+                                </article>
+                                <article>
+                                  <span className="protocol-badge">Surge</span>
+                                  <code>{plan.SurgeURL}</code>
+                                  <CopyButton value={plan.SurgeURL || ""} />
+                                </article>
+                                <article>
+                                  <span className="protocol-badge">sing-box</span>
+                                  <code>{plan.SingBoxURL}</code>
+                                  <CopyButton value={plan.SingBoxURL || ""} />
+                                </article>
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="form-help">{t("Configuration subscriptions are unavailable.")}</p>
+                          )}
 
                           {plan.Nodes && plan.Nodes.length > 0 && (
                             <div className="portal-plan-nodes">

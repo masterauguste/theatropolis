@@ -116,6 +116,8 @@ type Server struct {
 	closeOnce                        sync.Once
 	reverseProbeMu                   sync.Mutex
 	reverseProbeWaiters              map[string]chan bool
+	hostPortsProbeMu                 sync.Mutex
+	hostPortsProbeWaiters            map[string]chan hostPortsProbeResult
 }
 
 type ManagedUserTraffic struct {
@@ -186,6 +188,7 @@ func NewServer(
 		peerLatency:                 make(map[PeerLatencyKey]LinkLatencyState),
 		peerLatencyTrigger:          make(chan struct{}, 1),
 		reverseProbeWaiters:         make(map[string]chan bool),
+		hostPortsProbeWaiters:       make(map[string]chan hostPortsProbeResult),
 	}
 	return server
 }
@@ -471,6 +474,9 @@ func (s *Server) Connect(stream controlv1.AgentControlService_ConnectServer) err
 	}
 	if _, supported := session.capabilities[ReverseWireGuardCapability]; supported {
 		authResult.GetAuthenticationResult().Capabilities = append(authResult.GetAuthenticationResult().Capabilities, ReverseWireGuardCapability)
+	}
+	if _, supported := session.capabilities[HostPortsCapability]; supported {
+		authResult.GetAuthenticationResult().Capabilities = append(authResult.GetAuthenticationResult().Capabilities, HostPortsCapability)
 	}
 	if _, supported := session.capabilities[ACMEHTTP01RelayCapability]; supported {
 		authResult.GetAuthenticationResult().Capabilities = append(
@@ -989,6 +995,8 @@ func (s *Server) handleAgentFrame(
 		return s.handleLinkLatencyProbeReport(agentID, payload.LinkLatencyProbeReport)
 	case *controlv1.AgentFrame_ReverseTunnelProbeReport:
 		return s.handleReverseTunnelProbeReport(agentID, payload.ReverseTunnelProbeReport)
+	case *controlv1.AgentFrame_HostPortsProbeReport:
+		return s.handleHostPortsProbeReport(agentID, payload.HostPortsProbeReport)
 	case *controlv1.AgentFrame_ManagedUserTrafficReport:
 		return s.handleManagedUserTrafficReport(ctx, agentID, payload.ManagedUserTrafficReport)
 	case *controlv1.AgentFrame_ManagedUserAuthorityReport:

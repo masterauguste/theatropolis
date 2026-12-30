@@ -246,6 +246,9 @@ func (r *Runner) runControlSession(
 		hello.Capabilities = append(hello.Capabilities, control.LinkLatencyCapability)
 	}
 	hello.Capabilities = append(hello.Capabilities, control.LinkLatencyProbeCapability)
+	if runtime.GOOS == "linux" {
+		hello.Capabilities = append(hello.Capabilities, control.HostPortsCapability)
+	}
 	if r.peerLatencyActive {
 		hello.Capabilities = append(hello.Capabilities, control.PeerLatencyListenerCapability)
 	}
@@ -356,6 +359,7 @@ func (r *Runner) runControlSession(
 	linkLatencyProbeReports := make(chan linkLatencyProbeResult, control.DefaultCommandQueue)
 	reverseProbeReports := make(chan *controlv1.ReverseTunnelProbeReport, 1)
 	reverseProbing := false
+	hostPortsProbeReports := make(chan *controlv1.HostPortsProbeReport, 4)
 	// The periodic prober is per-session: a reconnect re-arms its state, so
 	// the first probe of a fresh session re-reports the public address and
 	// the master re-learns it even though reports are change-only within a
@@ -482,6 +486,25 @@ func (r *Runner) runControlSession(
 					case <-sessionContext.Done():
 					}
 				}(command.ReverseTunnelProbe)
+			case *controlv1.MasterFrame_HostPortsProbe:
+				if command.HostPortsProbe == nil || command.HostPortsProbe.GetRequestId() == "" {
+					return errors.New("invalid host ports probe command")
+				}
+				activePath := ""
+				if provider, ok := r.Manager.(activeConfigPathProvider); ok {
+					activePath = provider.ActiveConfigPath()
+				}
+				go func(reqID, cfgPath string) {
+					sockets, err := scanHostListeningSockets(cfgPath)
+					report := &controlv1.HostPortsProbeReport{RequestId: reqID, Sockets: sockets}
+					if err != nil {
+						report.Error = err.Error()
+					}
+					select {
+					case hostPortsProbeReports <- report:
+					case <-sessionContext.Done():
+					}
+				}(command.HostPortsProbe.GetRequestId(), activePath)
 			case *controlv1.MasterFrame_ManagedUserAuthority:
 				manager, ok := r.Manager.(managedUserAuthorityManager)
 				if !ok {
@@ -588,6 +611,11 @@ func (r *Runner) runControlSession(
 			reverseProbing = false
 			agentSequence++
 			if err := stream.Send(&controlv1.AgentFrame{Sequence: agentSequence, Payload: &controlv1.AgentFrame_ReverseTunnelProbeReport{ReverseTunnelProbeReport: report}}); err != nil {
+				return err
+			}
+		case report := <-hostPortsProbeReports:
+			agentSequence++
+			if err := stream.Send(&controlv1.AgentFrame{Sequence: agentSequence, Payload: &controlv1.AgentFrame_HostPortsProbeReport{HostPortsProbeReport: report}}); err != nil {
 				return err
 			}
 		case <-latencyTicks:

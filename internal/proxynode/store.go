@@ -29,8 +29,9 @@ type Store struct {
 	build             BuildInfo
 	now               func() time.Time
 	accounting        *accountingDB
-	userIndex         map[string]int
-	subscriptionIndex map[string]int
+	userIndex                  map[string]int
+	subscriptionIndex          map[string]int
+	planSubscriptionTokenIndex map[string]int
 }
 
 func Open(path string, build BuildInfo) (*Store, error) {
@@ -215,6 +216,12 @@ func Open(path string, build BuildInfo) (*Store, error) {
 		}
 		stored.SchemaVersion = 23
 	}
+	if stored.SchemaVersion == 23 {
+		if err := migrateSchemaV23(&stored.Data, store.now().UTC()); err != nil {
+			return nil, fmt.Errorf("%w: migrate per-plan subscription tokens: %v", ErrInvalidState, err)
+		}
+		stored.SchemaVersion = 24
+	}
 	if stored.SchemaVersion != SchemaVersion {
 		return nil, fmt.Errorf("%w: unsupported schema version %d", ErrInvalidState, stored.SchemaVersion)
 	}
@@ -346,6 +353,40 @@ func (s *Store) SetAdministratorProxyAccess(enabled bool) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+func uniqueSubscriptionTokenForState(state *State) (string, error) {
+	for attempts := 0; attempts < 5; attempts++ {
+		token, err := randomID("sub")
+		if err != nil {
+			return "", err
+		}
+		if slices.ContainsFunc(state.Users, func(user User) bool { return user.Subscription.Token == token }) {
+			continue
+		}
+		if slices.ContainsFunc(state.PlanSubscriptions, func(sub PlanSubscription) bool { return sub.Subscription.Token == token }) {
+			continue
+		}
+		return token, nil
+	}
+	return "", errors.New("could not allocate a unique subscription token")
+}
+
+func migrateSchemaV23(state *State, now time.Time) error {
+	for index := range state.PlanSubscriptions {
+		if state.PlanSubscriptions[index].Subscription.Token != "" {
+			continue
+		}
+		token, err := uniqueSubscriptionTokenForState(state)
+		if err != nil {
+			return err
+		}
+		state.PlanSubscriptions[index].Subscription = UserSubscription{
+			Token:     token,
+			UpdatedAt: now,
+		}
+	}
+	return nil
 }
 
 func uniqueSubscriptionToken(users []User) (string, error) {
@@ -1507,6 +1548,101 @@ func (s *Store) UpdateBlockBranch(nodeID, ruleID string, input UpdateRuleInput) 
 	})
 }
 
+// ConvertBlockBranchToLink atomically replaces a conditional local terminal
+// branch (Direct or Reject) with a Link and fresh child Hop while preserving
+// the rule's exact first-match priority order on its parent Hop.
+func (s *Store) ConvertBlockBranchToLink(nodeID, ruleID string, input AddBranchInput) (Link, Hop, Rule, error) {
+	values := normalizeValues(input.Values)
+	if input.Match == MatchNone {
+		return Link{}, Hop{}, Rule{}, fmt.Errorf("%w: conditional rule conversion requires a conditional match", ErrInvalidState)
+	}
+	if err := validateRule(Rule{Match: input.Match, Values: values}); err != nil {
+		return Link{}, Hop{}, Rule{}, fmt.Errorf("%w: %v", ErrInvalidState, err)
+	}
+	input.ChildAgent = strings.TrimSpace(input.ChildAgent)
+	input.Endpoint = normalizeEndpoint(input.Endpoint)
+	if input.Final.Type == "" {
+		input.Final = Target{Type: TargetDirect}
+	}
+	if !validAgentID(input.ChildAgent) {
+		return Link{}, Hop{}, Rule{}, fmt.Errorf("%w: invalid child Hop", ErrInvalidState)
+	}
+	if (input.Final.Type != TargetDirect && input.Final.Type != TargetReject) || input.Final.LinkID != "" {
+		return Link{}, Hop{}, Rule{}, fmt.Errorf("%w: initial terminal exit must be Direct or Reject", ErrInvalidState)
+	}
+	if err := generateEndpointSecrets(&input.Endpoint); err != nil {
+		return Link{}, Hop{}, Rule{}, err
+	}
+	linkID, err := randomID("lnk")
+	if err != nil {
+		return Link{}, Hop{}, Rule{}, err
+	}
+	hopID, err := randomID("hop")
+	if err != nil {
+		return Link{}, Hop{}, Rule{}, err
+	}
+	credential, err := generateCredential(input.Endpoint)
+	if err != nil {
+		return Link{}, Hop{}, Rule{}, err
+	}
+	now := s.now().UTC()
+	child := Hop{
+		ID: hopID, Name: input.ChildAgent, AgentID: input.ChildAgent,
+		OutboundV4: normalizeOptionalIP(input.ChildOutboundV4),
+		OutboundV6: normalizeOptionalIP(input.ChildOutboundV6),
+		Final:      input.Final, CreatedAt: now, UpdatedAt: now,
+	}
+	var link Link
+	var createdRule Rule
+	err = s.mutateProxyNode(nodeID, func(state *State, node *ProxyNode) error {
+		blockIndex := slices.IndexFunc(node.BlockBranches, func(branch BlockBranch) bool { return branch.Rule.ID == ruleID })
+		if blockIndex < 0 {
+			return ErrNotFound
+		}
+		existing := node.BlockBranches[blockIndex]
+		parentHopID := existing.ParentHopID
+		if !slices.ContainsFunc(node.Hops, func(hop Hop) bool { return hop.ID == parentHopID }) {
+			return ErrNotFound
+		}
+		if _, repeated := AncestorAgentIDs(*node, parentHopID)[input.ChildAgent]; repeated {
+			return fmt.Errorf("%w: destination Agent already appears earlier in this branch", ErrConflict)
+		}
+		createdRule = Rule{
+			ID:     existing.Rule.ID,
+			Match:  input.Match,
+			Values: values,
+			Order:  existing.Rule.Order,
+		}
+		link = Link{
+			ID:            linkID,
+			ParentHopID:   parentHopID,
+			ChildHopID:    hopID,
+			SourceAddress: normalizeOptionalIP(input.SourceAddress),
+			Endpoint:      input.Endpoint,
+			Credential:    credential,
+			Rules:         []Rule{createdRule},
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		}
+		link.Order = len(orderedSiblingLinkIndexes(*node, parentHopID))
+		for siblingIndex := range node.Links {
+			sibling := &node.Links[siblingIndex]
+			if sibling.ParentHopID != parentHopID || !sibling.Fallback {
+				continue
+			}
+			link.Order = sibling.Order
+			sibling.Order++
+			break
+		}
+		node.BlockBranches = slices.Delete(node.BlockBranches, blockIndex, blockIndex+1)
+		node.Hops = append(node.Hops, child)
+		node.Links = append(node.Links, link)
+		normalizeRuleOrders(node)
+		return validateListenerLayout(state)
+	})
+	return link, child, createdRule, err
+}
+
 func (s *Store) DeleteBlockBranch(nodeID, ruleID string) error {
 	return s.mutateProxyNode(nodeID, func(_ *State, node *ProxyNode) error {
 		before := len(node.BlockBranches)
@@ -1962,11 +2098,18 @@ func (s *Store) persistStateAndAccountingLocked(next State, build BuildInfo) err
 func (s *Store) rebuildIndexesLocked() {
 	s.userIndex = make(map[string]int, len(s.state.Users))
 	s.subscriptionIndex = make(map[string]int, len(s.state.Users))
+	s.planSubscriptionTokenIndex = make(map[string]int, len(s.state.PlanSubscriptions))
 	for index := range s.state.Users {
 		user := &s.state.Users[index]
 		s.userIndex[user.ID] = index
 		if user.Subscription.Token != "" {
 			s.subscriptionIndex[user.Subscription.Token] = index
+		}
+	}
+	for index := range s.state.PlanSubscriptions {
+		sub := &s.state.PlanSubscriptions[index]
+		if sub.Subscription.Token != "" {
+			s.planSubscriptionTokenIndex[sub.Subscription.Token] = index
 		}
 	}
 }

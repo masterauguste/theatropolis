@@ -126,12 +126,16 @@ type userPlanNodeView struct {
 }
 
 type endUserPortalPlanView struct {
-	SubscriptionID  string
-	PlanID          string
-	PlanName        string
-	Initial         string
-	Tone            string
-	QuotaBytes      uint64
+	SubscriptionID      string
+	PlanID              string
+	PlanName            string
+	Initial             string
+	Tone                string
+	SubscriptionEnabled bool
+	ClashURL            string
+	SurgeURL            string
+	SingBoxURL          string
+	QuotaBytes          uint64
 	UsageLabel      string
 	QuotaLabel      string
 	UsagePercent    int
@@ -474,6 +478,92 @@ func (h *Handler) assignPlanToUser(response http.ResponseWriter, request *http.R
 	http.Redirect(response, request, target, http.StatusSeeOther)
 }
 
+func (h *Handler) syncPlanSubscribers(response http.ResponseWriter, request *http.Request) {
+	_, form, ok := h.authorizeProxyMutation(
+		response, request,
+		"user_ids_json", "expiration_mode", "subscription_value", "subscription_unit",
+	)
+	if !ok {
+		return
+	}
+	planID := request.PathValue("plan_id")
+	var userIDs []string
+	if raw := strings.TrimSpace(form.Get("user_ids_json")); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &userIDs); err != nil {
+			writeUserError(response, "subscriber list is invalid", http.StatusBadRequest)
+			return
+		}
+	}
+	var subVal int
+	var subUnit proxynode.SubscriptionUnit
+	switch form.Get("expiration_mode") {
+	case "", "none":
+	case "finite":
+		var err error
+		subVal, subUnit, err = parseSubscriptionDuration(form.Get("subscription_value"), form.Get("subscription_unit"))
+		if err != nil {
+			writeUserError(response, err.Error(), http.StatusBadRequest)
+			return
+		}
+	default:
+		writeUserError(response, "expiration mode is invalid", http.StatusBadRequest)
+		return
+	}
+	if err := h.proxyNodes.SyncPlanSubscribers(planID, proxynode.SyncPlanSubscribersInput{
+		UserIDs:           userIDs,
+		SubscriptionValue: subVal,
+		SubscriptionUnit:  subUnit,
+	}); err != nil {
+		handleProxyMutationError(response, err)
+		return
+	}
+	h.triggerProxyUserSync()
+	http.Redirect(response, request, "/plans", http.StatusSeeOther)
+}
+
+func (h *Handler) syncUserPlans(response http.ResponseWriter, request *http.Request) {
+	_, form, ok := h.authorizeProxyMutation(
+		response, request,
+		"plan_ids_json", "expiration_mode", "subscription_value", "subscription_unit",
+	)
+	if !ok {
+		return
+	}
+	userID := request.PathValue("user_id")
+	var planIDs []string
+	if raw := strings.TrimSpace(form.Get("plan_ids_json")); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &planIDs); err != nil {
+			writeUserError(response, "plan list is invalid", http.StatusBadRequest)
+			return
+		}
+	}
+	var subVal int
+	var subUnit proxynode.SubscriptionUnit
+	switch form.Get("expiration_mode") {
+	case "", "none":
+	case "finite":
+		var err error
+		subVal, subUnit, err = parseSubscriptionDuration(form.Get("subscription_value"), form.Get("subscription_unit"))
+		if err != nil {
+			writeUserError(response, err.Error(), http.StatusBadRequest)
+			return
+		}
+	default:
+		writeUserError(response, "expiration mode is invalid", http.StatusBadRequest)
+		return
+	}
+	if err := h.proxyNodes.SyncUserPlans(userID, proxynode.SyncUserPlansInput{
+		PlanIDs:           planIDs,
+		SubscriptionValue: subVal,
+		SubscriptionUnit:  subUnit,
+	}); err != nil {
+		handleProxyMutationError(response, err)
+		return
+	}
+	h.triggerProxyUserSync()
+	http.Redirect(response, request, "/users/"+url.PathEscape(userID), http.StatusSeeOther)
+}
+
 func (h *Handler) removePlanSubscription(response http.ResponseWriter, request *http.Request) {
 	_, form, ok := h.authorizeProxyMutation(response, request, "return_to")
 	if !ok {
@@ -611,6 +701,65 @@ func (h *Handler) resetPlanSubscriptionCredentials(response http.ResponseWriter,
 	}
 	h.triggerProxyUserSync()
 	h.redirectPlanSubscriptionAction(response, request, form.Get("return_to"), sub.UserID)
+}
+
+func (h *Handler) rotatePlanSubscriptionToken(response http.ResponseWriter, request *http.Request) {
+	_, _, ok := h.authorizeProxyMutation(response, request)
+	if !ok {
+		return
+	}
+	subID := request.PathValue("subscription_id")
+	sub, exists := h.proxyNodes.PlanSubscription(subID)
+	if !exists {
+		http.NotFound(response, request)
+		return
+	}
+	if _, err := h.proxyNodes.RotatePlanSubscriptionToken(subID); err != nil {
+		handleProxyMutationError(response, err)
+		return
+	}
+	http.Redirect(response, request, userSubscriptionNodesURL(sub.UserID), http.StatusSeeOther)
+}
+
+func (h *Handler) resetPlanSubscriptionLinkAndCredentials(response http.ResponseWriter, request *http.Request) {
+	_, form, ok := h.authorizeProxyMutation(response, request, "confirm_reset")
+	if !ok {
+		return
+	}
+	if form.Get("confirm_reset") != "yes" {
+		writeUserError(response, "subscription reset was not confirmed", http.StatusBadRequest)
+		return
+	}
+	subID := request.PathValue("subscription_id")
+	sub, exists := h.proxyNodes.PlanSubscription(subID)
+	if !exists {
+		http.NotFound(response, request)
+		return
+	}
+	if _, _, err := h.proxyNodes.ResetPlanSubscriptionLinkAndCredentials(subID); err != nil {
+		handleProxyMutationError(response, err)
+		return
+	}
+	h.triggerProxyUserSync()
+	http.Redirect(response, request, userSubscriptionNodesURL(sub.UserID), http.StatusSeeOther)
+}
+
+func (h *Handler) revokePlanSubscriptionToken(response http.ResponseWriter, request *http.Request) {
+	_, _, ok := h.authorizeProxyMutation(response, request)
+	if !ok {
+		return
+	}
+	subID := request.PathValue("subscription_id")
+	sub, exists := h.proxyNodes.PlanSubscription(subID)
+	if !exists {
+		http.NotFound(response, request)
+		return
+	}
+	if err := h.proxyNodes.RevokePlanSubscriptionToken(subID); err != nil {
+		handleProxyMutationError(response, err)
+		return
+	}
+	http.Redirect(response, request, userSubscriptionNodesURL(sub.UserID), http.StatusSeeOther)
 }
 
 func (h *Handler) compensatePlanSubscriptions(response http.ResponseWriter, request *http.Request) {

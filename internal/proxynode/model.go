@@ -6,7 +6,7 @@ import "time"
 
 const (
 	SchemaID      = "theatropolis/proxy-node-state"
-	SchemaVersion = 23
+	SchemaVersion = 24
 
 	SystemAdministratorUserID   = "usr_theatropolis_admin00"
 	SystemAdministratorUserName = "Administrator"
@@ -103,6 +103,7 @@ type PlanSubscription struct {
 	ID                    string           `json:"id"`
 	UserID                string           `json:"user_id"`
 	PlanID                string           `json:"plan_id"`
+	Subscription          UserSubscription `json:"subscription,omitempty"`
 	UsedBytes             uint64           `json:"used_bytes,omitempty"`
 	QuotaAnchorDay        int              `json:"quota_anchor_day"`
 	QuotaPeriodStartedOn  time.Time        `json:"quota_period_started_on"`

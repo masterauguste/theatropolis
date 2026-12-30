@@ -1,7 +1,6 @@
 package proxynode
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -139,6 +138,17 @@ func (s *Store) ResetUserSubscriptionAndCredentials(userID string) (UserSubscrip
 			return err
 		}
 		now := s.now().UTC()
+		for subIndex := range state.PlanSubscriptions {
+			if state.PlanSubscriptions[subIndex].UserID != userID {
+				continue
+			}
+			token, err := uniqueSubscriptionTokenForState(state)
+			if err != nil {
+				return err
+			}
+			state.PlanSubscriptions[subIndex].Subscription = UserSubscription{Token: token, UpdatedAt: now}
+			state.PlanSubscriptions[subIndex].UpdatedAt = now
+		}
 		for nodeIndex := range state.ProxyNodes {
 			node := &state.ProxyNodes[nodeIndex]
 			nodeRotated := false
@@ -166,21 +176,15 @@ func (s *Store) rotateUserSubscriptionToken(state *State, userID string) (UserSu
 	if index < 0 {
 		return UserSubscription{}, ErrNotFound
 	}
-	for attempts := 0; attempts < 3; attempts++ {
-		token, err := randomID("sub")
-		if err != nil {
-			return UserSubscription{}, err
-		}
-		if slices.ContainsFunc(state.Users, func(user User) bool { return user.Subscription.Token == token }) {
-			continue
-		}
-		now := s.now().UTC()
-		state.Users[index].Subscription.Token = token
-		state.Users[index].Subscription.UpdatedAt = now
-		state.Users[index].UpdatedAt = now
-		return state.Users[index].Subscription, nil
+	token, err := uniqueSubscriptionTokenForState(state)
+	if err != nil {
+		return UserSubscription{}, err
 	}
-	return UserSubscription{}, errors.New("could not allocate a unique subscription token")
+	now := s.now().UTC()
+	state.Users[index].Subscription.Token = token
+	state.Users[index].Subscription.UpdatedAt = now
+	state.Users[index].UpdatedAt = now
+	return state.Users[index].Subscription, nil
 }
 
 func (s *Store) RevokeUserSubscription(userID string) error {

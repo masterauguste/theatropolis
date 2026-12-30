@@ -28,8 +28,26 @@ type userSubscriptionView struct {
 	ClashURL   string
 	SurgeURL   string
 	SingBoxURL string
+	Plans      []userSubscriptionPlanView
 	Nodes      []subscriptionNodeView
 	System     bool
+}
+
+type userSubscriptionPlanView struct {
+	SubscriptionID string
+	PlanID         string
+	PlanName       string
+	Initial        string
+	Tone           string
+	Enabled        bool
+	ClashURL       string
+	SurgeURL       string
+	SingBoxURL     string
+	UsageLabel     string
+	QuotaLabel     string
+	StatusLabel    string
+	StatusClass    string
+	Nodes          []subscriptionNodeView
 }
 
 type subscriptionPolicyView struct {
@@ -308,25 +326,10 @@ func (h *Handler) publicUserSubscription(response http.ResponseWriter, request *
 		http.NotFound(response, request)
 		return
 	}
-	user, exists := h.proxyNodes.UserBySubscriptionToken(request.PathValue("token"))
-	if !exists {
-		http.NotFound(response, request)
-		return
-	}
-	_, profile, exists := h.subscriptionViewAndProfile(user.ID)
-	if !exists {
-		http.NotFound(response, request)
-		return
-	}
+	token := request.PathValue("token")
 	format := subscription.Format(request.PathValue("format"))
 	if format != subscription.FormatClash && format != subscription.FormatSurge && format != subscription.FormatSingBox {
 		http.NotFound(response, request)
-		return
-	}
-	content, contentType, err := h.subscriptionCache.render(format, profile, h.now())
-	if err != nil {
-		h.logger.Error("render user subscription", "user_id", user.ID, "format", format, "error", err)
-		writeUserError(response, "subscription could not be rendered", http.StatusInternalServerError)
 		return
 	}
 	extension := map[subscription.Format]string{subscription.FormatClash: "yaml", subscription.FormatSurge: "conf", subscription.FormatSingBox: "json"}[format]
@@ -334,15 +337,82 @@ func (h *Handler) publicUserSubscription(response http.ResponseWriter, request *
 		http.NotFound(response, request)
 		return
 	}
+
+	var profile subscription.Profile
+	var fileBase string
+	var logOwner string
+	var userinfoHeader string
+
+	if planSub, ok := h.proxyNodes.PlanSubscriptionByToken(token); ok {
+		var plan proxynode.Plan
+		var found bool
+		profile, planSub, plan, found = h.planSubscriptionProfile(planSub.ID)
+		if !found {
+			http.NotFound(response, request)
+			return
+		}
+		fileBase = sanitizeAttachmentFilename(plan.Name, "subscription")
+		logOwner = planSub.ID
+		userinfoHeader = formatSubscriptionUserinfo(planSub, plan)
+	} else if user, exists := h.proxyNodes.UserBySubscriptionToken(token); exists {
+		var found bool
+		_, profile, found = h.subscriptionViewAndProfile(user.ID)
+		if !found {
+			http.NotFound(response, request)
+			return
+		}
+		fileBase = sanitizeAttachmentFilename(user.Name, "subscription")
+		logOwner = user.ID
+	} else {
+		http.NotFound(response, request)
+		return
+	}
+
+	content, contentType, err := h.subscriptionCache.render(format, profile, h.now())
+	if err != nil {
+		h.logger.Error("render user subscription", "owner", logOwner, "format", format, "error", err)
+		writeUserError(response, "subscription could not be rendered", http.StatusInternalServerError)
+		return
+	}
 	response.Header().Set("Content-Type", contentType)
 	response.Header().Set("Cache-Control", "no-store")
 	response.Header().Set("Access-Control-Allow-Origin", "*")
 	response.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
-	response.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-%s.%s"`, user.Name, format, extension))
+	if userinfoHeader != "" {
+		response.Header().Set("Subscription-Userinfo", userinfoHeader)
+	}
+	response.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-%s.%s"`, fileBase, format, extension))
 	response.WriteHeader(http.StatusOK)
 	if _, err := response.Write(content); err != nil {
-		h.logger.Warn("write user subscription", "user_id", user.ID, "format", format, "error", err)
+		h.logger.Warn("write user subscription", "owner", logOwner, "format", format, "error", err)
 	}
+}
+
+func formatSubscriptionUserinfo(sub proxynode.PlanSubscription, plan proxynode.Plan) string {
+	parts := []string{
+		"upload=0",
+		fmt.Sprintf("download=%d", sub.UsedBytes),
+	}
+	if plan.MonthlyQuotaBytes > 0 {
+		parts = append(parts, fmt.Sprintf("total=%d", plan.MonthlyQuotaBytes))
+	}
+	if !sub.SubscriptionEndsAfter.IsZero() {
+		parts = append(parts, fmt.Sprintf("expire=%d", sub.SubscriptionEndsAfter.Unix()))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func sanitizeAttachmentFilename(name, fallback string) string {
+	cleaned := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == '"' || r == '\\' || r == '/' || r == ';' {
+			return '-'
+		}
+		return r
+	}, strings.TrimSpace(name))
+	if cleaned == "" {
+		return fallback
+	}
+	return cleaned
 }
 
 // publicSurgeRuleSet adapts MetaCubeX's public Geosite and GeoIP lists to
@@ -525,8 +595,38 @@ func (h *Handler) subscriptionViewAndProfile(userID string) (*userSubscriptionVi
 		planByID[plan.ID] = plan
 	}
 	subByID := make(map[string]proxynode.PlanSubscription, len(projection.PlanSubscriptions))
+	planViewsBySubID := make(map[string]*userSubscriptionPlanView, len(projection.PlanSubscriptions))
 	for _, sub := range projection.PlanSubscriptions {
 		subByID[sub.ID] = sub
+		plan, hasPlan := planByID[sub.PlanID]
+		if !hasPlan {
+			continue
+		}
+		_, _, qLabel := planQuotaFields(plan.MonthlyQuotaBytes)
+		statusLabel, statusClass := "Active", "active"
+		switch sub.DisabledReason {
+		case proxynode.MembershipQuotaReached:
+			statusLabel, statusClass = "Quota reached", "warning"
+		case proxynode.MembershipExpired:
+			statusLabel, statusClass = "Expired", "disabled"
+		}
+		pv := &userSubscriptionPlanView{
+			SubscriptionID: sub.ID,
+			PlanID:         plan.ID,
+			PlanName:       plan.Name,
+			Initial:        nodeInitial(plan.Name),
+			Tone:           nodeRoleTone(plan.Name),
+			Enabled:        sub.Subscription.Token != "",
+			UsageLabel:     formatByteCount(sub.UsedBytes),
+			QuotaLabel:     qLabel,
+			StatusLabel:    statusLabel,
+			StatusClass:    statusClass,
+		}
+		if pv.Enabled {
+			base := h.publicURL + "/subscriptions/" + url.PathEscape(sub.Subscription.Token) + "/"
+			pv.ClashURL, pv.SurgeURL, pv.SingBoxURL = base+"clash", base+"surge", base+"sing-box"
+		}
+		planViewsBySubID[sub.ID] = pv
 	}
 	for _, node := range projection.ProxyNodes {
 		var userMemberships []proxynode.Membership
@@ -540,7 +640,6 @@ func (h *Handler) subscriptionViewAndProfile(userID string) (*userSubscriptionVi
 		}
 		activeNode, applied := projection.AppliedProxyNodes[node.ID]
 		root, hasRoot := proxyHop(activeNode, activeNode.Entrance.HopID)
-		multiPlanOverlap := len(userMemberships) > 1
 		for _, membership := range userMemberships {
 			planName := ""
 			multiplierLabel := ""
@@ -558,9 +657,6 @@ func (h *Handler) subscriptionViewAndProfile(userID string) (*userSubscriptionVi
 				}
 			}
 			displayName := node.Name
-			if multiPlanOverlap && planName != "" {
-				displayName = node.Name + " · " + planName
-			}
 			nodeView := subscriptionNodeView{
 				Name: displayName, PlanName: planName, MultiplierLabel: multiplierLabel,
 				Initial: nodeInitial(node.Name), Status: "Unavailable", StatusCSS: "disabled",
@@ -592,6 +688,7 @@ func (h *Handler) subscriptionViewAndProfile(userID string) (*userSubscriptionVi
 						Name: name, Protocol: activeNode.Entrance.Endpoint.Protocol, Server: address.address,
 						Port: activeNode.Entrance.Endpoint.ListenPort, Password: membership.Credential.Secret,
 						Method: activeNode.Entrance.Endpoint.Method, ServerKey: activeNode.Entrance.Endpoint.ServerKey,
+						MuxEnabled: activeNode.Entrance.Endpoint.Multiplex != nil && activeNode.Entrance.Endpoint.Multiplex.Enabled,
 						ServerName: activeNode.Entrance.Endpoint.TLS.ServerName,
 						Insecure:   activeNode.Entrance.Endpoint.TLS.Mode != proxynode.TLSModeACME,
 						UpMbps:     activeNode.Entrance.Endpoint.UpMbps, DownMbps: activeNode.Entrance.Endpoint.DownMbps,
@@ -610,12 +707,78 @@ func (h *Handler) subscriptionViewAndProfile(userID string) (*userSubscriptionVi
 				}
 			}
 			view.Nodes = append(view.Nodes, nodeView)
+			if pv, ok := planViewsBySubID[membership.PlanSubscriptionID]; ok {
+				pv.Nodes = append(pv.Nodes, nodeView)
+			}
 		}
 	}
+	for _, pv := range planViewsBySubID {
+		sort.Slice(pv.Nodes, func(left, right int) bool {
+			return strings.ToLower(pv.Nodes[left].Name) < strings.ToLower(pv.Nodes[right].Name)
+		})
+		view.Plans = append(view.Plans, *pv)
+	}
+	sort.Slice(view.Plans, func(left, right int) bool {
+		return strings.ToLower(view.Plans[left].PlanName) < strings.ToLower(view.Plans[right].PlanName)
+	})
 	sort.Slice(view.Nodes, func(left, right int) bool {
 		return strings.ToLower(view.Nodes[left].Name) < strings.ToLower(view.Nodes[right].Name)
 	})
 	return view, profile, true
+}
+
+func (h *Handler) planSubscriptionProfile(subscriptionID string) (subscription.Profile, proxynode.PlanSubscription, proxynode.Plan, bool) {
+	projection, sub, plan, exists := h.proxyNodes.PlanSubscriptionProjection(subscriptionID)
+	if !exists {
+		return subscription.Profile{}, proxynode.PlanSubscription{}, proxynode.Plan{}, false
+	}
+	policy := projection.Policy
+	profile := subscription.Profile{
+		Name:           plan.Name,
+		Default:        policy.DefaultAction,
+		Groups:         policy.Groups,
+		Rules:          append([]proxynode.SubscriptionRule(nil), policy.Rules...),
+		RuleSetBaseURL: h.publicURL + "/subscription-rule-sets",
+	}
+	for _, node := range projection.ProxyNodes {
+		var membership *proxynode.Membership
+		for index := range node.Memberships {
+			if node.Memberships[index].PlanSubscriptionID == subscriptionID {
+				membership = &node.Memberships[index]
+				break
+			}
+		}
+		if membership == nil {
+			continue
+		}
+		activeNode, applied := projection.AppliedProxyNodes[node.ID]
+		root, hasRoot := proxyHop(activeNode, activeNode.Entrance.HopID)
+		if !applied || !hasRoot || !membershipVisibleInSubscription(membership.DisabledReason) || h.controller.PoolRegistry() == nil {
+			continue
+		}
+		addresses := subscriptionAddresses(h.controller.PoolRegistry(), root.AgentID, node.SubscriptionAddressMode, node.Entrance.Endpoint)
+		for _, address := range addresses {
+			name := node.Name
+			if len(addresses) > 1 {
+				name += " - " + address.family
+			}
+			candidate := subscription.Node{
+				ID: node.ID, Family: address.family,
+				Name: name, Protocol: activeNode.Entrance.Endpoint.Protocol, Server: address.address,
+				Port: activeNode.Entrance.Endpoint.ListenPort, Password: membership.Credential.Secret,
+				Method: activeNode.Entrance.Endpoint.Method, ServerKey: activeNode.Entrance.Endpoint.ServerKey,
+				MuxEnabled: activeNode.Entrance.Endpoint.Multiplex != nil && activeNode.Entrance.Endpoint.Multiplex.Enabled,
+				ServerName: activeNode.Entrance.Endpoint.TLS.ServerName,
+				Insecure:   activeNode.Entrance.Endpoint.TLS.Mode != proxynode.TLSModeACME,
+				UpMbps:     activeNode.Entrance.Endpoint.UpMbps, DownMbps: activeNode.Entrance.Endpoint.DownMbps,
+				ObfsType: activeNode.Entrance.Endpoint.ObfsType, ObfsSecret: activeNode.Entrance.Endpoint.ObfsSecret,
+			}
+			if subscription.ValidateNode(candidate) == nil {
+				profile.Nodes = append(profile.Nodes, candidate)
+			}
+		}
+	}
+	return profile, sub, plan, true
 }
 
 func membershipVisibleInSubscription(status proxynode.MembershipStatus) bool {

@@ -238,7 +238,7 @@ func validateStateCore(state State) error {
 			}
 		}
 	}
-	if err := validatePlansAndSubscriptions(state, userIDs, proxyIDs, globalIDs); err != nil {
+	if err := validatePlansAndSubscriptions(state, userIDs, proxyIDs, globalIDs, subscriptionTokens); err != nil {
 		return err
 	}
 	seenManaged := make(map[string]struct{}, len(state.ManagedAgents))

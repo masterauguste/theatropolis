@@ -35,6 +35,18 @@ type AssignPlanInput struct {
 	SubscriptionUnit  SubscriptionUnit
 }
 
+type SyncPlanSubscribersInput struct {
+	UserIDs           []string
+	SubscriptionValue int
+	SubscriptionUnit  SubscriptionUnit
+}
+
+type SyncUserPlansInput struct {
+	PlanIDs           []string
+	SubscriptionValue int
+	SubscriptionUnit  SubscriptionUnit
+}
+
 // PlanQuotaResetAt returns the scheduled instant when a PlanSubscription's
 // current inclusive quota period is cleared (UTC+8 midnight after QuotaResetsAfter).
 func PlanQuotaResetAt(sub PlanSubscription) time.Time {
@@ -128,6 +140,7 @@ func validatePlansAndSubscriptions(
 	userIDs map[string]User,
 	proxyIDs map[string]struct{},
 	globalIDs map[string]struct{},
+	subscriptionTokens map[string]struct{},
 ) error {
 	plansByID := make(map[string]Plan, len(state.Plans))
 	planNames := make(map[string]struct{}, len(state.Plans))
@@ -191,6 +204,15 @@ func validatePlansAndSubscriptions(
 			sub.DisabledReason != MembershipQuotaReached &&
 			sub.DisabledReason != MembershipExpired {
 			return fmt.Errorf("%w: invalid Plan subscription status", ErrInvalidState)
+		}
+		if err := validateUserSubscription(sub.Subscription); err != nil {
+			return fmt.Errorf("%w: invalid subscription token for Plan subscription %q: %v", ErrInvalidState, sub.ID, err)
+		}
+		if sub.Subscription.Token != "" {
+			if _, dup := subscriptionTokens[sub.Subscription.Token]; dup {
+				return fmt.Errorf("%w: duplicate subscription token", ErrInvalidState)
+			}
+			subscriptionTokens[sub.Subscription.Token] = struct{}{}
 		}
 		if _, exists := globalIDs[sub.ID]; exists {
 			return fmt.Errorf("%w: entity ID is reused", ErrInvalidState)
@@ -454,10 +476,15 @@ func (s *Store) AssignPlan(input AssignPlanInput) (PlanSubscription, error) {
 		}
 		now := s.now().UTC()
 		today := billingDate(now)
+		subToken, err := uniqueSubscriptionTokenForState(state)
+		if err != nil {
+			return err
+		}
 		created = PlanSubscription{
 			ID:                   subID,
 			UserID:               input.UserID,
 			PlanID:               input.PlanID,
+			Subscription:         UserSubscription{Token: subToken, UpdatedAt: now},
 			QuotaAnchorDay:       today.Day(),
 			QuotaPeriodStartedOn: today,
 			QuotaResetsAfter:     addCalendarMonths(today, 1),
@@ -496,6 +523,357 @@ func (s *Store) RemovePlanSubscription(subscriptionID string) error {
 		}
 		return nil
 	})
+}
+
+// SyncPlanSubscribers atomically reconciles the set of users subscribed to a
+// Plan: existing subscribers remaining in the set are preserved untouched,
+// unchecked subscribers are removed with their memberships, and newly checked
+// users are assigned using the provided expiration settings.
+func (s *Store) SyncPlanSubscribers(planID string, input SyncPlanSubscribersInput) error {
+	if err := validateMembershipPlan(MembershipPlan{
+		SubscriptionValue: input.SubscriptionValue,
+		SubscriptionUnit:  input.SubscriptionUnit,
+	}); err != nil {
+		return err
+	}
+	desired := make([]string, 0, len(input.UserIDs))
+	desiredSet := make(map[string]struct{}, len(input.UserIDs))
+	for _, raw := range input.UserIDs {
+		userID := strings.TrimSpace(raw)
+		if userID == "" {
+			continue
+		}
+		if userID == SystemAdministratorUserID {
+			return fmt.Errorf("%w: administrator user is immutable", ErrConflict)
+		}
+		if _, dup := desiredSet[userID]; dup {
+			continue
+		}
+		desiredSet[userID] = struct{}{}
+		desired = append(desired, userID)
+	}
+	return s.mutateUser(func(state *State) error {
+		if !slices.ContainsFunc(state.Plans, func(p Plan) bool { return p.ID == planID }) {
+			return ErrNotFound
+		}
+		existingUsers := make(map[string]struct{}, len(state.Users))
+		for _, u := range state.Users {
+			existingUsers[u.ID] = struct{}{}
+		}
+		for _, userID := range desired {
+			if _, ok := existingUsers[userID]; !ok {
+				return ErrNotFound
+			}
+		}
+		now := s.now().UTC()
+		today := billingDate(now)
+		removedSubIDs := make(map[string]struct{})
+		alreadyAssigned := make(map[string]struct{})
+		kept := state.PlanSubscriptions[:0]
+		for _, sub := range state.PlanSubscriptions {
+			if sub.PlanID != planID {
+				kept = append(kept, sub)
+				continue
+			}
+			if _, want := desiredSet[sub.UserID]; want {
+				alreadyAssigned[sub.UserID] = struct{}{}
+				kept = append(kept, sub)
+			} else {
+				removedSubIDs[sub.ID] = struct{}{}
+			}
+		}
+		state.PlanSubscriptions = kept
+		if len(removedSubIDs) > 0 {
+			for nodeIndex := range state.ProxyNodes {
+				node := &state.ProxyNodes[nodeIndex]
+				before := len(node.Memberships)
+				node.Memberships = slices.DeleteFunc(node.Memberships, func(m Membership) bool {
+					_, gone := removedSubIDs[m.PlanSubscriptionID]
+					return gone
+				})
+				if len(node.Memberships) != before {
+					node.UpdatedAt = now
+				}
+			}
+		}
+		addedAny := false
+		for _, userID := range desired {
+			if _, exists := alreadyAssigned[userID]; exists {
+				continue
+			}
+			subID, err := randomID("usp")
+			if err != nil {
+				return err
+			}
+			subToken, err := uniqueSubscriptionTokenForState(state)
+			if err != nil {
+				return err
+			}
+			created := PlanSubscription{
+				ID:                   subID,
+				UserID:               userID,
+				PlanID:               planID,
+				Subscription:         UserSubscription{Token: subToken, UpdatedAt: now},
+				QuotaAnchorDay:       today.Day(),
+				QuotaPeriodStartedOn: today,
+				QuotaResetsAfter:     addCalendarMonths(today, 1),
+				CreatedAt:            now,
+				UpdatedAt:            now,
+			}
+			if input.SubscriptionValue > 0 {
+				created.SubscriptionStartedAt = now.Truncate(time.Second)
+				created.SubscriptionEndsAfter = subscriptionDeadline(now, input.SubscriptionValue, input.SubscriptionUnit)
+				created.SubscriptionValue = input.SubscriptionValue
+				created.SubscriptionUnit = input.SubscriptionUnit
+			}
+			state.PlanSubscriptions = append(state.PlanSubscriptions, created)
+			addedAny = true
+		}
+		if addedAny {
+			return reconcilePlanMemberships(state, planID, now)
+		}
+		return nil
+	})
+}
+
+// SyncUserPlans atomically reconciles the set of Plans assigned to a user:
+// existing subscriptions remaining in the set are preserved untouched,
+// unchecked Plans are removed with their memberships, and newly checked Plans
+// are assigned using the provided expiration settings.
+func (s *Store) SyncUserPlans(userID string, input SyncUserPlansInput) error {
+	if userID == SystemAdministratorUserID {
+		return fmt.Errorf("%w: administrator user is immutable", ErrConflict)
+	}
+	if err := validateMembershipPlan(MembershipPlan{
+		SubscriptionValue: input.SubscriptionValue,
+		SubscriptionUnit:  input.SubscriptionUnit,
+	}); err != nil {
+		return err
+	}
+	desired := make([]string, 0, len(input.PlanIDs))
+	desiredSet := make(map[string]struct{}, len(input.PlanIDs))
+	for _, raw := range input.PlanIDs {
+		planID := strings.TrimSpace(raw)
+		if planID == "" {
+			continue
+		}
+		if _, dup := desiredSet[planID]; dup {
+			continue
+		}
+		desiredSet[planID] = struct{}{}
+		desired = append(desired, planID)
+	}
+	return s.mutateUser(func(state *State) error {
+		if !slices.ContainsFunc(state.Users, func(u User) bool { return u.ID == userID }) {
+			return ErrNotFound
+		}
+		existingPlans := make(map[string]struct{}, len(state.Plans))
+		for _, p := range state.Plans {
+			existingPlans[p.ID] = struct{}{}
+		}
+		for _, planID := range desired {
+			if _, ok := existingPlans[planID]; !ok {
+				return ErrNotFound
+			}
+		}
+		now := s.now().UTC()
+		today := billingDate(now)
+		removedSubIDs := make(map[string]struct{})
+		alreadyAssigned := make(map[string]struct{})
+		kept := state.PlanSubscriptions[:0]
+		for _, sub := range state.PlanSubscriptions {
+			if sub.UserID != userID {
+				kept = append(kept, sub)
+				continue
+			}
+			if _, want := desiredSet[sub.PlanID]; want {
+				alreadyAssigned[sub.PlanID] = struct{}{}
+				kept = append(kept, sub)
+			} else {
+				removedSubIDs[sub.ID] = struct{}{}
+			}
+		}
+		state.PlanSubscriptions = kept
+		if len(removedSubIDs) > 0 {
+			for nodeIndex := range state.ProxyNodes {
+				node := &state.ProxyNodes[nodeIndex]
+				before := len(node.Memberships)
+				node.Memberships = slices.DeleteFunc(node.Memberships, func(m Membership) bool {
+					_, gone := removedSubIDs[m.PlanSubscriptionID]
+					return gone
+				})
+				if len(node.Memberships) != before {
+					node.UpdatedAt = now
+				}
+			}
+		}
+		addedPlanIDs := make([]string, 0)
+		for _, planID := range desired {
+			if _, exists := alreadyAssigned[planID]; exists {
+				continue
+			}
+			subID, err := randomID("usp")
+			if err != nil {
+				return err
+			}
+			subToken, err := uniqueSubscriptionTokenForState(state)
+			if err != nil {
+				return err
+			}
+			created := PlanSubscription{
+				ID:                   subID,
+				UserID:               userID,
+				PlanID:               planID,
+				Subscription:         UserSubscription{Token: subToken, UpdatedAt: now},
+				QuotaAnchorDay:       today.Day(),
+				QuotaPeriodStartedOn: today,
+				QuotaResetsAfter:     addCalendarMonths(today, 1),
+				CreatedAt:            now,
+				UpdatedAt:            now,
+			}
+			if input.SubscriptionValue > 0 {
+				created.SubscriptionStartedAt = now.Truncate(time.Second)
+				created.SubscriptionEndsAfter = subscriptionDeadline(now, input.SubscriptionValue, input.SubscriptionUnit)
+				created.SubscriptionValue = input.SubscriptionValue
+				created.SubscriptionUnit = input.SubscriptionUnit
+			}
+			state.PlanSubscriptions = append(state.PlanSubscriptions, created)
+			addedPlanIDs = append(addedPlanIDs, planID)
+		}
+		for _, planID := range addedPlanIDs {
+			if err := reconcilePlanMemberships(state, planID, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Store) PlanSubscriptionByToken(token string) (PlanSubscription, bool) {
+	token = strings.TrimSpace(token)
+	if !validID(token, "sub_") {
+		return PlanSubscription{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	index, exists := s.planSubscriptionTokenIndex[token]
+	if !exists || index < 0 || index >= len(s.state.PlanSubscriptions) {
+		return PlanSubscription{}, false
+	}
+	return cloneState(State{PlanSubscriptions: []PlanSubscription{s.state.PlanSubscriptions[index]}}).PlanSubscriptions[0], true
+}
+
+func (s *Store) PlanSubscriptionProjection(subscriptionID string) (SubscriptionProjection, PlanSubscription, Plan, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	subIndex := slices.IndexFunc(s.state.PlanSubscriptions, func(sub PlanSubscription) bool { return sub.ID == subscriptionID })
+	if subIndex < 0 {
+		return SubscriptionProjection{}, PlanSubscription{}, Plan{}, false
+	}
+	sub := cloneState(State{PlanSubscriptions: []PlanSubscription{s.state.PlanSubscriptions[subIndex]}}).PlanSubscriptions[0]
+	userIndex, userExists := s.userIndex[sub.UserID]
+	if !userExists || userIndex < 0 || userIndex >= len(s.state.Users) {
+		return SubscriptionProjection{}, PlanSubscription{}, Plan{}, false
+	}
+	planIndex := slices.IndexFunc(s.state.Plans, func(p Plan) bool { return p.ID == sub.PlanID })
+	if planIndex < 0 {
+		return SubscriptionProjection{}, PlanSubscription{}, Plan{}, false
+	}
+	plan := cloneState(State{Plans: []Plan{s.state.Plans[planIndex]}}).Plans[0]
+	projection := SubscriptionProjection{
+		User:              cloneState(State{Users: []User{s.state.Users[userIndex]}}).Users[0],
+		Plans:             []Plan{plan},
+		PlanSubscriptions: []PlanSubscription{sub},
+		Policy:            cloneState(State{SubscriptionPolicy: s.state.SubscriptionPolicy}).SubscriptionPolicy,
+		AppliedProxyNodes: make(map[string]ProxyNode),
+	}
+	if projection.Policy.DefaultAction == "" {
+		projection.Policy.DefaultAction = SubscriptionProxy
+	}
+	for _, node := range s.state.ProxyNodes {
+		if !slices.ContainsFunc(node.Memberships, func(m Membership) bool { return m.PlanSubscriptionID == subscriptionID }) {
+			continue
+		}
+		projection.ProxyNodes = append(projection.ProxyNodes, cloneProxyNode(node))
+	}
+	for _, node := range s.state.AppliedProxyNodes {
+		if slices.ContainsFunc(projection.ProxyNodes, func(candidate ProxyNode) bool { return candidate.ID == node.ID }) {
+			projection.AppliedProxyNodes[node.ID] = cloneProxyNode(node)
+		}
+	}
+	return projection, sub, plan, true
+}
+
+func (s *Store) RotatePlanSubscriptionToken(subscriptionID string) (UserSubscription, error) {
+	var updated UserSubscription
+	err := s.mutateUser(func(state *State) error {
+		sub := planSubscriptionByID(state, subscriptionID)
+		if sub == nil {
+			return ErrNotFound
+		}
+		token, err := uniqueSubscriptionTokenForState(state)
+		if err != nil {
+			return err
+		}
+		now := s.now().UTC()
+		sub.Subscription = UserSubscription{Token: token, UpdatedAt: now}
+		sub.UpdatedAt = now
+		updated = sub.Subscription
+		return nil
+	})
+	return updated, err
+}
+
+func (s *Store) RevokePlanSubscriptionToken(subscriptionID string) error {
+	return s.mutateUser(func(state *State) error {
+		sub := planSubscriptionByID(state, subscriptionID)
+		if sub == nil {
+			return ErrNotFound
+		}
+		now := s.now().UTC()
+		sub.Subscription.Token = ""
+		sub.Subscription.UpdatedAt = now
+		sub.UpdatedAt = now
+		return nil
+	})
+}
+
+func (s *Store) ResetPlanSubscriptionLinkAndCredentials(subscriptionID string) (UserSubscription, int, error) {
+	var updated UserSubscription
+	rotated := 0
+	err := s.mutateUser(func(state *State) error {
+		sub := planSubscriptionByID(state, subscriptionID)
+		if sub == nil {
+			return ErrNotFound
+		}
+		token, err := uniqueSubscriptionTokenForState(state)
+		if err != nil {
+			return err
+		}
+		now := s.now().UTC()
+		sub.Subscription = UserSubscription{Token: token, UpdatedAt: now}
+		sub.UpdatedAt = now
+		updated = sub.Subscription
+		for nodeIndex := range state.ProxyNodes {
+			node := &state.ProxyNodes[nodeIndex]
+			nodeChanged := false
+			for mIndex := range node.Memberships {
+				if node.Memberships[mIndex].PlanSubscriptionID != subscriptionID {
+					continue
+				}
+				if err := resetSpecificMembershipCredential(state, node, &node.Memberships[mIndex]); err != nil {
+					return err
+				}
+				rotated++
+				nodeChanged = true
+			}
+			if nodeChanged {
+				node.UpdatedAt = now
+			}
+		}
+		return nil
+	})
+	return updated, rotated, err
 }
 
 func (s *Store) ExtendPlanSubscription(subscriptionID string, value int, unit SubscriptionUnit) error {

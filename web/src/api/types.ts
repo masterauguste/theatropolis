@@ -483,6 +483,20 @@ export interface PeeringProbeResponseView {
   pairs: PeeringProbePairView[];
 }
 
+export interface HostListeningSocketView {
+  network: string;
+  address: string;
+  port: number;
+  managed: boolean;
+}
+
+export interface HostPortsResponseView {
+  online: boolean;
+  supported: boolean;
+  sockets: HostListeningSocketView[];
+  error?: string;
+}
+
 export interface ProxyTreeBranchView {
   LinkID: string;
   RuleID: string;
@@ -704,6 +718,10 @@ export interface EndUserPortalPlanView {
   PlanName: string;
   Initial: string;
   Tone: string;
+  SubscriptionEnabled?: boolean;
+  ClashURL?: string;
+  SurgeURL?: string;
+  SingBoxURL?: string;
   QuotaBytes?: number;
   UsageLabel: string;
   QuotaLabel: string;
@@ -803,6 +821,23 @@ export interface SubscriptionNodeView {
   URIs: CredentialURIView[] | null;
 }
 
+export interface UserSubscriptionPlanView {
+  SubscriptionID: string;
+  PlanID: string;
+  PlanName: string;
+  Initial: string;
+  Tone: string;
+  Enabled: boolean;
+  ClashURL: string;
+  SurgeURL: string;
+  SingBoxURL: string;
+  UsageLabel: string;
+  QuotaLabel: string;
+  StatusLabel: string;
+  StatusClass: string;
+  Nodes: SubscriptionNodeView[] | null;
+}
+
 export interface UserSubscriptionView {
   UserID: string;
   UserName: string;
@@ -810,6 +845,7 @@ export interface UserSubscriptionView {
   ClashURL: string;
   SurgeURL: string;
   SingBoxURL: string;
+  Plans?: UserSubscriptionPlanView[] | null;
   Nodes: SubscriptionNodeView[] | null;
   System: boolean;
 }

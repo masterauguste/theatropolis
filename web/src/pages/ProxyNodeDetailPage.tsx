@@ -186,11 +186,17 @@ export const ProxyNodeDetailPage: React.FC = () => {
 
   const [hopOutboundV4, setHopOutboundV4] = useState("");
   const [hopOutboundV6, setHopOutboundV6] = useState("");
-  const [hopFinalTarget, setHopFinalTarget] = useState("direct");
+  const [fallbackDestination, setFallbackDestination] = useState(DIRECT_DESTINATION);
+  const [fallbackOutboundV4, setFallbackOutboundV4] = useState("");
+  const [fallbackOutboundV6, setFallbackOutboundV6] = useState("");
+  const [fallbackEndpoint, setFallbackEndpoint] = useState<EndpointDraft>(() => endpointToDraft());
   const [linkMode, setLinkMode] = useState("conditional");
   const [ruleMatch, setRuleMatch] = useState("domain");
   const [ruleValues, setRuleValues] = useState("");
-  const [localRuleAction, setLocalRuleAction] = useState<"direct" | "reject">("reject");
+  const [localRuleDestination, setLocalRuleDestination] = useState(BLOCK_DESTINATION);
+  const [localRuleOutboundV4, setLocalRuleOutboundV4] = useState("");
+  const [localRuleOutboundV6, setLocalRuleOutboundV6] = useState("");
+  const [localRuleEndpoint, setLocalRuleEndpoint] = useState<EndpointDraft>(() => endpointToDraft());
 
   // Add branch form state
   const [branchMatch, setBranchMatch] = useState("protocol");
@@ -313,12 +319,19 @@ export const ProxyNodeDetailPage: React.FC = () => {
       }
     } else if (treeIndex.fallbacks.has(id)) {
       const fb = treeIndex.fallbacks.get(id)!;
-      setHopFinalTarget(fb.TargetKind === "reject" ? "reject" : "direct");
+      const hop = treeIndex.hops.get(fb.HopID);
+      setFallbackDestination(fb.TargetKind === "reject" ? BLOCK_DESTINATION : DIRECT_DESTINATION);
+      setFallbackOutboundV4("");
+      setFallbackOutboundV6("");
+      setFallbackEndpoint(endpointToDraft(hop?.NewLinkEndpoint));
     } else if (treeIndex.blockRules.has(id)) {
-      const { block } = treeIndex.blockRules.get(id)!;
+      const { block, hop } = treeIndex.blockRules.get(id)!;
       setRuleMatch(block.Rule.Match || "domain");
       setRuleValues(block.Rule.FormValues || "");
-      setLocalRuleAction(block.Action === "direct" ? "direct" : "reject");
+      setLocalRuleDestination(block.Action === "direct" ? DIRECT_DESTINATION : BLOCK_DESTINATION);
+      setLocalRuleOutboundV4("");
+      setLocalRuleOutboundV6("");
+      setLocalRuleEndpoint(endpointToDraft(hop.NewLinkEndpoint));
     } else if (id.startsWith("link-")) {
       const link = treeIndex.links.get(id.slice(5));
       if (link) {
@@ -424,10 +437,17 @@ export const ProxyNodeDetailPage: React.FC = () => {
 
   const inspectedHop = inspectorId?.startsWith("hop-") ? treeIndex.hops.get(inspectorId.slice(4)) || null : null;
   const inspectedFallback = inspectorId ? treeIndex.fallbacks.get(inspectorId) || null : null;
+  const inspectedFallbackHop = inspectedFallback ? treeIndex.hops.get(inspectedFallback.HopID) || null : null;
   const inspectedBlock = inspectorId ? treeIndex.blockRules.get(inspectorId) || null : null;
   const inspectedLink = inspectorId?.startsWith("link-") ? treeIndex.links.get(inspectorId.slice(5)) || null : null;
   const inspectedRule = inspectorId ? treeIndex.rules.get(inspectorId) || null : null;
   const inspectedBranchLink = inspectedRule?.link || inspectedLink || null;
+  const fallbackConvertingToLink = Boolean(
+    inspectedFallback && fallbackDestination && !isLocalTerminalDestination(fallbackDestination),
+  );
+  const blockConvertingToLink = Boolean(
+    inspectedBlock && localRuleDestination && !isLocalTerminalDestination(localRuleDestination),
+  );
 
   const entranceAgentOption = node?.Tree?.AgentOptions?.find((a) => a.ID === node.Tree?.AgentID);
   const inspectedHopIncomingLink = useMemo(() => {
@@ -447,6 +467,12 @@ export const ProxyNodeDetailPage: React.FC = () => {
   );
   const selectedReplaceDestAgent = inspectedBranchLink?.DestinationAgentOptions?.find(
     (a) => a.ID === replaceAgentId,
+  );
+  const selectedFallbackDestAgent = inspectedFallbackHop?.DestinationAgentOptions?.find(
+    (a) => a.ID === fallbackDestination,
+  );
+  const selectedLocalRuleDestAgent = inspectedBlock?.hop.DestinationAgentOptions?.find(
+    (a) => a.ID === localRuleDestination,
   );
 
   return (
@@ -930,7 +956,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                         ? inspectedFallback.TargetLabel
                         : t("Details")
               }
-              size={inspectedBranchLink ? "form" : "default"}
+              size={inspectedBranchLink || fallbackConvertingToLink || blockConvertingToLink ? "form" : "default"}
               className="proxy-inspector"
               footer={
                 <button type="button" className="button button--secondary" onClick={() => setInspectorId(null)}>
@@ -1024,61 +1050,140 @@ export const ProxyNodeDetailPage: React.FC = () => {
 
                 {/* Fallback terminal view */}
                 {inspectedFallback && (
-                  <section className="proxy-inspector__view">
+                  <section className="proxy-inspector__view stack">
                     <dl className="proxy-inspector__facts">
                       <div>
                         <dt>{t("Agent")}</dt>
                         <dd>{inspectedFallback.TargetDetail}</dd>
                       </div>
                     </dl>
-                    <div className="proxy-inspector__section">
-                      <h3>{t("Exit")}</h3>
-                      <form
-                        className="inline-form"
-                        onSubmit={(e) => {
-                          e.preventDefault();
+                    <form
+                      className="stack"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (fallbackConvertingToLink) {
+                          if (listenerConflict) {
+                            setModalError(listenerConflict);
+                            return;
+                          }
                           void runMutation(
-                            "fb-final",
-                            `/proxy-nodes/${encodeURIComponent(inspectedFallback.ProxyID)}/hops/${encodeURIComponent(inspectedFallback.HopID)}/final`,
-                            { return_to: "fallback", target: hopFinalTarget },
+                            "fb-convert-link",
+                            `/proxy-nodes/${encodeURIComponent(inspectedFallback.ProxyID)}/hops/${encodeURIComponent(inspectedFallback.HopID)}/links`,
+                            {
+                              match: "none",
+                              values: "",
+                              child_agent: fallbackDestination,
+                              child_outbound_v4: fallbackOutboundV4,
+                              child_outbound_v6: fallbackOutboundV6,
+                              child_terminal: "direct",
+                              ...endpointDraftToFields(fallbackEndpoint, true),
+                            },
+                            { successMessage: t("Converted to relay.") },
                           );
-                        }}
-                        noValidate
-                      >
+                          return;
+                        }
+                        void runMutation(
+                          "fb-final",
+                          `/proxy-nodes/${encodeURIComponent(inspectedFallback.ProxyID)}/hops/${encodeURIComponent(inspectedFallback.HopID)}/final`,
+                          {
+                            return_to: "fallback",
+                            target: fallbackDestination === DIRECT_DESTINATION ? "direct" : "reject",
+                          },
+                        );
+                      }}
+                      noValidate
+                    >
+                      <label className="field">
+                        <span>{t("Target")}</span>
                         <SelectBox
-                          searchable={false}
-                          value={hopFinalTarget}
-                          onChange={setHopFinalTarget}
+                          value={fallbackDestination}
+                          onChange={(val) => {
+                            setFallbackDestination(val);
+                            setFallbackOutboundV4("");
+                            setFallbackOutboundV6("");
+                            setFallbackEndpoint((prev) => ({ ...prev, listen_v4: "", listen_v6: "", source_address: "" }));
+                            if (isLocalTerminalDestination(val)) setListenerConflict("");
+                          }}
                           options={[
-                            { value: "direct", label: t("Direct") },
-                            { value: "reject", label: t("Reject") },
+                            {
+                              value: DIRECT_DESTINATION,
+                              label: t("Direct"),
+                              detail: t("Send unmatched traffic directly from this server"),
+                            },
+                            {
+                              value: BLOCK_DESTINATION,
+                              label: t("Reject"),
+                              detail: t("Block unmatched traffic"),
+                            },
+                            ...(inspectedFallbackHop?.DestinationAgentOptions || []).map((a) => {
+                              const lat = resolveOptionLatency(inspectedFallbackHop?.AgentID, a);
+                              return {
+                                value: a.ID,
+                                label: a.Name,
+                                detail: t(lat.detail),
+                                status: lat.status,
+                              };
+                            }),
                           ]}
                         />
-                        <button type="submit" className="button button--secondary" disabled={locked || Boolean(busy)}>
-                          {t("Save")}
+                      </label>
+                      {fallbackConvertingToLink && inspectedFallbackHop && (
+                        <>
+                          {(selectedFallbackDestAgent?.InterfaceV4?.length ||
+                            selectedFallbackDestAgent?.InterfaceV6?.length) ? (
+                            <OutboundIPFields
+                              outboundV4={fallbackOutboundV4}
+                              outboundV6={fallbackOutboundV6}
+                              onChangeV4={setFallbackOutboundV4}
+                              onChangeV6={setFallbackOutboundV6}
+                              interfaceV4={selectedFallbackDestAgent?.InterfaceV4}
+                              interfaceV6={selectedFallbackDestAgent?.InterfaceV6}
+                              interfaceBindings={selectedFallbackDestAgent?.InterfaceBindings}
+                            />
+                          ) : null}
+                          <fieldset className="builder-subsection">
+                            <legend>{t("Relay")}</legend>
+                            <ListenerEditor
+                              value={fallbackEndpoint}
+                              onChange={setFallbackEndpoint}
+                              agentId={fallbackDestination}
+                              parentAgentId={inspectedFallbackHop.NewLinkEndpoint.ParentAgentID || inspectedFallbackHop.AgentID}
+                              allowReverse={inspectedFallbackHop.NewLinkEndpoint.AllowReverse}
+                              reverseOnlyDestination={Boolean(selectedFallbackDestAgent?.ReverseOnly)}
+                              catalog={catalog}
+                              interfaceV4={selectedFallbackDestAgent?.InterfaceV4}
+                              interfaceV6={selectedFallbackDestAgent?.InterfaceV6}
+                              interfaceBindings={selectedFallbackDestAgent?.InterfaceBindings}
+                              parentInterfaceV4={inspectedFallbackHop.InterfaceV4}
+                              parentInterfaceV6={inspectedFallbackHop.InterfaceV6}
+                              peeringProbeUrl={`/proxy-nodes/${encodeURIComponent(inspectedFallbackHop.ProxyID)}/hops/${encodeURIComponent(inspectedFallbackHop.ID)}/peering-probe`}
+                              onConflictChange={setListenerConflict}
+                              onPeeringBestLatency={(destId, status, detail) =>
+                                recordLivePeerLatency(inspectedFallbackHop.AgentID, destId, status, detail)
+                              }
+                            />
+                            {fallbackEndpoint.protocol === "reverse_wireguard" && (
+                              <LinkProbePanel
+                                probeUrl={`/proxy-nodes/${encodeURIComponent(inspectedFallbackHop.ProxyID)}/hops/${encodeURIComponent(inspectedFallbackHop.ID)}/latency-probe`}
+                                agentId={fallbackDestination}
+                                endpoint={fallbackEndpoint}
+                              />
+                            )}
+                          </fieldset>
+                        </>
+                      )}
+                      <div className="proxy-inspector__actions">
+                        <button type="submit" className="button button--primary" disabled={locked || Boolean(busy)}>
+                          {fallbackConvertingToLink ? t("Convert to Relay") : t("Save")}
                         </button>
-                      </form>
-                    </div>
-                    <div className="proxy-inspector__section">
-                      <h3>{t("Relay")}</h3>
-                      <button
-                        type="button"
-                        className="button button--primary"
-                        disabled={locked}
-                        onClick={() => {
-                          const hop = treeIndex.hops.get(inspectedFallback.HopID);
-                          if (hop) openAddBranch(hop, "none");
-                        }}
-                      >
-                        {t("Route ALL")}
-                      </button>
-                    </div>
+                      </div>
+                    </form>
                   </section>
                 )}
 
                 {/* Local terminal rule view (Direct / Reject) */}
                 {inspectedBlock && (
-                  <section className="proxy-inspector__view">
+                  <section className="proxy-inspector__view stack">
                     <dl className="proxy-inspector__facts">
                       <div>
                         <dt>{t("Action")}</dt>
@@ -1093,32 +1198,71 @@ export const ProxyNodeDetailPage: React.FC = () => {
                       className="stack proxy-rule-editor"
                       onSubmit={(e) => {
                         e.preventDefault();
+                        if (blockConvertingToLink) {
+                          if (listenerConflict) {
+                            setModalError(listenerConflict);
+                            return;
+                          }
+                          void runMutation(
+                            "convert-block-to-link",
+                            `/proxy-nodes/${encodeURIComponent(inspectedBlock.hop.ProxyID)}/block-rules/${encodeURIComponent(inspectedBlock.block.Rule.ID)}/convert-to-link`,
+                            {
+                              match: ruleMatch,
+                              values: ruleValues,
+                              child_agent: localRuleDestination,
+                              child_outbound_v4: localRuleOutboundV4,
+                              child_outbound_v6: localRuleOutboundV6,
+                              child_terminal: "direct",
+                              ...endpointDraftToFields(localRuleEndpoint, true),
+                            },
+                            { successMessage: t("Converted to relay.") },
+                          );
+                          return;
+                        }
                         void runMutation(
                           "save-block",
                           `/proxy-nodes/${encodeURIComponent(inspectedBlock.hop.ProxyID)}/block-rules/${encodeURIComponent(inspectedBlock.block.Rule.ID)}`,
-                          { action: localRuleAction, match: ruleMatch, values: ruleValues },
+                          {
+                            action: localRuleDestination === DIRECT_DESTINATION ? "direct" : "reject",
+                            match: ruleMatch,
+                            values: ruleValues,
+                          },
                           { successMessage: t("Rule saved.") },
                         );
                       }}
                       noValidate
                     >
                       <label className="field">
-                        <span>{t("Action")}</span>
+                        <span>{t("Target")}</span>
                         <SelectBox
-                          searchable={false}
-                          value={localRuleAction}
-                          onChange={(val) => setLocalRuleAction(val === "direct" ? "direct" : "reject")}
+                          value={localRuleDestination}
+                          onChange={(val) => {
+                            setLocalRuleDestination(val);
+                            setLocalRuleOutboundV4("");
+                            setLocalRuleOutboundV6("");
+                            setLocalRuleEndpoint((prev) => ({ ...prev, listen_v4: "", listen_v6: "", source_address: "" }));
+                            if (isLocalTerminalDestination(val)) setListenerConflict("");
+                          }}
                           options={[
                             {
-                              value: "direct",
+                              value: DIRECT_DESTINATION,
                               label: t("Direct"),
                               detail: t("Send matching traffic directly from this server"),
                             },
                             {
-                              value: "reject",
+                              value: BLOCK_DESTINATION,
                               label: t("Reject"),
                               detail: t("Block matching traffic"),
                             },
+                            ...(inspectedBlock.hop.DestinationAgentOptions || []).map((a) => {
+                              const lat = resolveOptionLatency(inspectedBlock.hop.AgentID, a);
+                              return {
+                                value: a.ID,
+                                label: a.Name,
+                                detail: t(lat.detail),
+                                status: lat.status,
+                              };
+                            }),
                           ]}
                         />
                       </label>
@@ -1130,8 +1274,53 @@ export const ProxyNodeDetailPage: React.FC = () => {
                         allowAllFallback={false}
                         includeLegacyRuleSet
                       />
+                      {blockConvertingToLink && (
+                        <>
+                          {(selectedLocalRuleDestAgent?.InterfaceV4?.length ||
+                            selectedLocalRuleDestAgent?.InterfaceV6?.length) ? (
+                            <OutboundIPFields
+                              outboundV4={localRuleOutboundV4}
+                              outboundV6={localRuleOutboundV6}
+                              onChangeV4={setLocalRuleOutboundV4}
+                              onChangeV6={setLocalRuleOutboundV6}
+                              interfaceV4={selectedLocalRuleDestAgent?.InterfaceV4}
+                              interfaceV6={selectedLocalRuleDestAgent?.InterfaceV6}
+                              interfaceBindings={selectedLocalRuleDestAgent?.InterfaceBindings}
+                            />
+                          ) : null}
+                          <fieldset className="builder-subsection">
+                            <legend>{t("Relay")}</legend>
+                            <ListenerEditor
+                              value={localRuleEndpoint}
+                              onChange={setLocalRuleEndpoint}
+                              agentId={localRuleDestination}
+                              parentAgentId={inspectedBlock.hop.NewLinkEndpoint.ParentAgentID || inspectedBlock.hop.AgentID}
+                              allowReverse={inspectedBlock.hop.NewLinkEndpoint.AllowReverse}
+                              reverseOnlyDestination={Boolean(selectedLocalRuleDestAgent?.ReverseOnly)}
+                              catalog={catalog}
+                              interfaceV4={selectedLocalRuleDestAgent?.InterfaceV4}
+                              interfaceV6={selectedLocalRuleDestAgent?.InterfaceV6}
+                              interfaceBindings={selectedLocalRuleDestAgent?.InterfaceBindings}
+                              parentInterfaceV4={inspectedBlock.hop.InterfaceV4}
+                              parentInterfaceV6={inspectedBlock.hop.InterfaceV6}
+                              peeringProbeUrl={`/proxy-nodes/${encodeURIComponent(inspectedBlock.hop.ProxyID)}/hops/${encodeURIComponent(inspectedBlock.hop.ID)}/peering-probe`}
+                              onConflictChange={setListenerConflict}
+                              onPeeringBestLatency={(destId, status, detail) =>
+                                recordLivePeerLatency(inspectedBlock.hop.AgentID, destId, status, detail)
+                              }
+                            />
+                            {localRuleEndpoint.protocol === "reverse_wireguard" && (
+                              <LinkProbePanel
+                                probeUrl={`/proxy-nodes/${encodeURIComponent(inspectedBlock.hop.ProxyID)}/hops/${encodeURIComponent(inspectedBlock.hop.ID)}/latency-probe`}
+                                agentId={localRuleDestination}
+                                endpoint={localRuleEndpoint}
+                              />
+                            )}
+                          </fieldset>
+                        </>
+                      )}
                       <button type="submit" className="button button--primary" disabled={locked || Boolean(busy)}>
-                        {t("Save Rule")}
+                        {blockConvertingToLink ? t("Convert to Relay") : t("Save Rule")}
                       </button>
                     </form>
                     <div className="proxy-inspector__actions">
@@ -1474,6 +1663,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                                 catalog={catalog}
                                 interfaceV4={selectedRelayDestAgent?.InterfaceV4}
                                 interfaceV6={selectedRelayDestAgent?.InterfaceV6}
+                                interfaceBindings={selectedRelayDestAgent?.InterfaceBindings}
                                 parentInterfaceV4={inspectedBranchParentHop?.InterfaceV4}
                                 parentInterfaceV6={inspectedBranchParentHop?.InterfaceV6}
                                 peeringProbeUrl={inspectedBranchLink.PeeringProbeURL}
@@ -1571,6 +1761,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                               catalog={catalog}
                               interfaceV4={selectedReplaceDestAgent?.InterfaceV4}
                               interfaceV6={selectedReplaceDestAgent?.InterfaceV6}
+                              interfaceBindings={selectedReplaceDestAgent?.InterfaceBindings}
                               parentInterfaceV4={inspectedBranchParentHop?.InterfaceV4}
                               parentInterfaceV6={inspectedBranchParentHop?.InterfaceV6}
                               peeringProbeUrl={inspectedBranchLink.PeeringProbeURL}
@@ -1630,9 +1821,20 @@ export const ProxyNodeDetailPage: React.FC = () => {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    const isLocalTerminal = isLocalTerminalDestination(branchChildAgent) && branchMatch !== "none";
+                    const isLocalTerminal = isLocalTerminalDestination(branchChildAgent);
                     if (!isLocalTerminal && listenerConflict) {
                       setModalError(listenerConflict);
+                      return;
+                    }
+                    if (isLocalTerminal && branchMatch === "none") {
+                      void runMutation(
+                        "create-branch",
+                        `/proxy-nodes/${encodeURIComponent(addBranchDialog.hop.ProxyID)}/hops/${encodeURIComponent(addBranchDialog.hop.ID)}/final`,
+                        {
+                          target: branchChildAgent === DIRECT_DESTINATION ? "direct" : "reject",
+                          return_to: "create_branch",
+                        },
+                      );
                       return;
                     }
                     const url = isLocalTerminal
@@ -1666,10 +1868,6 @@ export const ProxyNodeDetailPage: React.FC = () => {
                         values={branchValues}
                         onMatchChange={(next) => {
                           setBranchMatch(next);
-                          if (next === "none" && isLocalTerminalDestination(branchChildAgent)) {
-                            setBranchChildAgent("");
-                            setListenerConflict("");
-                          }
                         }}
                         onValuesChange={setBranchValues}
                         allowAllFallback
@@ -1679,7 +1877,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                     <fieldset className="builder-subsection">
                       <legend>2. {t("Destination")}</legend>
                       <label className="field">
-                        <span>{branchMatch === "none" ? t("Agent") : t("Target")}</span>
+                        <span>{t("Target")}</span>
                         <SelectBox
                           value={branchChildAgent}
                           onChange={(val) => {
@@ -1689,27 +1887,29 @@ export const ProxyNodeDetailPage: React.FC = () => {
                             setBranchEndpoint((prev) => ({ ...prev, listen_v4: "", listen_v6: "", source_address: "" }));
                             if (isLocalTerminalDestination(val)) setListenerConflict("");
                           }}
-                          placeholder={branchMatch === "none" ? t("Select Agent") : t("Select destination")}
+                          placeholder={t("Select destination")}
                           options={[
                             {
                               value: "",
-                              label: branchMatch === "none" ? t("Select Agent") : t("Select destination"),
+                              label: t("Select destination"),
                               disabled: true,
                             },
-                            ...(branchMatch !== "none"
-                              ? [
-                                  {
-                                    value: DIRECT_DESTINATION,
-                                    label: t("Direct"),
-                                    detail: t("Send matching traffic directly from this server"),
-                                  },
-                                  {
-                                    value: BLOCK_DESTINATION,
-                                    label: t("Reject"),
-                                    detail: t("Block matching traffic"),
-                                  },
-                                ]
-                              : []),
+                            {
+                              value: DIRECT_DESTINATION,
+                              label: t("Direct"),
+                              detail:
+                                branchMatch === "none"
+                                  ? t("Send unmatched traffic directly from this server")
+                                  : t("Send matching traffic directly from this server"),
+                            },
+                            {
+                              value: BLOCK_DESTINATION,
+                              label: t("Reject"),
+                              detail:
+                                branchMatch === "none"
+                                  ? t("Block unmatched traffic")
+                                  : t("Block matching traffic"),
+                            },
                             ...(addBranchDialog.hop.DestinationAgentOptions || []).map((a) => {
                               const lat = resolveOptionLatency(addBranchDialog.hop.AgentID, a);
                               return {
@@ -1750,6 +1950,7 @@ export const ProxyNodeDetailPage: React.FC = () => {
                           catalog={catalog}
                           interfaceV4={selectedBranchDestAgent?.InterfaceV4}
                           interfaceV6={selectedBranchDestAgent?.InterfaceV6}
+                          interfaceBindings={selectedBranchDestAgent?.InterfaceBindings}
                           parentInterfaceV4={addBranchDialog.hop.InterfaceV4}
                           parentInterfaceV6={addBranchDialog.hop.InterfaceV6}
                           peeringProbeUrl={`/proxy-nodes/${encodeURIComponent(addBranchDialog.hop.ProxyID)}/hops/${encodeURIComponent(addBranchDialog.hop.ID)}/peering-probe`}

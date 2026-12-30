@@ -325,3 +325,41 @@ func TestPrivateLANRuleExportsAcrossFormatsAndOmitsTunStack(t *testing.T) {
 		t.Fatalf("resolving ip_is_private rule did not emit resolve action:\n%s", singBoxResolve)
 	}
 }
+
+func TestRenderShadowsocksEntranceSMUX(t *testing.T) {
+	profile := Profile{
+		Name:    "alice",
+		Default: proxynode.SubscriptionProxy,
+		Nodes: []Node{{
+			Name:       "Norway-SS",
+			Protocol:   proxynode.ProtocolShadowsocks,
+			Server:     "203.0.113.8",
+			Port:       20048,
+			Method:     "2022-blake3-aes-256-gcm",
+			ServerKey:  "server-key",
+			Password:   "user-key",
+			MuxEnabled: true,
+		}},
+	}
+	clash, _, err := Render(FormatClash, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(clash), "    smux:\n      enabled: true\n      protocol: smux\n      only-tcp: true\n") {
+		t.Fatalf("Clash export missing smux block:\n%s", clash)
+	}
+	singBox, _, err := Render(FormatSingBox, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(singBox), `"protocol": "smux"`) || !strings.Contains(string(singBox), `"max_connections": 4`) {
+		t.Fatalf("sing-box export missing multiplex block:\n%s", singBox)
+	}
+	surge, _, err := Render(FormatSurge, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(surge), "smux") {
+		t.Fatalf("Surge export should not emit unsupported smux:\n%s", surge)
+	}
+}

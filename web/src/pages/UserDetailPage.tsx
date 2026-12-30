@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import type { UserPlanSubscriptionView } from "../api/types";
@@ -40,9 +40,10 @@ export const UserDetailPage: React.FC = () => {
   const [extendUnit, setExtendUnit] = useState("months");
   const [modalError, setModalError] = useState("");
 
-  // Assign plan modal state
+  // Manage user plans modal state (multi-select add/remove)
   const [assignSearch, setAssignSearch] = useState("");
-  const [assignPlanId, setAssignPlanId] = useState("");
+  const [initialPlanIds, setInitialPlanIds] = useState<Set<string>>(() => new Set());
+  const [selectedPlanIds, setSelectedPlanIds] = useState<Record<string, boolean>>({});
   const [assignExpMode, setAssignExpMode] = useState<"none" | "finite">("none");
   const [assignSubValue, setAssignSubValue] = useState("1");
   const [assignSubUnit, setAssignSubUnit] = useState("months");
@@ -102,9 +103,20 @@ export const UserDetailPage: React.FC = () => {
     setModalError("");
   };
 
+  const assignedPlans = user?.AssignedPlans || [];
+  const availablePlans = user?.AvailablePlans || [];
+  const hasAnyAccess = assignedPlans.length > 0 || (user?.AssignedAccess?.length || 0) > 0;
+
   const openAssignModal = () => {
+    const initialSet = new Set<string>();
+    const initialMap: Record<string, boolean> = {};
+    for (const sub of assignedPlans) {
+      initialSet.add(sub.PlanID);
+      initialMap[sub.PlanID] = true;
+    }
     setAssignSearch("");
-    setAssignPlanId("");
+    setInitialPlanIds(initialSet);
+    setSelectedPlanIds(initialMap);
     setAssignExpMode("none");
     setAssignSubValue("1");
     setAssignSubUnit("months");
@@ -112,14 +124,68 @@ export const UserDetailPage: React.FC = () => {
     setAssignOpen(true);
   };
 
-  const assignedPlans = user?.AssignedPlans || [];
-  const availablePlans = user?.AvailablePlans || [];
-  const hasAnyAccess = assignedPlans.length > 0 || (user?.AssignedAccess?.length || 0) > 0;
-  const filteredAvailablePlans = availablePlans.filter((item) => {
+  const allPlanItems = useMemo(() => {
+    const items: Array<{
+      PlanID: string;
+      Name: string;
+      Initial: string;
+      Tone: string;
+      QuotaLabel: string;
+      NodeCount: number;
+      AssignedSub?: UserPlanSubscriptionView;
+    }> = [];
+    for (const sub of assignedPlans) {
+      items.push({
+        PlanID: sub.PlanID,
+        Name: sub.PlanName,
+        Initial: sub.Initial,
+        Tone: sub.Tone,
+        QuotaLabel: sub.QuotaLabel,
+        NodeCount: sub.Nodes?.length || 0,
+        AssignedSub: sub,
+      });
+    }
+    for (const opt of availablePlans) {
+      items.push({
+        PlanID: opt.PlanID,
+        Name: opt.Name,
+        Initial: opt.Initial,
+        Tone: opt.Tone,
+        QuotaLabel: opt.QuotaLabel,
+        NodeCount: opt.NodeCount,
+      });
+    }
+    items.sort((a, b) => {
+      const aPinned = initialPlanIds.has(a.PlanID) ? 0 : 1;
+      const bPinned = initialPlanIds.has(b.PlanID) ? 0 : 1;
+      if (aPinned !== bPinned) return aPinned - bPinned;
+      return a.Name.toLocaleLowerCase().localeCompare(b.Name.toLocaleLowerCase());
+    });
+    return items;
+  }, [assignedPlans, availablePlans, initialPlanIds]);
+
+  const filteredPlanItems = useMemo(() => {
     const q = assignSearch.trim().toLocaleLowerCase();
-    if (!q) return true;
-    return `${item.Name} ${item.QuotaLabel}`.toLocaleLowerCase().includes(q);
-  });
+    if (!q) return allPlanItems;
+    return allPlanItems.filter((item) => `${item.Name} ${item.QuotaLabel}`.toLocaleLowerCase().includes(q));
+  }, [allPlanItems, assignSearch]);
+
+  const planDiff = useMemo(() => {
+    const checkedIds: string[] = [];
+    let added = 0;
+    let removed = 0;
+    for (const item of allPlanItems) {
+      const isChecked = Boolean(selectedPlanIds[item.PlanID]);
+      const wasAssigned = initialPlanIds.has(item.PlanID);
+      if (isChecked) {
+        checkedIds.push(item.PlanID);
+        if (!wasAssigned) added++;
+      } else if (wasAssigned) {
+        removed++;
+      }
+    }
+    return { checkedIds, added, removed };
+  }, [allPlanItems, selectedPlanIds, initialPlanIds]);
 
   return (
     <AppLayout activeNav="users">
@@ -246,7 +312,7 @@ export const UserDetailPage: React.FC = () => {
                   <span className="panel__count">{countLabel(assignedPlans.length, "plan")}</span>
                   {user.PlanCount > 0 && (
                     <button type="button" className="button button--primary button--small" onClick={openAssignModal}>
-                      {t("Assign plan")}
+                      {assignedPlans.length > 0 ? t("Manage plans") : t("Assign plans")}
                     </button>
                   )}
                 </div>
@@ -319,7 +385,7 @@ export const UserDetailPage: React.FC = () => {
                   <div className="panel__empty panel__empty--action">
                     <strong>{t("No plans assigned yet.")}</strong>
                     <button type="button" className="button button--primary" onClick={openAssignModal}>
-                      {t("Assign plan")}
+                      {t("Assign plans")}
                     </button>
                   </div>
                 )
@@ -681,27 +747,25 @@ export const UserDetailPage: React.FC = () => {
               )}
             </Modal>
 
-            {/* Assign Plan modal */}
+            {/* Manage User Plans modal */}
             <Modal
               open={assignOpen}
               onClose={() => setAssignOpen(false)}
               eyebrow={t("Assigned plans")}
-              title={t("Assign plan")}
+              title={t("Manage plans")}
               className="grant-access-dialog node-role-dialog"
             >
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!assignPlanId) return;
                   void runAction(
-                    "assign-plan",
-                    `/plans/${encodeURIComponent(assignPlanId)}/assign`,
+                    "sync-user-plans",
+                    `/users/${encodeURIComponent(user.ID)}/plans`,
                     {
-                      user_id: user.ID,
-                      expiration_mode: assignExpMode,
-                      subscription_value: assignExpMode === "finite" ? assignSubValue : "",
-                      subscription_unit: assignExpMode === "finite" ? assignSubUnit : "",
-                      return_to: "user",
+                      plan_ids_json: JSON.stringify(planDiff.checkedIds),
+                      expiration_mode: planDiff.added > 0 ? assignExpMode : "none",
+                      subscription_value: planDiff.added > 0 && assignExpMode === "finite" ? assignSubValue : "",
+                      subscription_unit: planDiff.added > 0 && assignExpMode === "finite" ? assignSubUnit : "",
                     },
                     { modalTarget: true, onDone: () => setAssignOpen(false) },
                   );
@@ -714,12 +778,23 @@ export const UserDetailPage: React.FC = () => {
                       {modalError}
                     </div>
                   )}
-                  <section className="node-role-picker">
-                    <div className="node-role-picker__heading">
-                      <h3>{t("Choose a plan")}</h3>
-                      <span>{countLabel(availablePlans.length, "plan")}</span>
+                  <section className="plan-node-picker">
+                    <div className="plan-node-picker__header">
+                      <h3>{t("Select plans")}</h3>
+                      <span className="plan-checklist__summary">
+                        <span>{countLabel(planDiff.checkedIds.length, "plan")}</span>
+                        {planDiff.added > 0 && (
+                          <em className="plan-checklist__delta plan-checklist__delta--add">+{planDiff.added}</em>
+                        )}
+                        {planDiff.removed > 0 && (
+                          <em className="plan-checklist__delta plan-checklist__delta--remove">-{planDiff.removed}</em>
+                        )}
+                      </span>
                     </div>
-                    {availablePlans.length > 4 && (
+                    <p className="form-help">
+                      {t("Existing subscriptions keep their current usage, reset schedule, and expiration.")}
+                    </p>
+                    {allPlanItems.length > 4 && (
                       <label className="module-search">
                         <span className="sr-only">{t("Search plans")}</span>
                         <input
@@ -737,40 +812,72 @@ export const UserDetailPage: React.FC = () => {
                         )}
                       </label>
                     )}
-                    {filteredAvailablePlans.length > 0 ? (
-                      <div className="node-role-options" role="radiogroup" aria-label={t("Available plans")}>
-                        {filteredAvailablePlans.map((opt) => (
-                          <label key={opt.PlanID} className={`node-role-option node-role-option--${opt.Tone}`}>
-                            <input
-                              type="radio"
-                              name="plan_id"
-                              value={opt.PlanID}
-                              checked={assignPlanId === opt.PlanID}
-                              onChange={() => setAssignPlanId(opt.PlanID)}
-                            />
-                            <span className="node-role-chip__mark" aria-hidden="true">
-                              {opt.Initial}
-                            </span>
-                            <span>
-                              <strong>{opt.Name}</strong>
-                              <small>
-                                {opt.QuotaLabel} · {countLabel(opt.NodeCount, "node")}
-                              </small>
-                            </span>
-                            <span className="node-role-option__check" aria-hidden="true">
-                              ✓
-                            </span>
-                          </label>
-                        ))}
+                    {filteredPlanItems.length > 0 ? (
+                      <div className="plan-checklist__list" role="group" aria-label={t("Select plans")}>
+                        {filteredPlanItems.map((opt) => {
+                          const checked = Boolean(selectedPlanIds[opt.PlanID]);
+                          const wasAssigned = initialPlanIds.has(opt.PlanID);
+                          const rowState =
+                            checked && !wasAssigned
+                              ? "is-adding"
+                              : !checked && wasAssigned
+                                ? "is-removing"
+                                : checked
+                                  ? "is-checked"
+                                  : "";
+                          return (
+                            <label key={opt.PlanID} className={`plan-checklist__row ${rowState}`.trim()}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) =>
+                                  setSelectedPlanIds((prev) => ({
+                                    ...prev,
+                                    [opt.PlanID]: e.target.checked,
+                                  }))
+                                }
+                              />
+                              <span className={`node-role-chip__mark node-role-chip__mark--${opt.Tone}`} aria-hidden="true">
+                                {opt.Initial}
+                              </span>
+                              <span className="plan-checklist__copy">
+                                <strong>{opt.Name}</strong>
+                                <small>
+                                  {opt.AssignedSub
+                                    ? `${opt.AssignedSub.UsageLabel} / ${opt.QuotaLabel} · ${countLabel(opt.NodeCount, "node")}`
+                                    : `${opt.QuotaLabel} · ${countLabel(opt.NodeCount, "node")}`}
+                                </small>
+                              </span>
+                              <span className="plan-checklist__meta">
+                                {checked && !wasAssigned && (
+                                  <span className="plan-checklist__badge plan-checklist__badge--add">+ {t("Add")}</span>
+                                )}
+                                {!checked && wasAssigned && (
+                                  <span className="plan-checklist__badge plan-checklist__badge--remove">
+                                    {t("Will remove")}
+                                  </span>
+                                )}
+                                {checked && wasAssigned && (
+                                  <span className="plan-checklist__badge plan-checklist__badge--assigned">
+                                    {t("Assigned")}
+                                  </span>
+                                )}
+                                <span className="plan-checklist__box" aria-hidden="true">
+                                  {checked ? "✓" : ""}
+                                </span>
+                              </span>
+                            </label>
+                          );
+                        })}
                       </div>
                     ) : (
-                      <p className="panel__empty">{t("All plans are already assigned to this user.")}</p>
+                      <p className="panel__empty">{t("No matching plans.")}</p>
                     )}
                   </section>
 
-                  {availablePlans.length > 0 && (
+                  {planDiff.added > 0 && (
                     <section className="node-role-plan stack">
-                      <h3>{t("Expiration")}</h3>
+                      <h3>{t("Expiration for new assignments")}</h3>
                       <label className="field">
                         <span>{t("Expiration")}</span>
                         <SelectBox
@@ -822,9 +929,9 @@ export const UserDetailPage: React.FC = () => {
                   <button
                     type="submit"
                     className="button button--primary"
-                    disabled={!assignPlanId || Boolean(busy)}
+                    disabled={(planDiff.added === 0 && planDiff.removed === 0) || Boolean(busy)}
                   >
-                    {t("Assign plan")}
+                    {busy === "sync-user-plans" ? t("Saving…") : t("Save changes")}
                   </button>
                 </footer>
               </form>

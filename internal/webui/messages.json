@@ -463,6 +463,10 @@
     "en": "Block matching traffic",
     "zh-CN": "阻止匹配的流量"
   },
+  "Block unmatched traffic": {
+    "en": "Block unmatched traffic",
+    "zh-CN": "阻止未匹配的流量"
+  },
   "Branch": {
     "en": "Branch",
     "zh-CN": "分支"
@@ -546,6 +550,10 @@
   "Checking for updates…": {
     "en": "Checking for updates…",
     "zh-CN": "正在检查更新…"
+  },
+  "Checking host port usage…": {
+    "en": "Checking host port usage…",
+    "zh-CN": "正在扫描本机端口占用…"
   },
   "Checking…": {
     "en": "Checking…",
@@ -778,6 +786,14 @@
   "Copies the main PROXY group (all available proxies, Direct, and Reject). You can edit or delete it later.": {
     "en": "Copies the main PROXY group (all available proxies, Direct, and Reject). You can edit or delete it later.",
     "zh-CN": "默认复制主 PROXY 组（包含所有可用代理、直连和拒绝），创建后可随时编辑或删除。"
+  },
+  "Convert to Relay": {
+    "en": "Convert to Relay",
+    "zh-CN": "转为转发链路"
+  },
+  "Converted to relay.": {
+    "en": "Converted to relay.",
+    "zh-CN": "已转为转发链路。"
   },
   "Copy": {
     "en": "Copy",
@@ -1951,6 +1967,10 @@
     "en": "Manage plans",
     "zh-CN": "管理套餐"
   },
+  "Manage subscribers": {
+    "en": "Manage subscribers",
+    "zh-CN": "管理用户"
+  },
   "Management name": {
     "en": "Management name",
     "zh-CN": "管理名称"
@@ -2611,6 +2631,10 @@
     "en": "Port 80 remains reserved for ACME.",
     "zh-CN": "端口 80 保留给 ACME。"
   },
+  "Port in use on host": {
+    "en": "Port in use on host",
+    "zh-CN": "端口已被本机占用"
+  },
   "Portal": {
     "en": "Portal",
     "zh-CN": "用户门户"
@@ -2934,6 +2958,10 @@
   "Requesting…": {
     "en": "Requesting…",
     "zh-CN": "正在请求…"
+  },
+  "Rescan ports": {
+    "en": "Rescan ports",
+    "zh-CN": "重新扫描端口"
   },
   "Reserved port": {
     "en": "Reserved port",
@@ -3315,6 +3343,10 @@
     "en": "Saving…",
     "zh-CN": "正在保存…"
   },
+  "Scanning…": {
+    "en": "Scanning…",
+    "zh-CN": "扫描中…"
+  },
   "Scheduling the verified update…": {
     "en": "Scheduling the verified update…",
     "zh-CN": "正在安排已验证的更新…"
@@ -3434,6 +3466,10 @@
   "Send matching traffic directly from this server": {
     "en": "Send matching traffic directly from this server",
     "zh-CN": "从当前服务器直接发送匹配的流量"
+  },
+  "Send unmatched traffic directly from this server": {
+    "en": "Send unmatched traffic directly from this server",
+    "zh-CN": "从当前服务器直接发送未匹配的流量"
   },
   "Server": {
     "en": "Server",
@@ -4030,6 +4066,10 @@
   "This socket is available for a new physical listener.": {
     "en": "This socket is available for a new physical listener.",
     "zh-CN": "该地址与端口可用于新监听器。"
+  },
+  "This socket is available on this server for a new physical listener.": {
+    "en": "This socket is available on this server for a new physical listener.",
+    "zh-CN": "已扫描本机网卡端口，该地址与端口可用于新监听器。"
   },
   "Time": {
     "en": "Time",
@@ -5062,5 +5102,61 @@
   "{count} options selected": {
     "en": "{count} options selected",
     "zh-CN": "已选择 {count} 个选项"
+  },
+  "Add": {
+    "en": "Add",
+    "zh-CN": "添加"
+  },
+  "Assign plans": {
+    "en": "Assign plans",
+    "zh-CN": "分配套餐"
+  },
+  "Assigned": {
+    "en": "Assigned",
+    "zh-CN": "已分配"
+  },
+  "Existing subscriptions keep their current usage, reset schedule, and expiration.": {
+    "en": "Existing subscriptions keep their current usage, reset schedule, and expiration.",
+    "zh-CN": "已分配的订阅会保留原有流量统计、重置周期和有效期，不受影响。"
+  },
+  "Expiration for new assignments": {
+    "en": "Expiration for new assignments",
+    "zh-CN": "新增订阅有效期"
+  },
+  "No matching plans.": {
+    "en": "No matching plans.",
+    "zh-CN": "没有匹配的套餐。"
+  },
+  "No matching users.": {
+    "en": "No matching users.",
+    "zh-CN": "没有匹配的用户。"
+  },
+  "Not assigned": {
+    "en": "Not assigned",
+    "zh-CN": "未分配"
+  },
+  "Save changes": {
+    "en": "Save changes",
+    "zh-CN": "保存更改"
+  },
+  "Select plans": {
+    "en": "Select plans",
+    "zh-CN": "选择套餐"
+  },
+  "Select subscribers": {
+    "en": "Select subscribers",
+    "zh-CN": "选择订阅用户"
+  },
+  "Will remove": {
+    "en": "Will remove",
+    "zh-CN": "将移除"
+  },
+  "plan list is invalid": {
+    "en": "The selected plan list is invalid. Reopen the dialog and try again.",
+    "zh-CN": "所选套餐列表无效，请重新打开弹窗后重试。"
+  },
+  "subscriber list is invalid": {
+    "en": "The selected subscriber list is invalid. Reopen the dialog and try again.",
+    "zh-CN": "所选订阅用户列表无效，请重新打开弹窗后重试。"
   }
 }

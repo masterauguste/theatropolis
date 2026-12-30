@@ -46,6 +46,7 @@ message AgentFrame {
     LinkLatencyReport link_latency_report = 22;
     LinkLatencyProbeReport link_latency_probe_report = 23;
     ReverseTunnelProbeReport reverse_tunnel_probe_report = 24;
+    HostPortsProbeReport host_ports_probe_report = 25;
   }
 }
 
@@ -66,7 +67,31 @@ message MasterFrame {
     MigrateMasterCommand migrate_master = 20;
     LinkLatencyProbeCommand link_latency_probe = 21;
     ReverseTunnelProbeCommand reverse_tunnel_probe = 22;
+    HostPortsProbeCommand host_ports_probe = 23;
   }
+}
+
+// HostPortsProbeCommand asks an authenticated Agent to inspect its host's
+// currently listening TCP/UDP sockets per local IP address so the operator UI
+// can detect external port conflicts before deploying a new listener.
+message HostPortsProbeCommand {
+  string request_id = 1;
+}
+
+message HostListeningSocket {
+  // "tcp" or "udp"
+  string network = 1;
+  // Canonical local IP literal, e.g. "::", "0.0.0.0", "127.0.0.1", "45.131.71.16"
+  string address = 2;
+  uint32 port = 3;
+  // True when bound by Theatropolis's own active sing-box profile or agent probe listener.
+  bool managed = 4;
+}
+
+message HostPortsProbeReport {
+  string request_id = 1;
+  repeated HostListeningSocket sockets = 2;
+  string error = 3;
 }
 
 // Probe only the Agent's active generated reverse Links, never caller-supplied

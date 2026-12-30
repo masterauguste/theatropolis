@@ -829,7 +829,11 @@ func (h *Handler) addProxyLink(response http.ResponseWriter, request *http.Reque
 		return
 	}
 	childAgent := strings.TrimSpace(form.Get("child_agent"))
-	if err := h.validateAgentInterfaceIPs(childAgent, endpoint.ListenV4, endpoint.ListenV6, "inbound"); err != nil {
+	listenerAgent := childAgent
+	if endpoint.Protocol == proxynode.ProtocolReverseWireGuard {
+		listenerAgent = parentHop.AgentID
+	}
+	if err := h.validateAgentInterfaceIPs(listenerAgent, endpoint.ListenV4, endpoint.ListenV6, "inbound"); err != nil {
 		writeUserError(response, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -921,6 +925,78 @@ func (h *Handler) updateProxyBlockRule(response http.ResponseWriter, request *ht
 		return h.proxyNodes.UpdateBlockBranch(nodeID, ruleID, proxynode.UpdateRuleInput{
 			Action: action, Match: match, Values: parseProxyRuleValues(match, form.Get("values")),
 		})
+	}) {
+		return
+	}
+	http.Redirect(response, request, proxyNodeURL(nodeID), http.StatusSeeOther)
+}
+
+func (h *Handler) convertProxyBlockRuleToLink(response http.ResponseWriter, request *http.Request) {
+	fields := append([]string{"match", "values", "child_agent", "child_terminal"}, endpointFormFields...)
+	_, form, ok := h.authorizeProxyMutationWithOptional(response, request, fields, "listen_v4", "listen_v6", "source_address", "child_outbound_v4", "child_outbound_v6")
+	if !ok {
+		return
+	}
+	nodeID, ruleID := request.PathValue("proxy_id"), request.PathValue("rule_id")
+	node, exists := h.proxyNodes.ProxyNode(nodeID)
+	if !exists {
+		http.NotFound(response, request)
+		return
+	}
+	blockIndex := slices.IndexFunc(node.BlockBranches, func(branch proxynode.BlockBranch) bool { return branch.Rule.ID == ruleID })
+	if blockIndex < 0 {
+		http.NotFound(response, request)
+		return
+	}
+	parentHop, exists := proxyHop(node, node.BlockBranches[blockIndex].ParentHopID)
+	if !exists {
+		http.NotFound(response, request)
+		return
+	}
+	match := proxynode.MatchType(form.Get("match"))
+	values := parseProxyRuleValues(match, form.Get("values"))
+	endpoint, err := parseEndpointForm(form)
+	if err != nil {
+		writeUserError(response, err.Error(), http.StatusBadRequest)
+		return
+	}
+	childAgent := strings.TrimSpace(form.Get("child_agent"))
+	listenerAgent := childAgent
+	if endpoint.Protocol == proxynode.ProtocolReverseWireGuard {
+		listenerAgent = parentHop.AgentID
+	}
+	if err := h.validateAgentInterfaceIPs(listenerAgent, endpoint.ListenV4, endpoint.ListenV6, "inbound"); err != nil {
+		writeUserError(response, err.Error(), http.StatusBadRequest)
+		return
+	}
+	sourceAddress := strings.TrimSpace(form.Get("source_address"))
+	if sourceAddress != "" {
+		if err := h.validateAgentSingleInterfaceIP(parentHop.AgentID, sourceAddress, "source"); err != nil {
+			writeUserError(response, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	childOutboundV4, childOutboundV6 := strings.TrimSpace(form.Get("child_outbound_v4")), strings.TrimSpace(form.Get("child_outbound_v6"))
+	if err := h.validateAgentInterfaceIPs(childAgent, childOutboundV4, childOutboundV6, "outbound"); err != nil {
+		writeUserError(response, err.Error(), http.StatusBadRequest)
+		return
+	}
+	terminal, err := parseProxyTarget(form.Get("child_terminal"))
+	if err != nil || terminal.Type == proxynode.TargetLink {
+		writeUserError(response, "terminal exit must be Direct or Reject", http.StatusBadRequest)
+		return
+	}
+	if !h.applyProxyTopologyMutation(response, func() error {
+		_, _, _, err = h.proxyNodes.ConvertBlockBranchToLink(nodeID, ruleID, proxynode.AddBranchInput{
+			AddLinkInput: proxynode.AddLinkInput{
+				ParentHopID: parentHop.ID, ChildAgent: childAgent,
+				ChildOutboundV4: childOutboundV4, ChildOutboundV6: childOutboundV6,
+				SourceAddress: sourceAddress,
+				Endpoint:      endpoint, Final: terminal,
+			},
+			Match: match, Values: values,
+		})
+		return err
 	}) {
 		return
 	}
@@ -1258,9 +1334,21 @@ func (h *Handler) updateProxyFinal(response http.ResponseWriter, request *http.R
 		http.NotFound(response, request)
 		return
 	}
+	if form.Get("return_to") == "create_branch" {
+		for _, link := range node.Links {
+			if link.ParentHopID == hopID && link.Fallback {
+				handleProxyMutationError(response, fmt.Errorf("%w: Hop already has an ALL fallback branch", proxynode.ErrConflict))
+				return
+			}
+		}
+	}
 	if !h.applyProxyTopologyMutation(response, func() error {
 		return h.proxyNodes.SetFinal(nodeID, hopID, target)
 	}) {
+		return
+	}
+	if form.Get("return_to") == "create_branch" {
+		http.Redirect(response, request, proxyNodeURL(nodeID), http.StatusSeeOther)
 		return
 	}
 	if form.Get("return_to") == "fallback" {

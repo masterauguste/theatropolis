@@ -391,21 +391,26 @@ func (h *Handler) endUserPortal(response http.ResponseWriter, request *http.Requ
 		}
 		sv := planSubscriberViewFor(sub, plan, user, time.Time{}, time.Time{})
 		pv := &endUserPortalPlanView{
-			SubscriptionID:  sub.ID,
-			PlanID:          plan.ID,
-			PlanName:        plan.Name,
-			Initial:         nodeInitial(plan.Name),
-			Tone:            nodeRoleTone(plan.Name),
-			QuotaBytes:      plan.MonthlyQuotaBytes,
-			UsageLabel:      sv.UsageLabel,
-			QuotaLabel:      sv.QuotaLabel,
-			UsagePercent:    sv.UsagePercent,
-			ResetLabel:      sv.ResetLabel,
-			ResetAt:         sv.ResetAt,
-			ExpirationLabel: sv.ExpirationLabel,
-			ExpirationAt:    sv.ExpirationAt,
-			StatusLabel:     sv.StatusLabel,
-			StatusClass:     sv.StatusClass,
+			SubscriptionID:      sub.ID,
+			PlanID:              plan.ID,
+			PlanName:            plan.Name,
+			Initial:             nodeInitial(plan.Name),
+			Tone:                nodeRoleTone(plan.Name),
+			SubscriptionEnabled: sub.Subscription.Token != "",
+			QuotaBytes:          plan.MonthlyQuotaBytes,
+			UsageLabel:          sv.UsageLabel,
+			QuotaLabel:          sv.QuotaLabel,
+			UsagePercent:        sv.UsagePercent,
+			ResetLabel:          sv.ResetLabel,
+			ResetAt:             sv.ResetAt,
+			ExpirationLabel:     sv.ExpirationLabel,
+			ExpirationAt:        sv.ExpirationAt,
+			StatusLabel:         sv.StatusLabel,
+			StatusClass:         sv.StatusClass,
+		}
+		if pv.SubscriptionEnabled {
+			base := h.publicURL + "/subscriptions/" + url.PathEscape(sub.Subscription.Token) + "/"
+			pv.ClashURL, pv.SurgeURL, pv.SingBoxURL = base+"clash", base+"surge", base+"sing-box"
 		}
 		planViewsBySubID[sub.ID] = pv
 	}
@@ -420,7 +425,6 @@ func (h *Handler) endUserPortal(response http.ResponseWriter, request *http.Requ
 		if len(userMemberships) == 0 {
 			continue
 		}
-		multiPlanOverlap := len(userMemberships) > 1
 		for _, membership := range userMemberships {
 			plan := membershipPlanViewFor(membership)
 			planName := ""
@@ -439,9 +443,6 @@ func (h *Handler) endUserPortal(response http.ResponseWriter, request *http.Requ
 				}
 			}
 			uriName := node.Name
-			if multiPlanOverlap && planName != "" {
-				uriName = node.Name + " · " + planName
-			}
 			nodeView := endUserPortalNodeView{
 				ID: node.ID, Name: node.Name,
 				PlanSubscriptionID: membership.PlanSubscriptionID, PlanName: planName, MultiplierLabel: multiplierLabel,

@@ -3771,6 +3771,62 @@ func TestProxyNodeCanCreateAndManageConditionalBlockRule(t *testing.T) {
 	if len(updated.BlockBranches) != 1 || updated.BlockBranches[0].EffectiveAction() != proxynode.TargetReject {
 		t.Fatalf("updated local branch = %+v, want reject", updated.BlockBranches)
 	}
+
+	// Convert the local Direct/Reject rule directly into a relay Link to edge-relay.
+	enrollAgent(t, fixture.registry, "edge-relay")
+	request = fixture.authenticatedMutationRequest(http.MethodPost, "/proxy-nodes/"+node.ID+"/block-rules/"+directRuleID+"/convert-to-link", url.Values{
+		"csrf_token": {fixture.session.CSRFToken}, "match": {"domain_suffix"}, "values": {"example.jp"},
+		"child_agent": {"edge-relay"}, "child_terminal": {"direct"},
+		"protocol": {"shadowsocks"}, "listen": {"::"}, "listen_port": {"9443"}, "family": {"ipv4"},
+		"method": {"2022-blake3-aes-128-gcm"}, "mux_enabled": {"0"}, "mux_padding": {"0"},
+		"mux_brutal": {"0"}, "mux_brutal_up_mbps": {""}, "mux_brutal_down_mbps": {""},
+		"tls_mode": {"self_signed"}, "server_name": {""}, "email": {""},
+		"certificate_path": {""}, "key_path": {""}, "up_mbps": {""}, "down_mbps": {""}, "obfs_type": {""},
+	}.Encode())
+	response = httptest.NewRecorder()
+	fixture.handler.ServeHTTP(response, request)
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != proxyNodeURL(node.ID) {
+		t.Fatalf("POST convert-to-link = %d location %q body %q", response.Code, response.Header().Get("Location"), response.Body.String())
+	}
+	updated, _ = fixture.proxyNodes.ProxyNode(node.ID)
+	if len(updated.BlockBranches) != 0 || len(updated.Links) != 1 || len(updated.Hops) != 2 {
+		t.Fatalf("after convert-to-link: blocks=%d links=%d hops=%d", len(updated.BlockBranches), len(updated.Links), len(updated.Hops))
+	}
+
+	// Setting ALL -> Reject from Create Branch sets hop.Final when no ALL fallback Link exists.
+	request = fixture.authenticatedMutationRequest(http.MethodPost, proxyHopURL(node.ID, node.Entrance.HopID)+"/final", url.Values{
+		"csrf_token": {fixture.session.CSRFToken}, "target": {"reject"}, "return_to": {"create_branch"},
+	}.Encode())
+	response = httptest.NewRecorder()
+	fixture.handler.ServeHTTP(response, request)
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != proxyNodeURL(node.ID) {
+		t.Fatalf("POST create_branch ALL->reject = %d location %q body %q", response.Code, response.Header().Get("Location"), response.Body.String())
+	}
+	updated, _ = fixture.proxyNodes.ProxyNode(node.ID)
+	if updated.Hops[0].Final.Type != proxynode.TargetReject {
+		t.Fatalf("hop final = %+v, want reject", updated.Hops[0].Final)
+	}
+
+	// Once an ALL fallback Link exists, creating another ALL local terminal returns 409 Conflict.
+	enrollAgent(t, fixture.registry, "edge-fallback")
+	if _, _, _, err := fixture.proxyNodes.AddBranch(node.ID, proxynode.AddBranchInput{
+		AddLinkInput: proxynode.AddLinkInput{
+			ParentHopID: node.Entrance.HopID,
+			ChildAgent:  "edge-fallback",
+			Endpoint:    proxynode.Endpoint{Protocol: proxynode.ProtocolShadowsocks, Listen: "::", ListenPort: 9444, Family: "ipv4", Method: "2022-blake3-aes-128-gcm"},
+		},
+		Match: proxynode.MatchNone,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	request = fixture.authenticatedMutationRequest(http.MethodPost, proxyHopURL(node.ID, node.Entrance.HopID)+"/final", url.Values{
+		"csrf_token": {fixture.session.CSRFToken}, "target": {"direct"}, "return_to": {"create_branch"},
+	}.Encode())
+	response = httptest.NewRecorder()
+	fixture.handler.ServeHTTP(response, request)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("POST create_branch ALL->direct with existing fallback link = %d %q, want 409", response.Code, response.Body.String())
+	}
 }
 
 func TestCreateProxyNodeMakesTerminalExitExplicitAndReturnsToRelayMap(t *testing.T) {

@@ -1724,10 +1724,22 @@ svg {
   width: 12rem;
   height: 3.25rem;
   padding: 0.4rem 0.7rem;
+  text-align: left;
+  cursor: pointer;
   background: var(--surface);
   border: 1.5px solid var(--ink-300);
   border-radius: 11px;
   box-shadow: var(--shadow-xs);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.proxy-map__route-label:hover,
+.proxy-map__route-label:focus-visible {
+  background: #ffffff;
+  border-color: var(--accent-600);
+  box-shadow:
+    0 0 0 3px rgb(37 84 232 / 12%),
+    0 6px 14px -6px rgb(11 19 36 / 12%);
 }
 
 .proxy-map__condition {
@@ -1869,29 +1881,6 @@ svg {
   color: var(--ink-600, var(--ink-500));
   font-size: 0.72rem;
   font-weight: 540;
-}
-
-.proxy-map__link--runtime,
-.proxy-map__route-label--runtime {
-  border-color: var(--amber-400);
-  border-style: dashed;
-}
-
-.proxy-map__runtime {
-  position: absolute;
-  top: -0.45rem;
-  right: -0.4rem;
-  display: grid;
-  width: 1.15rem;
-  height: 1.15rem;
-  place-items: center;
-  color: var(--amber-700);
-  background: var(--amber-100);
-  border: 1.5px solid var(--amber-400);
-  border-radius: 999px;
-  box-shadow: 0 0 0 2px var(--surface);
-  font-size: 0.64rem;
-  font-weight: 850;
 }
 
 /* Latency telemetry badge */
@@ -4043,7 +4032,8 @@ dialog.fleet-settings-dialog { width: min(100% - 2rem, 780px); }
   display: grid;
   min-height: 0;
   padding: 0.65rem 0.8rem;
-  grid-template-columns: 0.5rem minmax(0, 1fr);
+  grid-template-columns: 0.5rem minmax(0, 1fr) auto;
+  align-items: start;
   gap: 0.62rem;
   color: var(--ink-500);
   background: var(--surface);
@@ -4874,6 +4864,40 @@ dialog.fleet-settings-dialog { width: min(100% - 2rem, 780px); }
 .subscription-link-grid article:last-child { border-bottom: 0; }
 .subscription-link-grid code { overflow: hidden; color: var(--ink-700); text-overflow: ellipsis; white-space: nowrap; }
 
+.subscription-plan-stack {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.portal-plan-subscriptions .subscription-link-grid {
+  padding: 0;
+}
+
+.subscription-plan-groups {
+  display: grid;
+}
+
+.subscription-plan-group + .subscription-plan-group {
+  border-top: 1px solid var(--ink-200);
+}
+
+.subscription-plan-group__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 1.35rem;
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--ink-100);
+}
+
+.subscription-plan-group__header h3 {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink-800);
+}
+
 .subscription-node-list { display: grid; }
 .subscription-node {
   display: grid;
@@ -5496,6 +5520,57 @@ body.is-pointer-dragging * {
 .portal-nodes-toolbar input {
   width: 100%;
   max-width: 26rem;
+}
+
+.portal-plan-groups {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.portal-plan-group {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.portal-plan-group__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.9rem 1.15rem;
+  background: var(--surface);
+  border: 1px solid var(--ink-200);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
+}
+
+.portal-plan-group__identity {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.portal-plan-group__identity h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.portal-plan-group__identity p {
+  margin: 0.15rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--ink-500);
+  font-size: 0.78rem;
+}
+
+.portal-plan-group__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .portal-node-detail-list {
@@ -6521,6 +6596,164 @@ a.plan-node-tag:hover {
 .plan-node-picker__mult span {
   color: var(--ink-500);
   font-weight: 700;
+}
+
+.plan-checklist__summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.plan-checklist__delta {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+.plan-checklist__delta--add {
+  color: var(--emerald-700, #047857);
+  background: var(--emerald-100, #d1fae5);
+}
+
+.plan-checklist__delta--remove {
+  color: var(--rose-700, #be123c);
+  background: var(--rose-100, #ffe4e6);
+}
+
+.plan-checklist__list {
+  display: grid;
+  gap: 0.45rem;
+  max-height: 19rem;
+  overflow-y: auto;
+  padding-right: 0.15rem;
+}
+
+.plan-checklist__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.6rem 0.78rem;
+  border: 1px solid var(--ink-200);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color var(--ease), background-color var(--ease);
+}
+
+.plan-checklist__row:hover {
+  border-color: color-mix(in srgb, var(--accent-600) 45%, var(--ink-200));
+  background: color-mix(in srgb, var(--accent-050) 55%, var(--surface));
+}
+
+.plan-checklist__row:focus-within {
+  outline: 3px solid color-mix(in srgb, var(--accent-600) 20%, transparent);
+  outline-offset: 1px;
+}
+
+.plan-checklist__row > input[type="checkbox"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.plan-checklist__row.is-checked {
+  border-color: color-mix(in srgb, var(--accent-600) 40%, var(--ink-200));
+  background: var(--accent-050);
+}
+
+.plan-checklist__row.is-adding {
+  border-color: color-mix(in srgb, var(--emerald-600, #059669) 45%, var(--ink-200));
+  background: color-mix(in srgb, var(--emerald-100, #d1fae5) 40%, var(--surface));
+}
+
+.plan-checklist__row.is-removing {
+  border-color: color-mix(in srgb, var(--rose-600, #e11d48) 40%, var(--ink-200));
+  background: color-mix(in srgb, var(--rose-100, #ffe4e6) 45%, var(--surface));
+}
+
+.plan-checklist__copy {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.plan-checklist__copy strong {
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.plan-checklist__copy small {
+  color: var(--ink-500);
+  font-size: 0.76rem;
+}
+
+.plan-checklist__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 0 0 auto;
+}
+
+.plan-checklist__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.plan-checklist__badge--assigned {
+  color: var(--accent-700);
+  background: color-mix(in srgb, var(--accent-100) 80%, var(--surface));
+}
+
+.plan-checklist__badge--add {
+  color: var(--emerald-700, #047857);
+  background: var(--emerald-100, #d1fae5);
+}
+
+.plan-checklist__badge--remove {
+  color: var(--rose-700, #be123c);
+  background: var(--rose-100, #ffe4e6);
+}
+
+.plan-checklist__box {
+  display: grid;
+  place-items: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  border: 1.5px solid var(--ink-300);
+  border-radius: 6px;
+  background: var(--surface);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 850;
+  line-height: 1;
+  transition: background-color var(--ease), border-color var(--ease);
+}
+
+.plan-checklist__row.is-checked .plan-checklist__box {
+  border-color: var(--accent-600);
+  background: var(--accent-600);
+}
+
+.plan-checklist__row.is-adding .plan-checklist__box {
+  border-color: var(--emerald-600, #059669);
+  background: var(--emerald-600, #059669);
+}
+
+.plan-checklist__row.is-removing .plan-checklist__box {
+  border-color: var(--rose-400, #fb7185);
 }
 
 .user-plan-grid {

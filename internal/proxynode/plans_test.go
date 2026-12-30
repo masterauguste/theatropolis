@@ -350,6 +350,200 @@ func TestCompileTopologyAndCompileAppliedUsersWithPlanSubscriptions(t *testing.T
 	}
 }
 
+func TestSyncPlanSubscribersAndUserPlansAtomicallyAddRemoveAndPreserveExisting(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "proxy-node-state.json"), testBuild())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeA, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name:      "JP-Tokyo",
+		RootAgent: "edge-a",
+		Entrance:  Endpoint{Protocol: ProtocolShadowsocks, Listen: "::", ListenPort: 8388, Family: "ipv4", Method: "2022-blake3-aes-128-gcm"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice, err := store.CreateUser("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := store.CreateUser("bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	carol, err := store.CreateUser("carol")
+	if err != nil {
+		t.Fatal(err)
+	}
+	planA, err := store.CreatePlan(CreatePlanInput{
+		Name: "Plan A", MonthlyQuotaBytes: 100_000_000_000,
+		Nodes: []PlanNodeInput{{ProxyNodeID: nodeA.ID, TrafficMultiplierMilli: 1000}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	planB, err := store.CreatePlan(CreatePlanInput{
+		Name: "Plan B", MonthlyQuotaBytes: 200_000_000_000,
+		Nodes: []PlanNodeInput{{ProxyNodeID: nodeA.ID, TrafficMultiplierMilli: 500}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Start with alice + bob on Plan A.
+	aliceSub, err := store.AssignPlan(AssignPlanInput{UserID: alice.ID, PlanID: planA.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AssignPlan(AssignPlanInput{UserID: bob.ID, PlanID: planA.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	// SyncPlanSubscribers: keep alice, remove bob, add carol (with 30-day expiry).
+	if err := store.SyncPlanSubscribers(planA.ID, SyncPlanSubscribersInput{
+		UserIDs:           []string{alice.ID, carol.ID},
+		SubscriptionValue: 30,
+		SubscriptionUnit:  SubscriptionDays,
+	}); err != nil {
+		t.Fatalf("SyncPlanSubscribers() error = %v", err)
+	}
+	snap := store.Snapshot()
+	if len(snap.PlanSubscriptions) != 2 {
+		t.Fatalf("PlanSubscriptions count = %d, want 2", len(snap.PlanSubscriptions))
+	}
+	var gotAlice, gotCarol *PlanSubscription
+	for i := range snap.PlanSubscriptions {
+		sub := &snap.PlanSubscriptions[i]
+		if sub.UserID == alice.ID {
+			gotAlice = sub
+		} else if sub.UserID == carol.ID {
+			gotCarol = sub
+		}
+	}
+	if gotAlice == nil || gotAlice.ID != aliceSub.ID || !gotAlice.SubscriptionEndsAfter.IsZero() {
+		t.Fatalf("existing alice subscription was not preserved: %+v", gotAlice)
+	}
+	if gotCarol == nil || gotCarol.SubscriptionEndsAfter.IsZero() {
+		t.Fatalf("new carol subscription missing expiry: %+v", gotCarol)
+	}
+	nodeSnap, _ := store.ProxyNode(nodeA.ID)
+	if len(nodeSnap.Memberships) != 2 {
+		t.Fatalf("nodeA memberships = %d, want 2 (alice + carol)", len(nodeSnap.Memberships))
+	}
+
+	// SyncUserPlans for alice: keep Plan A, add Plan B.
+	if err := store.SyncUserPlans(alice.ID, SyncUserPlansInput{
+		PlanIDs:           []string{planA.ID, planB.ID},
+		SubscriptionValue: 7,
+		SubscriptionUnit:  SubscriptionDays,
+	}); err != nil {
+		t.Fatalf("SyncUserPlans() error = %v", err)
+	}
+	// SyncUserPlans for alice again: remove Plan A, keep Plan B.
+	if err := store.SyncUserPlans(alice.ID, SyncUserPlansInput{
+		PlanIDs: []string{planB.ID},
+	}); err != nil {
+		t.Fatalf("SyncUserPlans() remove Plan A error = %v", err)
+	}
+	snap = store.Snapshot()
+	alicePlans := 0
+	for _, sub := range snap.PlanSubscriptions {
+		if sub.UserID == alice.ID {
+			alicePlans++
+			if sub.PlanID != planB.ID || sub.SubscriptionEndsAfter.IsZero() {
+				t.Fatalf("unexpected remaining alice subscription: %+v", sub)
+			}
+		}
+	}
+	if alicePlans != 1 {
+		t.Fatalf("alicePlans = %d, want 1", alicePlans)
+	}
+}
+
+func TestSchemaV23MigrationBackfillsPerPlanSubscriptionTokens(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "proxy-node-state.json")
+	store, err := Open(path, testBuild())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := store.CreateProxyNode(CreateProxyNodeInput{
+		Name:      "JP-Tokyo",
+		RootAgent: "edge-a",
+		Entrance:  Endpoint{Protocol: ProtocolShadowsocks, Listen: "::", ListenPort: 8388, Family: "ipv4", Method: "2022-blake3-aes-128-gcm"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice, err := store.CreateUser("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := store.CreatePlan(CreatePlanInput{
+		Name: "Standard", MonthlyQuotaBytes: 100_000_000_000,
+		Nodes: []PlanNodeInput{{ProxyNodeID: node.ID, TrafficMultiplierMilli: 1000}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := store.AssignPlan(AssignPlanInput{UserID: alice.ID, PlanID: plan.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !validID(sub.Subscription.Token, "sub_") {
+		t.Fatalf("AssignPlan() did not generate subscription token: %+v", sub.Subscription)
+	}
+
+	// Simulate a persisted schema v23 file whose PlanSubscription has no token yet.
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env envelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatal(err)
+	}
+	env.SchemaVersion = 23
+	env.Data.PlanSubscriptions[0].Subscription = UserSubscription{}
+	legacyBytes, err := json.MarshalIndent(env, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, legacyBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := Open(path, testBuild())
+	if err != nil {
+		t.Fatalf("Open(schema v23) error = %v", err)
+	}
+	migratedSub, ok := reopened.PlanSubscription(sub.ID)
+	if !ok || !validID(migratedSub.Subscription.Token, "sub_") {
+		t.Fatalf("migrated PlanSubscription token missing: %+v", migratedSub)
+	}
+	if lookedUp, found := reopened.PlanSubscriptionByToken(migratedSub.Subscription.Token); !found || lookedUp.ID != sub.ID {
+		t.Fatalf("PlanSubscriptionByToken() = %+v, %v", lookedUp, found)
+	}
+
+	// Test rotate, reset, and revoke on PlanSubscription token.
+	rotated, err := reopened.RotatePlanSubscriptionToken(sub.ID)
+	if err != nil || rotated.Token == "" || rotated.Token == migratedSub.Subscription.Token {
+		t.Fatalf("RotatePlanSubscriptionToken() = %+v, %v", rotated, err)
+	}
+	if _, found := reopened.PlanSubscriptionByToken(migratedSub.Subscription.Token); found {
+		t.Fatal("old plan subscription token remained indexed after rotation")
+	}
+	resetSub, count, err := reopened.ResetPlanSubscriptionLinkAndCredentials(sub.ID)
+	if err != nil || count != 1 || resetSub.Token == rotated.Token {
+		t.Fatalf("ResetPlanSubscriptionLinkAndCredentials() = %+v, %d, %v", resetSub, count, err)
+	}
+	if err := reopened.RevokePlanSubscriptionToken(sub.ID); err != nil {
+		t.Fatalf("RevokePlanSubscriptionToken() error = %v", err)
+	}
+	if _, found := reopened.PlanSubscriptionByToken(resetSub.Token); found {
+		t.Fatal("revoked plan subscription token still resolved")
+	}
+}
+
 func entranceInboundTag(node ProxyNode) string {
 	for _, hop := range node.Hops {
 		if hop.ID == node.Entrance.HopID {

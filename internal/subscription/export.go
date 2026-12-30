@@ -34,6 +34,7 @@ type Node struct {
 	Password   string
 	Method     string
 	ServerKey  string
+	MuxEnabled bool
 	ServerName string
 	Insecure   bool
 	UpMbps     int
@@ -124,6 +125,12 @@ func renderClash(profile Profile) ([]byte, error) {
 			out.WriteString("    cipher: " + yamlString(node.Method) + "\n")
 			out.WriteString("    password: " + yamlString(node.ServerKey+":"+node.Password) + "\n")
 			out.WriteString("    udp: true\n")
+			if node.MuxEnabled {
+				out.WriteString("    smux:\n")
+				out.WriteString("      enabled: true\n")
+				out.WriteString("      protocol: smux\n")
+				out.WriteString("      only-tcp: true\n")
+			}
 		case proxynode.ProtocolAnyTLS:
 			out.WriteString("    password: " + yamlString(node.Password) + "\n")
 			writeClashTLS(&out, node)
@@ -613,6 +620,14 @@ func singBoxNode(node Node) (map[string]any, error) {
 	case proxynode.ProtocolShadowsocks:
 		outbound["method"] = node.Method
 		outbound["password"] = node.ServerKey + ":" + node.Password
+		if node.MuxEnabled {
+			outbound["multiplex"] = map[string]any{
+				"enabled":         true,
+				"protocol":        "smux",
+				"max_connections": 4,
+				"min_streams":     4,
+			}
+		}
 	case proxynode.ProtocolAnyTLS:
 		outbound["password"] = node.Password
 		outbound["tls"] = singBoxTLS(node)
