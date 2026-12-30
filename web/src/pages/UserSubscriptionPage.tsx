@@ -39,26 +39,28 @@ export const UserSubscriptionPage: React.FC = () => {
     }
   };
 
-  const renderNodeRow = (node: SubscriptionNodeView, key: string) => (
-    <article key={key} className="subscription-node">
+  const renderNodeRow = (node: SubscriptionNodeView, key: string, showMultiplierColumn = false) => (
+    <article
+      key={key}
+      className={`subscription-node ${showMultiplierColumn ? "subscription-node--with-mult" : ""}`.trim()}
+    >
       <span className="node-role-chip__mark" aria-hidden="true">
         {node.Initial}
       </span>
       <div>
-        <strong>
-          {node.Name}
-          {node.MultiplierLabel && (
-            <>
-              {" "}
-              <span className="multiplier-badge">{node.MultiplierLabel}</span>
-            </>
-          )}
-        </strong>
+        <strong>{node.Name}</strong>
         <small>
           {node.Protocol}
           {node.AgentName ? ` · ${node.AgentName}` : ""}
         </small>
       </div>
+      {showMultiplierColumn && (
+        <span className="subscription-node__mult">
+          {node.MultiplierLabel && (
+            <span className="multiplier-badge multiplier-badge--aligned">{node.MultiplierLabel}</span>
+          )}
+        </span>
+      )}
       <div className="subscription-node__families">
         {node.URIs && node.URIs.length > 0
           ? node.URIs.map((item) => (
@@ -269,7 +271,7 @@ export const UserSubscriptionPage: React.FC = () => {
                         {planNodes.length > 0 ? (
                           <div className="subscription-node-list">
                             {planNodes.map((node, idx) =>
-                              renderNodeRow(node, `${plan.SubscriptionID}-${node.AgentID}-${node.Name}-${idx}`),
+                              renderNodeRow(node, `${plan.SubscriptionID}-${node.AgentID}-${node.Name}-${idx}`, true),
                             )}
                           </div>
                         ) : (

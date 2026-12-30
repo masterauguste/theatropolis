@@ -5159,6 +5159,74 @@
     "en": "Select all",
     "zh-CN": "全选"
   },
+  "Collapse all": {
+    "en": "Collapse all",
+    "zh-CN": "全部收起"
+  },
+  "Expand all": {
+    "en": "Expand all",
+    "zh-CN": "全部展开"
+  },
+  "Clash/Surge: QUIC only": {
+    "en": "Clash/Surge: QUIC only",
+    "zh-CN": "Clash / Surge 仅匹配 QUIC"
+  },
+  "Clash/Surge: UDP/443": {
+    "en": "Clash/Surge: UDP/443",
+    "zh-CN": "Clash / Surge: UDP/443"
+  },
+  "Not supported in Clash or Surge — this rule will only be exported to sing-box and skipped in Clash/Surge subscriptions.": {
+    "en": "Not supported in Clash or Surge — this rule will only be exported to sing-box and skipped in Clash/Surge subscriptions.",
+    "zh-CN": "Clash 与 Surge 不支持该嗅探协议，此规则仅会导出到 sing-box 订阅，在 Clash 和 Surge 订阅中会被跳过。"
+  },
+  "Not supported in Surge — this rule will be skipped in Surge subscriptions.": {
+    "en": "Not supported in Surge — this rule will be skipped in Surge subscriptions.",
+    "zh-CN": "Surge 不支持域名正则，此规则在 Surge 订阅中会被跳过。"
+  },
+  "Only QUIC (UDP/443) is exported to Clash and Surge; other protocols are skipped.": {
+    "en": "Only QUIC (UDP/443) is exported to Clash and Surge; other protocols are skipped.",
+    "zh-CN": "Clash 与 Surge 仅会导出 QUIC（UDP/443）规则，其余嗅探协议会被跳过。"
+  },
+  "Protocol (Sniff)": {
+    "en": "Protocol (Sniff)",
+    "zh-CN": "嗅探协议"
+  },
+  "Select a sniffed protocol": {
+    "en": "Select a sniffed protocol",
+    "zh-CN": "选择嗅探协议"
+  },
+  "Surge skipped": {
+    "en": "Surge skipped",
+    "zh-CN": "Surge 跳过"
+  },
+  "TCP / UDP · sing-box only": {
+    "en": "TCP / UDP · sing-box only",
+    "zh-CN": "TCP / UDP · 仅 sing-box"
+  },
+  "TCP · sing-box only": {
+    "en": "TCP · sing-box only",
+    "zh-CN": "TCP · 仅 sing-box"
+  },
+  "UDP · sing-box only": {
+    "en": "UDP · sing-box only",
+    "zh-CN": "UDP · 仅 sing-box"
+  },
+  "sing-box matches sniffed QUIC on any port. Clash and Surge export a compatible UDP/443 rule.": {
+    "en": "sing-box matches sniffed QUIC on any port. Clash and Surge export a compatible UDP/443 rule.",
+    "zh-CN": "sing-box 会对任意端口嗅探出的 QUIC 生效；Clash 与 Surge 会自动导出兼容的 UDP/443 规则。"
+  },
+  "sing-box only": {
+    "en": "sing-box only",
+    "zh-CN": "仅 sing-box"
+  },
+  "sing-box sniff · Clash/Surge UDP/443": {
+    "en": "sing-box sniff · Clash/Surge UDP/443",
+    "zh-CN": "sing-box 嗅探 · Clash / Surge UDP/443"
+  },
+  "subscription sniffed protocol is invalid": {
+    "en": "Choose a supported sniffed protocol (such as QUIC, HTTP, TLS, or BitTorrent).",
+    "zh-CN": "请选择受支持的嗅探协议（如 QUIC、HTTP、TLS、BitTorrent 等）。"
+  },
   "plan list is invalid": {
     "en": "The selected plan list is invalid. Reopen the dialog and try again.",
     "zh-CN": "所选套餐列表无效，请重新打开弹窗后重试。"

@@ -458,10 +458,19 @@ func (h *Handler) endUserPortal(response http.ResponseWriter, request *http.Requ
 				nodeView.Protocol = protocolLabel(endpoint.Protocol)
 				nodeView.EntranceAgent = h.agentDisplayName(root.AgentID)
 				nodeView.ListenPort = endpoint.ListenPort
-				nodeView.ServerName = endpoint.TLS.ServerName
-				nodeView.Method = endpoint.Method
-				nodeView.ObfsType = endpoint.ObfsType
-				if endpoint.Protocol == proxynode.ProtocolAnyTLS || endpoint.Protocol == proxynode.ProtocolHysteria2 {
+				switch endpoint.Protocol {
+				case proxynode.ProtocolShadowsocks:
+					nodeView.Method = endpoint.Method
+				case proxynode.ProtocolAnyTLS:
+					nodeView.ServerName = endpoint.TLS.ServerName
+					if endpoint.TLS.Mode == proxynode.TLSModeACME {
+						nodeView.TLSMode = "ACME"
+					} else {
+						nodeView.TLSMode = "Self-signed"
+					}
+				case proxynode.ProtocolHysteria2:
+					nodeView.ServerName = endpoint.TLS.ServerName
+					nodeView.ObfsType = endpoint.ObfsType
 					if endpoint.TLS.Mode == proxynode.TLSModeACME {
 						nodeView.TLSMode = "ACME"
 					} else {

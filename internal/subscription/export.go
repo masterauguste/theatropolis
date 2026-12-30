@@ -219,6 +219,16 @@ func clashRuleLines(rule proxynode.SubscriptionRule) ([]string, error) {
 		}
 		return lines, nil
 	}
+	if rule.Match == proxynode.SubscriptionMatchProtocol {
+		// Clash cannot match arbitrary sing-box sniffed protocols in routing rules.
+		// QUIC has a standard UDP/443 compatibility rule; other protocols are skipped.
+		for _, value := range rule.Values {
+			if strings.EqualFold(value, "quic") {
+				return []string{"AND,((NETWORK,UDP),(DST-PORT,443))," + target}, nil
+			}
+		}
+		return nil, nil
+	}
 	kind := map[proxynode.SubscriptionMatch]string{
 		proxynode.SubscriptionMatchDomain: "DOMAIN", proxynode.SubscriptionMatchDomainSuffix: "DOMAIN-SUFFIX",
 		proxynode.SubscriptionMatchDomainKeyword: "DOMAIN-KEYWORD", proxynode.SubscriptionMatchDomainRegex: "DOMAIN-REGEX",
@@ -333,6 +343,16 @@ func surgeRuleLines(rule proxynode.SubscriptionRule, ruleSetBaseURL string) ([]s
 	// sing-box/Clash domain_regex. Silently emitting it would broaden or narrow
 	// administrator intent, so this non-portable match is omitted for Surge.
 	if rule.Match == proxynode.SubscriptionMatchDomainRegex {
+		return nil, nil
+	}
+	if rule.Match == proxynode.SubscriptionMatchProtocol {
+		// Surge has no arbitrary application-layer sniff protocol rule.
+		// QUIC has a standard UDP/443 compatibility rule; other protocols are skipped.
+		for _, value := range rule.Values {
+			if strings.EqualFold(value, "quic") {
+				return []string{"AND,((PROTOCOL,UDP),(DEST-PORT,443))," + target}, nil
+			}
+		}
 		return nil, nil
 	}
 	if rule.Match == proxynode.SubscriptionMatchGeosite || rule.Match == proxynode.SubscriptionMatchGeoIP {
@@ -541,7 +561,7 @@ func insertSingBoxRouteMetadataActions(rules []singBoxRouteRule) []map[string]an
 	for _, compiled := range rules {
 		rule := compiled.Rule
 		needsSniff, needsResolve := false, false
-		for _, field := range []string{"domain", "domain_suffix", "domain_keyword", "domain_regex"} {
+		for _, field := range []string{"domain", "domain_suffix", "domain_keyword", "domain_regex", "protocol"} {
 			if _, exists := rule[field]; exists {
 				needsSniff = true
 			}
@@ -685,7 +705,7 @@ func singBoxRule(rule proxynode.SubscriptionRule) (map[string]any, error) {
 		proxynode.SubscriptionMatchIPCIDR: "ip_cidr", proxynode.SubscriptionMatchSourceIPCIDR: "source_ip_cidr",
 		proxynode.SubscriptionMatchDestinationPort: "port_range",
 		proxynode.SubscriptionMatchSourcePort:      "source_port_range", proxynode.SubscriptionMatchNetwork: "network",
-		proxynode.SubscriptionMatchProcessName: "process_name",
+		proxynode.SubscriptionMatchProtocol: "protocol", proxynode.SubscriptionMatchProcessName: "process_name",
 	}[rule.Match]
 	if field == "" {
 		return nil, errors.New("unsupported sing-box rule type")

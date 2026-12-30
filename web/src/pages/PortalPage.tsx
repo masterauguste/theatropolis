@@ -183,15 +183,19 @@ export const PortalPage: React.FC = () => {
                                 <div key={`${plan.SubscriptionID}-${node.ID || node.Name}`} className="portal-plan-node-row">
                                   <div className="portal-plan-node-row__info">
                                     <strong>{node.Name}</strong>
-                                    {node.MultiplierLabel && (
-                                      <span className="multiplier-badge">{node.MultiplierLabel}</span>
-                                    )}
                                     <small>
                                       {node.PendingApply
                                         ? t("Entrance is not available until topology is applied.")
                                         : `${node.Protocol} · ${node.EntranceAgent}`}
                                     </small>
                                   </div>
+                                  <span className="portal-plan-node-row__mult">
+                                    {node.MultiplierLabel && (
+                                      <span className="multiplier-badge multiplier-badge--aligned">
+                                        {node.MultiplierLabel}
+                                      </span>
+                                    )}
+                                  </span>
                                   {node.URIs && node.URIs.length > 0 && (
                                     <div className="portal-plan-node-row__actions">
                                       {node.URIs.map((item) => (

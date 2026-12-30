@@ -363,3 +363,55 @@ func TestRenderShadowsocksEntranceSMUX(t *testing.T) {
 		t.Fatalf("Surge export should not emit unsupported smux:\n%s", surge)
 	}
 }
+
+func TestRenderSniffProtocolRulesAcrossFormats(t *testing.T) {
+	profile := Profile{
+		Name:           "alice",
+		Default:        proxynode.SubscriptionProxy,
+		RuleSetBaseURL: "https://master.example/subscription-rule-sets",
+		Nodes: []Node{{
+			Name:      "JP-Edge",
+			Protocol:  proxynode.ProtocolAnyTLS,
+			Server:    "203.0.113.8",
+			Port:      443,
+			Password:  "user-secret",
+			ServerName: "edge.example",
+		}},
+		Rules: []proxynode.SubscriptionRule{
+			{ID: "sru_012345678901234567890123", Order: 0, Match: proxynode.SubscriptionMatchProtocol, Values: []string{"quic"}, Action: proxynode.SubscriptionReject},
+			{ID: "sru_112345678901234567890123", Order: 1, Match: proxynode.SubscriptionMatchProtocol, Values: []string{"bittorrent"}, Action: proxynode.SubscriptionDirect},
+		},
+	}
+
+	clash, _, err := Render(FormatClash, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(clash), "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT") {
+		t.Fatalf("Clash export missing QUIC compatibility rule:\n%s", clash)
+	}
+	if strings.Contains(strings.ToLower(string(clash)), "bittorrent") {
+		t.Fatalf("Clash export should skip unsupported bittorrent sniff rule:\n%s", clash)
+	}
+
+	surge, _, err := Render(FormatSurge, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(surge), "AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT") {
+		t.Fatalf("Surge export missing QUIC compatibility rule:\n%s", surge)
+	}
+	if strings.Contains(strings.ToLower(string(surge)), "bittorrent") {
+		t.Fatalf("Surge export should skip unsupported bittorrent sniff rule:\n%s", surge)
+	}
+
+	singBox, _, err := Render(FormatSingBox, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(singBox), `"action": "sniff"`) ||
+		!strings.Contains(string(singBox), `"quic"`) ||
+		!strings.Contains(string(singBox), `"bittorrent"`) {
+		t.Fatalf("sing-box export missing sniffed protocol rules:\n%s", singBox)
+	}
+}

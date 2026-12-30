@@ -380,6 +380,10 @@ func validateSubscriptionRuleValue(match SubscriptionMatch, value string) error 
 		if !strings.EqualFold(value, "tcp") && !strings.EqualFold(value, "udp") {
 			return errors.New("subscription network must be TCP or UDP")
 		}
+	case SubscriptionMatchProtocol:
+		if !validSniffedProtocol(value) {
+			return errors.New("subscription sniffed protocol is invalid")
+		}
 	case SubscriptionMatchGeosite, SubscriptionMatchGeoIP:
 		if !subscriptionGeoPattern.MatchString(value) {
 			return errors.New("subscription geo rule-set value is invalid")
@@ -400,12 +404,21 @@ func validSubscriptionAction(action SubscriptionAction) bool {
 		parts[0] == "node" && validID(parts[1], "pn_")
 }
 
+func validSniffedProtocol(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "http", "tls", "quic", "stun", "dns", "bittorrent", "dtls", "ssh", "rdp", "ntp":
+		return true
+	default:
+		return false
+	}
+}
+
 func validSubscriptionMatch(match SubscriptionMatch) bool {
 	switch match {
 	case SubscriptionMatchDomain, SubscriptionMatchDomainSuffix, SubscriptionMatchDomainKeyword,
 		SubscriptionMatchDomainRegex, SubscriptionMatchIPCIDR, SubscriptionMatchSourceIPCIDR, SubscriptionMatchIPPrivate,
 		SubscriptionMatchGeosite, SubscriptionMatchGeoIP, SubscriptionMatchDestinationPort, SubscriptionMatchSourcePort,
-		SubscriptionMatchNetwork, SubscriptionMatchProcessName:
+		SubscriptionMatchNetwork, SubscriptionMatchProtocol, SubscriptionMatchProcessName:
 		return true
 	default:
 		return false

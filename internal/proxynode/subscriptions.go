@@ -348,11 +348,20 @@ func normalizeSubscriptionRuleInput(input SubscriptionRuleInput) SubscriptionRul
 		return input
 	}
 	values := make([]string, 0, len(input.Values))
+	seen := make(map[string]struct{}, len(input.Values))
 	for _, value := range input.Values {
 		value = strings.TrimSpace(value)
-		if value != "" {
-			values = append(values, value)
+		if value == "" {
+			continue
 		}
+		if input.Match == SubscriptionMatchProtocol || input.Match == SubscriptionMatchNetwork {
+			value = strings.ToLower(value)
+			if _, dup := seen[value]; dup {
+				continue
+			}
+			seen[value] = struct{}{}
+		}
+		values = append(values, value)
 	}
 	input.Values = values
 	return input

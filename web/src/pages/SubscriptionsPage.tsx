@@ -598,8 +598,41 @@ const RuleEditorModal: React.FC<RuleModalProps> = ({ open, rule, targets, onClos
     { value: "destination_port", label: t("Destination port") },
     { value: "source_port", label: t("Source port") },
     { value: "network", label: t("Transport Protocol") },
+    { value: "protocol", label: t("Protocol (Sniff)") },
     { value: "process_name", label: t("Process name") },
   ];
+
+  const protocolBaseOptions = useMemo(
+    () => [
+      { value: "quic", label: "QUIC", detail: t("sing-box sniff · Clash/Surge UDP/443") },
+      { value: "http", label: "HTTP", detail: t("TCP · sing-box only") },
+      { value: "tls", label: "TLS", detail: t("TCP · sing-box only") },
+      { value: "bittorrent", label: "BitTorrent", detail: t("TCP / UDP · sing-box only") },
+      { value: "dns", label: "DNS", detail: t("TCP / UDP · sing-box only") },
+      { value: "stun", label: "STUN", detail: t("UDP · sing-box only") },
+      { value: "dtls", label: "DTLS", detail: t("UDP · sing-box only") },
+      { value: "ssh", label: "SSH", detail: t("TCP · sing-box only") },
+      { value: "rdp", label: "RDP", detail: t("TCP · sing-box only") },
+      { value: "ntp", label: "NTP", detail: t("UDP · sing-box only") },
+    ],
+    [t],
+  );
+
+  const protocolSelectValue = useMemo(() => {
+    const normalized = values.trim().toLowerCase();
+    return protocolBaseOptions.some((opt) => opt.value === normalized) ? normalized : values;
+  }, [protocolBaseOptions, values]);
+
+  const protocolSelectOptions = useMemo(() => {
+    const items: { value: string; label: string; detail?: string; disabled?: boolean }[] = [
+      { value: "", label: t("Select a sniffed protocol"), disabled: true },
+    ];
+    if (protocolSelectValue && !protocolBaseOptions.some((opt) => opt.value === protocolSelectValue)) {
+      items.push({ value: protocolSelectValue, label: protocolSelectValue.replaceAll("\n", ", ") });
+    }
+    for (const opt of protocolBaseOptions) items.push(opt);
+    return items;
+  }, [protocolBaseOptions, protocolSelectValue, t]);
 
   const routeOptions = [
     { value: "new_group", label: t("Create new proxy group"), detail: t("PROXY, user's proxies, Direct, Reject") },
@@ -685,7 +718,10 @@ const RuleEditorModal: React.FC<RuleModalProps> = ({ open, rule, targets, onClos
                 } else if (nextMatch === "network") {
                   const normalized = values.trim().toLowerCase();
                   setValues(normalized === "tcp" || normalized === "udp" ? normalized : "");
-                } else if (match === "ip_is_private" || match === "network" || kind) {
+                } else if (nextMatch === "protocol") {
+                  const normalized = values.trim().toLowerCase();
+                  setValues(protocolBaseOptions.some((opt) => opt.value === normalized) ? normalized : "");
+                } else if (match === "ip_is_private" || match === "network" || match === "protocol" || kind) {
                   setValues("");
                 }
               }}
@@ -707,19 +743,47 @@ const RuleEditorModal: React.FC<RuleModalProps> = ({ open, rule, targets, onClos
                 options={networkSelectOptions}
               />
             </label>
+          ) : match === "protocol" ? (
+            <>
+              <label className="field">
+                <span>{t("Protocol (Sniff)")}</span>
+                <SelectBox
+                  searchable
+                  value={protocolSelectValue}
+                  onChange={updateValues}
+                  options={protocolSelectOptions}
+                />
+              </label>
+              {protocolSelectValue === "quic" ? (
+                <p className="subscription-rule-compat-note subscription-rule-compat-note--info">
+                  {t("sing-box matches sniffed QUIC on any port. Clash and Surge export a compatible UDP/443 rule.")}
+                </p>
+              ) : protocolSelectValue ? (
+                <p className="subscription-rule-compat-note subscription-rule-compat-note--warn">
+                  {t("Not supported in Clash or Surge — this rule will only be exported to sing-box and skipped in Clash/Surge subscriptions.")}
+                </p>
+              ) : null}
+            </>
           ) : !kind ? (
-            <label className="field">
-              <span>{t("Values")}</span>
-              <textarea
-                className="resize-none"
-                data-route-field="match_values"
-                rows={5}
-                placeholder={t("One value per line")}
-                value={values}
-                onChange={(e) => updateValues(e.target.value)}
-                required
-              />
-            </label>
+            <>
+              <label className="field">
+                <span>{t("Values")}</span>
+                <textarea
+                  className="resize-none"
+                  data-route-field="match_values"
+                  rows={5}
+                  placeholder={t("One value per line")}
+                  value={values}
+                  onChange={(e) => updateValues(e.target.value)}
+                  required
+                />
+              </label>
+              {match === "domain_regex" && (
+                <p className="subscription-rule-compat-note subscription-rule-compat-note--warn">
+                  {t("Not supported in Surge — this rule will be skipped in Surge subscriptions.")}
+                </p>
+              )}
+            </>
           ) : (
             <label className="field">
               <span>{kind === "geosite" ? "Geosite" : "GeoIP"}</span>
@@ -1180,9 +1244,48 @@ export const SubscriptionsPage: React.FC = () => {
                         : rule.Action === "reject"
                           ? "subscription-action--reject"
                           : "subscription-action--group";
+                  const compatBadge = (() => {
+                    if (rule.Match === "domain_regex") {
+                      return {
+                        tone: "warn" as const,
+                        label: t("Surge skipped"),
+                        title: t("Not supported in Surge — this rule will be skipped in Surge subscriptions."),
+                      };
+                    }
+                    if (rule.Match === "protocol") {
+                      const vals = rule.Values
+                        .split("\n")
+                        .map((v) => v.trim().toLowerCase())
+                        .filter(Boolean);
+                      const hasQuic = vals.includes("quic");
+                      const hasNonQuic = vals.some((v) => v !== "quic");
+                      if (hasQuic && !hasNonQuic) {
+                        return {
+                          tone: "info" as const,
+                          label: t("Clash/Surge: UDP/443"),
+                          title: t("sing-box matches sniffed QUIC on any port. Clash and Surge export a compatible UDP/443 rule."),
+                        };
+                      }
+                      if (hasQuic && hasNonQuic) {
+                        return {
+                          tone: "warn" as const,
+                          label: t("Clash/Surge: QUIC only"),
+                          title: t("Only QUIC (UDP/443) is exported to Clash and Surge; other protocols are skipped."),
+                        };
+                      }
+                      return {
+                        tone: "warn" as const,
+                        label: t("sing-box only"),
+                        title: t("Not supported in Clash or Surge — this rule will only be exported to sing-box and skipped in Clash/Surge subscriptions."),
+                      };
+                    }
+                    return null;
+                  })();
                   const matchesSearch =
                     !searchLower ||
-                    `${rule.MatchLabel} ${rule.Summary} ${selectedLabel}`.toLocaleLowerCase().includes(searchLower);
+                    `${rule.MatchLabel} ${rule.Summary} ${selectedLabel} ${compatBadge?.label || ""}`
+                      .toLocaleLowerCase()
+                      .includes(searchLower);
                   if (!matchesSearch) return null;
 
                   const visibleRuleDropIdx =
@@ -1233,7 +1336,17 @@ export const SubscriptionsPage: React.FC = () => {
                       </button>
                       <span className="subscription-rule__order">{index + 1}</span>
                       <div className="subscription-rule__copy">
-                        <strong>{t(rule.MatchLabel)}</strong>
+                        <span className="subscription-rule__head">
+                          <strong>{t(rule.MatchLabel)}</strong>
+                          {compatBadge && (
+                            <span
+                              className={`subscription-compat-badge subscription-compat-badge--${compatBadge.tone}`}
+                              title={compatBadge.title}
+                            >
+                              {compatBadge.label}
+                            </span>
+                          )}
+                        </span>
                         <small>
                           {rule.Match === "ip_is_private" ? t(rule.Summary) : rule.Summary}
                           {rule.NoResolve && (

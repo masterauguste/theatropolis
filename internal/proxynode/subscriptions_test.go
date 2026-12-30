@@ -357,6 +357,18 @@ func TestUserSubscriptionRejectsInvalidRuleValues(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("valid Geosite categories were rejected: %v", err)
 	}
+	if _, err := store.AddSubscriptionRule(SubscriptionRuleInput{
+		Match: SubscriptionMatchProtocol, Values: []string{"unknown-proto"}, Action: SubscriptionReject,
+	}); err == nil {
+		t.Fatal("invalid sniffed protocol was accepted")
+	}
+	if rule, err := store.AddSubscriptionRule(SubscriptionRuleInput{
+		Match: SubscriptionMatchProtocol, Values: []string{"QUIC", "bittorrent", "quic"}, Action: SubscriptionReject,
+	}); err != nil {
+		t.Fatalf("valid sniffed protocols were rejected: %v", err)
+	} else if len(rule.Values) != 2 || rule.Values[0] != "quic" || rule.Values[1] != "bittorrent" {
+		t.Fatalf("normalized sniffed protocol values = %v, want [quic bittorrent]", rule.Values)
+	}
 }
 
 func TestSchemaV12DropsRuleProvidersAndProviderRules(t *testing.T) {

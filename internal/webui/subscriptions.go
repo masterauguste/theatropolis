@@ -889,7 +889,7 @@ func subscriptionMatchLabel(match proxynode.SubscriptionMatch) string {
 		proxynode.SubscriptionMatchIPPrivate: "Private / LAN",
 		proxynode.SubscriptionMatchGeosite: "Geosite", proxynode.SubscriptionMatchGeoIP: "GeoIP", proxynode.SubscriptionMatchDestinationPort: "Destination port",
 		proxynode.SubscriptionMatchSourcePort: "Source port", proxynode.SubscriptionMatchNetwork: "Transport Protocol",
-		proxynode.SubscriptionMatchProcessName: "Process name",
+		proxynode.SubscriptionMatchProtocol: "Protocol (Sniff)", proxynode.SubscriptionMatchProcessName: "Process name",
 	}[match]
 }
 
