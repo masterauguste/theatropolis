@@ -55,7 +55,7 @@ export const MembershipPlanFields: React.FC<MembershipPlanFieldsProps> = ({ valu
       </label>
       {value.quotaMode === "limited" && (
         <label className="field">
-          <span>{t("Quota (GiB)")}</span>
+          <span>{t("Quota (GB)")}</span>
           <input
             type="number"
             min={1}

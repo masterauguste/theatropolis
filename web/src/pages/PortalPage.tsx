@@ -113,7 +113,7 @@ export const PortalPage: React.FC = () => {
                             </span>
                           </header>
 
-                          {plan.QuotaLabel !== "Unlimited" && (
+                          {(plan.QuotaBytes ?? 0) > 0 && (
                             <div className="plan-progress" aria-hidden="true">
                               <div
                                 className={`plan-progress__fill ${

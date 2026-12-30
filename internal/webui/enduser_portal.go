@@ -396,6 +396,7 @@ func (h *Handler) endUserPortal(response http.ResponseWriter, request *http.Requ
 			PlanName:        plan.Name,
 			Initial:         nodeInitial(plan.Name),
 			Tone:            nodeRoleTone(plan.Name),
+			QuotaBytes:      plan.MonthlyQuotaBytes,
 			UsageLabel:      sv.UsageLabel,
 			QuotaLabel:      sv.QuotaLabel,
 			UsagePercent:    sv.UsagePercent,

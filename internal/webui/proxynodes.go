@@ -2624,10 +2624,11 @@ func membershipPlanViewFor(membership proxynode.Membership) membershipPlanView {
 	}
 	if membership.MonthlyQuotaBytes > 0 {
 		view.QuotaMode = "limited"
-		view.QuotaGiB = strconv.FormatUint(membership.MonthlyQuotaBytes/(1<<30), 10)
-		if view.QuotaGiB == "0" {
-			view.QuotaGiB = "1"
+		gbValue := (membership.MonthlyQuotaBytes + quotaUnitBytes/2) / quotaUnitBytes
+		if gbValue == 0 {
+			gbValue = 1
 		}
+		view.QuotaGiB = strconv.FormatUint(gbValue, 10)
 		view.QuotaLabel = formatByteCount(membership.MonthlyQuotaBytes) + " / month"
 	}
 	if !membership.SubscriptionEndsAfter.IsZero() {
@@ -2652,11 +2653,11 @@ func parseMembershipPlan(form url.Values) (proxynode.MembershipPlan, error) {
 	switch form.Get("quota_mode") {
 	case "unlimited":
 	case "limited":
-		gib, err := strconv.ParseUint(strings.TrimSpace(form.Get("monthly_quota_gib")), 10, 32)
-		if err != nil || gib == 0 || gib > 1_000_000 {
-			return plan, errors.New("monthly quota must be between 1 and 1,000,000 GiB")
+		gb, err := strconv.ParseUint(strings.TrimSpace(form.Get("monthly_quota_gib")), 10, 32)
+		if err != nil || gb == 0 || gb > 1_000_000 {
+			return plan, errors.New("monthly quota must be between 1 and 1,000,000 GB")
 		}
-		plan.MonthlyQuotaBytes = gib << 30
+		plan.MonthlyQuotaBytes = gb * quotaUnitBytes
 	default:
 		return plan, errors.New("quota mode is invalid")
 	}
@@ -2689,22 +2690,24 @@ func parseSubscriptionDuration(rawValue, rawUnit string) (int, proxynode.Subscri
 	return value, unit, nil
 }
 
+const quotaUnitBytes = uint64(1_000_000_000)
+
 func formatByteCount(value uint64) string {
 	const (
-		kib = uint64(1 << 10)
-		mib = uint64(1 << 20)
-		gib = uint64(1 << 30)
-		tib = uint64(1 << 40)
+		kb = uint64(1_000)
+		mb = uint64(1_000_000)
+		gb = uint64(1_000_000_000)
+		tb = uint64(1_000_000_000_000)
 	)
 	switch {
-	case value >= tib:
-		return fmt.Sprintf("%.2f TiB", float64(value)/float64(tib))
-	case value >= gib:
-		return fmt.Sprintf("%.2f GiB", float64(value)/float64(gib))
-	case value >= mib:
-		return fmt.Sprintf("%.2f MiB", float64(value)/float64(mib))
-	case value >= kib:
-		return fmt.Sprintf("%.2f KiB", float64(value)/float64(kib))
+	case value >= tb:
+		return fmt.Sprintf("%.2f TB", float64(value)/float64(tb))
+	case value >= gb:
+		return fmt.Sprintf("%.2f GB", float64(value)/float64(gb))
+	case value >= mb:
+		return fmt.Sprintf("%.2f MB", float64(value)/float64(mb))
+	case value >= kb:
+		return fmt.Sprintf("%.2f KB", float64(value)/float64(kb))
 	default:
 		return fmt.Sprintf("%d B", value)
 	}

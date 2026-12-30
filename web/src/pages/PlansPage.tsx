@@ -435,7 +435,7 @@ export const PlansPage: React.FC = () => {
               </label>
               {quotaMode === "limited" && (
                 <label className="field">
-                  <span>{t("Monthly quota (GiB)")}</span>
+                  <span>{t("Monthly quota (GB)")}</span>
                   <input
                     type="number"
                     min={1}

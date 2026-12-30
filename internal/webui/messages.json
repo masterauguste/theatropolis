@@ -2035,9 +2035,9 @@
     "en": "Monthly quota",
     "zh-CN": "每月配额"
   },
-  "Monthly quota (GiB)": {
-    "en": "Monthly quota (GiB)",
-    "zh-CN": "月度配额 (GiB)"
+  "Monthly quota (GB)": {
+    "en": "Monthly quota (GB)",
+    "zh-CN": "月度配额 (GB)"
   },
   "Monthly traffic": {
     "en": "Monthly traffic",
@@ -2763,9 +2763,9 @@
     "en": "Queuing…",
     "zh-CN": "正在排队…"
   },
-  "Quota (GiB)": {
-    "en": "Quota (GiB)",
-    "zh-CN": "配额（GiB）"
+  "Quota (GB)": {
+    "en": "Quota (GB)",
+    "zh-CN": "配额（GB）"
   },
   "Quota reached": {
     "en": "Quota reached",
@@ -4647,9 +4647,9 @@
     "en": "The migration archive could not be read. Select an intact archive exported by Theatropolis and check its size before retrying.",
     "zh-CN": "无法读取迁移归档。请选择由 Theatropolis 导出的完整归档文件，并检查文件大小后重试。"
   },
-  "monthly quota must be between 1 and 1,000,000 GiB": {
-    "en": "Enter a monthly quota from 1 to 1,000,000 GiB, or choose Unlimited.",
-    "zh-CN": "请输入 1 至 1,000,000 GiB 的月流量额度，或选择“不限流量”。"
+  "monthly quota must be between 1 and 1,000,000 GB": {
+    "en": "Enter a monthly quota from 1 to 1,000,000 GB, or choose Unlimited.",
+    "zh-CN": "请输入 1 至 1,000,000 GB 的月流量额度，或选择“不限流量”。"
   },
   "multiplex padding": {
     "en": "multiplex padding",

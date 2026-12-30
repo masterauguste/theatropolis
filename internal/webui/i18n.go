@@ -246,6 +246,17 @@ func localizePageData(locale string, data *pageData) {
 	for index := range data.ProxyNodes {
 		data.ProxyNodes[index].Entrance = localizedText(locale, data.ProxyNodes[index].Entrance)
 	}
+	for index := range data.Plans {
+		plan := &data.Plans[index]
+		plan.QuotaLabel = localizeQuotaLabel(locale, plan.QuotaLabel)
+		for subIdx := range plan.Subscribers {
+			sub := &plan.Subscribers[subIdx]
+			sub.QuotaLabel = localizeQuotaLabel(locale, sub.QuotaLabel)
+			sub.ResetLabel = localizedMembershipTime(locale, sub.ResetLabel)
+			sub.ExpirationLabel = localizedMembershipTime(locale, sub.ExpirationLabel)
+			sub.StatusLabel = localizedText(locale, sub.StatusLabel)
+		}
+	}
 	for index := range data.EndUsers {
 		data.EndUsers[index].LoginStatus = localizedText(locale, data.EndUsers[index].LoginStatus)
 	}
@@ -261,6 +272,21 @@ func localizePageData(locale string, data *pageData) {
 	}
 	if data.EndUserPortal != nil {
 		localizeDailyUsage(locale, data.EndUserPortal.DailyUsage)
+		for index := range data.EndUserPortal.Plans {
+			plan := &data.EndUserPortal.Plans[index]
+			plan.QuotaLabel = localizeQuotaLabel(locale, plan.QuotaLabel)
+			plan.ResetLabel = localizedMembershipTime(locale, plan.ResetLabel)
+			plan.ExpirationLabel = localizedMembershipTime(locale, plan.ExpirationLabel)
+			plan.StatusLabel = localizedText(locale, plan.StatusLabel)
+			for nodeIdx := range plan.Nodes {
+				node := &plan.Nodes[nodeIdx]
+				node.QuotaLabel = localizeQuotaLabel(locale, node.QuotaLabel)
+				node.ResetLabel = localizedMembershipTime(locale, node.ResetLabel)
+				node.ExpirationLabel = localizedMembershipTime(locale, node.ExpirationLabel)
+				node.StatusLabel = localizedText(locale, node.StatusLabel)
+				node.TLSMode = localizedText(locale, node.TLSMode)
+			}
+		}
 		for index := range data.EndUserPortal.Nodes {
 			node := &data.EndUserPortal.Nodes[index]
 			plan := membershipPlanView{
@@ -322,11 +348,15 @@ func localizeAgentUpdate(locale string, view *agentUpdateView) {
 	view.Diagnostic = localizedText(locale, view.Diagnostic)
 }
 
-func localizeMembershipPlan(locale string, view *membershipPlanView) {
-	if normalizeLocale(locale) == localeSimplifiedChinese && strings.HasSuffix(view.QuotaLabel, " / month") {
-		view.QuotaLabel = "每月 " + strings.TrimSuffix(view.QuotaLabel, " / month")
+func localizeQuotaLabel(locale, label string) string {
+	if normalizeLocale(locale) == localeSimplifiedChinese && strings.HasSuffix(label, " / month") {
+		return "每月 " + strings.TrimSuffix(label, " / month")
 	}
-	view.QuotaLabel = localizedText(locale, view.QuotaLabel)
+	return localizedText(locale, label)
+}
+
+func localizeMembershipPlan(locale string, view *membershipPlanView) {
+	view.QuotaLabel = localizeQuotaLabel(locale, view.QuotaLabel)
 	view.ResetLabel = localizedMembershipTime(locale, view.ResetLabel)
 	view.ExpirationLabel = localizedMembershipTime(locale, view.ExpirationLabel)
 	view.StatusLabel = localizedText(locale, view.StatusLabel)
@@ -381,6 +411,19 @@ func localizeEndUserDetail(locale string, view *endUserDetailView) {
 	}
 	localizeMembershipPlan(locale, &view.DefaultPlan)
 	localizeDailyUsage(locale, view.DailyUsage)
+	for index := range view.AssignedPlans {
+		plan := &view.AssignedPlans[index]
+		plan.QuotaLabel = localizeQuotaLabel(locale, plan.QuotaLabel)
+		plan.ResetLabel = localizedMembershipTime(locale, plan.ResetLabel)
+		plan.ExpirationLabel = localizedMembershipTime(locale, plan.ExpirationLabel)
+		plan.StatusLabel = localizedText(locale, plan.StatusLabel)
+		for nodeIdx := range plan.Nodes {
+			plan.Nodes[nodeIdx].EntranceLabel = localizedText(locale, plan.Nodes[nodeIdx].EntranceLabel)
+		}
+	}
+	for index := range view.AvailablePlans {
+		view.AvailablePlans[index].QuotaLabel = localizeQuotaLabel(locale, view.AvailablePlans[index].QuotaLabel)
+	}
 	for index := range view.AssignedAccess {
 		view.AssignedAccess[index].EntranceLabel = localizedText(locale, view.AssignedAccess[index].EntranceLabel)
 		localizeMembershipPlan(locale, &view.AssignedAccess[index].Plan)

@@ -132,6 +132,9 @@ func TestPlansWebUILifecycleMultiPlanOverlapAndCompensation(t *testing.T) {
 	if planA.ID == "" || planB.ID == "" {
 		t.Fatalf("missing plans in /plans response: %+v", plansEnv.Data.Plans)
 	}
+	if planA.MonthlyQuotaBytes != 100_000_000_000 || planA.QuotaLabel != "100.00 GB / month" {
+		t.Fatalf("Plan A quota = %d (%q), want 100_000_000_000 (100.00 GB / month)", planA.MonthlyQuotaBytes, planA.QuotaLabel)
+	}
 	if len(planA.Nodes) != 2 {
 		t.Fatalf("Plan A nodes = %+v, want 2", planA.Nodes)
 	}

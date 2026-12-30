@@ -131,6 +131,7 @@ type endUserPortalPlanView struct {
 	PlanName        string
 	Initial         string
 	Tone            string
+	QuotaBytes      uint64
 	UsageLabel      string
 	QuotaLabel      string
 	UsagePercent    int
@@ -157,15 +158,15 @@ func planUsagePercent(used, quota uint64) int {
 	return pct
 }
 
-func planQuotaFields(monthlyQuotaBytes uint64) (mode, gib, label string) {
+func planQuotaFields(monthlyQuotaBytes uint64) (mode, gb, label string) {
 	if monthlyQuotaBytes == 0 {
 		return "unlimited", "", "Unlimited"
 	}
-	gibValue := monthlyQuotaBytes / (1 << 30)
-	if gibValue == 0 {
-		gibValue = 1
+	gbValue := (monthlyQuotaBytes + quotaUnitBytes/2) / quotaUnitBytes
+	if gbValue == 0 {
+		gbValue = 1
 	}
-	return "limited", strconv.FormatUint(gibValue, 10), formatByteCount(monthlyQuotaBytes) + " / month"
+	return "limited", strconv.FormatUint(gbValue, 10), formatByteCount(monthlyQuotaBytes) + " / month"
 }
 
 func (h *Handler) plansPage(response http.ResponseWriter, request *http.Request) {
@@ -346,11 +347,11 @@ func parsePlanForm(form url.Values) (name string, monthlyQuotaBytes uint64, node
 	case "unlimited":
 		monthlyQuotaBytes = 0
 	case "limited":
-		gib, parseErr := strconv.ParseUint(strings.TrimSpace(form.Get("monthly_quota_gib")), 10, 32)
-		if parseErr != nil || gib == 0 || gib > 1_000_000 {
-			return "", 0, nil, errors.New("monthly quota must be between 1 and 1,000,000 GiB")
+		gb, parseErr := strconv.ParseUint(strings.TrimSpace(form.Get("monthly_quota_gib")), 10, 32)
+		if parseErr != nil || gb == 0 || gb > 1_000_000 {
+			return "", 0, nil, errors.New("monthly quota must be between 1 and 1,000,000 GB")
 		}
-		monthlyQuotaBytes = gib << 30
+		monthlyQuotaBytes = gb * quotaUnitBytes
 	default:
 		return "", 0, nil, errors.New("quota mode is invalid")
 	}

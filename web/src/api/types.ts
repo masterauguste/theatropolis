@@ -704,6 +704,7 @@ export interface EndUserPortalPlanView {
   PlanName: string;
   Initial: string;
   Tone: string;
+  QuotaBytes?: number;
   UsageLabel: string;
   QuotaLabel: string;
   UsagePercent: number;

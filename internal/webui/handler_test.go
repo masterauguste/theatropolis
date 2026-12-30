@@ -1507,7 +1507,7 @@ func TestAdminAndPortalShowDailyUserTraffic(t *testing.T) {
 	fixture.handler.ServeHTTP(response, request)
 	env := decodeSPA(t, response)
 	if response.Code != http.StatusOK || env.Data.EndUser == nil || len(env.Data.EndUser.DailyUsage) != 1 ||
-		env.Data.EndUser.DailyUsage[0].TotalLabel != "5.00 MiB" || !strings.Contains(response.Body.String(), "Cinema") {
+		env.Data.EndUser.DailyUsage[0].TotalLabel != "5.24 MB" || !strings.Contains(response.Body.String(), "Cinema") {
 		t.Fatalf("admin daily traffic = %d %+v", response.Code, env.Data.EndUser)
 	}
 
@@ -1525,7 +1525,7 @@ func TestAdminAndPortalShowDailyUserTraffic(t *testing.T) {
 	fixture.handler.ServeHTTP(response, request)
 	env = decodeSPA(t, response)
 	if response.Code != http.StatusOK || env.Data.EndUserPortal == nil || len(env.Data.EndUserPortal.DailyUsage) != 1 ||
-		env.Data.EndUserPortal.DailyUsage[0].TotalLabel != "5.00 MiB" || !strings.Contains(response.Body.String(), "Cinema") {
+		env.Data.EndUserPortal.DailyUsage[0].TotalLabel != "5.24 MB" || !strings.Contains(response.Body.String(), "Cinema") {
 		t.Fatalf("portal daily traffic = %d %+v", response.Code, env.Data.EndUserPortal)
 	}
 
@@ -2963,7 +2963,7 @@ func TestUserSettingsOwnProxyNodeAccessAssignments(t *testing.T) {
 	env = decodeSPA(t, response)
 	if response.Code != http.StatusOK || env.Data.ProxyNode == nil ||
 		len(env.Data.ProxyNode.UserAccess) != 2 || len(env.Data.ProxyNode.AvailableUsers) != 0 ||
-		!strings.Contains(response.Body.String(), "100.00 GiB / month") {
+		!strings.Contains(response.Body.String(), "100.00 GB / month") {
 		t.Fatalf("Proxy Node map omitted the user roster: %d %+v", response.Code, env.Data.ProxyNode)
 	}
 	var sawAdmin bool
@@ -2980,12 +2980,12 @@ func TestUserSettingsOwnProxyNodeAccessAssignments(t *testing.T) {
 	fixture.handler.ServeHTTP(response, request)
 	zhEnv := decodeSPA(t, response)
 	chineseBody := response.Body.String()
-	for _, expected := range []string{"管理员", "正常", `"UsageLabel":"0 B"`, "每月 100.00 GiB"} {
+	for _, expected := range []string{"管理员", "正常", `"UsageLabel":"0 B"`, "每月 100.00 GB"} {
 		if response.Code != http.StatusOK || zhEnv.Locale != localeSimplifiedChinese || !strings.Contains(chineseBody, expected) {
 			t.Errorf("Chinese Proxy Node user roster omitted %q: %d %q", expected, response.Code, chineseBody)
 		}
 	}
-	for _, unwanted := range []string{"0 B used", "GiB / month"} {
+	for _, unwanted := range []string{"0 B used", "GB / month"} {
 		if strings.Contains(chineseBody, unwanted) {
 			t.Errorf("Chinese Proxy Node user roster contains stale wording %q", unwanted)
 		}
