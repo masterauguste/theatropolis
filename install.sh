@@ -967,6 +967,61 @@ install_caddy() {
 	apt-get install -y caddy
 }
 
+strip_default_caddy_welcome_site() {
+	CADDYFILE_TARGET="$1"
+	[ -f "$CADDYFILE_TARGET" ] || return 0
+	CADDYFILE_CLEAN="$TEMP_DIRECTORY/Caddyfile.stripped"
+	awk '
+	function trim(s) {
+		sub(/^[ \t\r\n]+/, "", s)
+		sub(/[ \t\r\n]+$/, "", s)
+		return s
+	}
+	BEGIN { in_block = 0; buf = ""; is_default = 0; seen_root = 0; seen_fs = 0; extra = 0 }
+	{
+		t = trim($0)
+		if (!in_block && t == ":80 {") {
+			in_block = 1
+			buf = $0 "\n"
+			seen_root = 0
+			seen_fs = 0
+			extra = 0
+			next
+		}
+		if (in_block) {
+			buf = buf $0 "\n"
+			if (t == "}") {
+				in_block = 0
+				if (!(seen_root && seen_fs && !extra)) {
+					printf "%s", buf
+				}
+				buf = ""
+				next
+			}
+			if (t == "" || substr(t, 1, 1) == "#") {
+				next
+			}
+			if (t == "root * /usr/share/caddy") {
+				seen_root = 1
+			} else if (t == "file_server") {
+				seen_fs = 1
+			} else {
+				extra = 1
+			}
+			next
+		}
+		print
+	}
+	END {
+		if (in_block) {
+			printf "%s", buf
+		}
+	}
+	' "$CADDYFILE_TARGET" >"$CADDYFILE_CLEAN"
+	cat "$CADDYFILE_CLEAN" >"$CADDYFILE_TARGET"
+	rm -f -- "$CADDYFILE_CLEAN"
+}
+
 configure_caddy() {
 	install_caddy
 	install -d -o root -g root -m 0755 /etc/caddy/conf.d
@@ -974,6 +1029,7 @@ configure_caddy() {
 	SNIPPET="/etc/caddy/conf.d/theatropolis.caddy"
 	[ -f "$CADDYFILE" ] || : >"$CADDYFILE"
 	cp -a "$CADDYFILE" "$TEMP_DIRECTORY/Caddyfile.backup"
+	strip_default_caddy_welcome_site "$CADDYFILE"
 	HAD_SNIPPET="no"
 	if [ -f "$SNIPPET" ]; then
 		HAD_SNIPPET="yes"
@@ -1045,6 +1101,13 @@ configure_acme_http01_relay() {
 	RELAY_MASTER_HOST="${LOCAL_MASTER_ADDRESS%:*}"
 	install_caddy
 	install -d -o root -g root -m 0755 /etc/caddy/conf.d "$CONFIG_DIRECTORY"
+	RELAY_CADDYFILE="/etc/caddy/Caddyfile"
+	RELAY_CADDYFILE_BACKUP=""
+	if [ -f "$RELAY_CADDYFILE" ] && [ ! -L "$RELAY_CADDYFILE" ]; then
+		RELAY_CADDYFILE_BACKUP="$TEMP_DIRECTORY/Caddyfile.relay.backup"
+		cp -a "$RELAY_CADDYFILE" "$RELAY_CADDYFILE_BACKUP"
+		strip_default_caddy_welcome_site "$RELAY_CADDYFILE"
+	fi
 	if [ "$RELAY_TOUCHED" = "no" ]; then
 		if [ -e "$CADDY_RELAY_SNIPPET" ] || [ -L "$CADDY_RELAY_SNIPPET" ]; then
 			if [ ! -f "$CADDY_RELAY_SNIPPET" ] || [ -L "$CADDY_RELAY_SNIPPET" ]; then
@@ -1088,6 +1151,9 @@ EOF
 	chmod 0644 "$CADDY_RELAY_SNIPPET"
 	caddy fmt --overwrite "$CADDY_RELAY_SNIPPET"
 	if ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; then
+		if [ -n "$RELAY_CADDYFILE_BACKUP" ] && [ -f "$RELAY_CADDYFILE_BACKUP" ]; then
+			cp -a "$RELAY_CADDYFILE_BACKUP" "$RELAY_CADDYFILE"
+		fi
 		if [ "$HAD_RELAY_SNIPPET" = "yes" ]; then
 			cp -a "$TEMP_DIRECTORY/theatropolis-agent-acme.caddy.backup" "$CADDY_RELAY_SNIPPET"
 		else
@@ -1096,6 +1162,9 @@ EOF
 		fail "Caddy rejected the co-located Agent ACME relay; the previous entry was restored"
 	fi
 	if ! systemctl reload caddy; then
+		if [ -n "$RELAY_CADDYFILE_BACKUP" ] && [ -f "$RELAY_CADDYFILE_BACKUP" ]; then
+			cp -a "$RELAY_CADDYFILE_BACKUP" "$RELAY_CADDYFILE"
+		fi
 		if [ "$HAD_RELAY_SNIPPET" = "yes" ]; then
 			cp -a "$TEMP_DIRECTORY/theatropolis-agent-acme.caddy.backup" "$CADDY_RELAY_SNIPPET"
 		else
