@@ -33,6 +33,7 @@ jobs:
       - run: sh -n install.sh
       - run: sh -n uninstall.sh
       - run: sh tests/installer-release-tag.sh
+      - run: sh tests/installer-distros.sh
       - run: sh tests/installer-master.sh
       - run: sh tests/installer-agent-token.sh
       - run: sh tests/installer-security.sh

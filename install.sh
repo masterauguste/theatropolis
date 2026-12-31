@@ -36,6 +36,7 @@ ACME_HTTP01_RELAY_MARKER="${CONFIG_DIRECTORY}/acme-http01-master-relay"
 CADDY_RELAY_SNIPPET="/etc/caddy/conf.d/theatropolis-agent-acme.caddy"
 
 ROLE=""
+OS_FAMILY=""
 RELEASE_TAG="latest"
 DOMAIN=""
 HTTPS_PORT="$DEFAULT_HTTPS_PORT"
@@ -510,8 +511,24 @@ done
 # shellcheck disable=SC1091
 . /etc/os-release
 case "${ID:-}" in
-debian | ubuntu) ;;
-*) fail "only Debian and Ubuntu are currently supported" ;;
+debian | ubuntu)
+	OS_FAMILY="debian"
+	;;
+almalinux | rocky | centos | rhel | ol)
+	OS_FAMILY="rhel"
+	;;
+fedora)
+	OS_FAMILY="fedora"
+	;;
+arch | archlinux)
+	OS_FAMILY="arch"
+	;;
+alpine)
+	fail "Alpine Linux is not supported because sing-box (libcronet.so) and Theatropolis services require glibc and systemd"
+	;;
+*)
+	fail "unsupported Linux distribution: ${ID:-unknown} (supported: Debian, Ubuntu, AlmaLinux, Rocky, CentOS, RHEL, Fedora, Arch Linux)"
+	;;
 esac
 command -v systemctl >/dev/null 2>&1 || fail "systemd is required"
 command -v flock >/dev/null 2>&1 || fail "util-linux flock is required"
@@ -598,9 +615,29 @@ agent | all)
 	;;
 esac
 
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y ca-certificates curl openssl tar
+install_prerequisites() {
+	case "$OS_FAMILY" in
+	debian)
+		export DEBIAN_FRONTEND=noninteractive
+		apt-get update
+		apt-get install -y ca-certificates curl openssl tar
+		;;
+	rhel | fedora)
+		# Minimal RHEL/AlmaLinux/CentOS/Fedora images often ship curl-minimal,
+		# which conflicts with installing full curl unless --allowerasing is used.
+		if command -v curl >/dev/null 2>&1; then
+			dnf install -y ca-certificates openssl tar util-linux shadow-utils
+		else
+			dnf install -y --allowerasing ca-certificates curl openssl tar util-linux shadow-utils
+		fi
+		;;
+	arch)
+		pacman -Sy --noconfirm --needed ca-certificates curl openssl tar util-linux shadow
+		;;
+	esac
+}
+
+install_prerequisites
 
 TEMP_DIRECTORY="$(mktemp -d)"
 ARCHIVE_NAME="theatropolis_linux_${ARCHITECTURE}.tar.gz"
@@ -924,11 +961,19 @@ ensure_service_user() {
 	USER_NAME="$1"
 	HOME_DIRECTORY="$2"
 	if ! id "$USER_NAME" >/dev/null 2>&1; then
+		NOLOGIN_SHELL="/usr/sbin/nologin"
+		if [ ! -x "$NOLOGIN_SHELL" ]; then
+			if [ -x /sbin/nologin ]; then
+				NOLOGIN_SHELL="/sbin/nologin"
+			elif [ -x /usr/bin/nologin ]; then
+				NOLOGIN_SHELL="/usr/bin/nologin"
+			fi
+		fi
 		useradd \
 			--system \
 			--user-group \
 			--home-dir "$HOME_DIRECTORY" \
-			--shell /usr/sbin/nologin \
+			--shell "$NOLOGIN_SHELL" \
 			"$USER_NAME"
 	fi
 	if [ -L "$HOME_DIRECTORY" ] ||
@@ -938,33 +983,68 @@ ensure_service_user() {
 	install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$HOME_DIRECTORY"
 }
 
+apply_selinux_context() {
+	if ! command -v restorecon >/dev/null 2>&1; then
+		return 0
+	fi
+	for SELINUX_TARGET in "$@"; do
+		if [ -e "$SELINUX_TARGET" ]; then
+			restorecon -RF "$SELINUX_TARGET" >/dev/null 2>&1 || true
+		fi
+	done
+}
+
+allow_caddy_selinux_network() {
+	if command -v selinuxenabled >/dev/null 2>&1 &&
+		selinuxenabled &&
+		command -v setsebool >/dev/null 2>&1; then
+		setsebool -P httpd_can_network_connect 1 ||
+			fail "SELinux blocked Caddy loopback proxying (httpd_can_network_connect)"
+	fi
+}
+
 install_caddy() {
 	if command -v caddy >/dev/null 2>&1; then
 		return
 	fi
-	apt-get install -y \
-		apt-transport-https \
-		debian-archive-keyring \
-		debian-keyring \
-		gnupg
-	# These are Caddy's official stable Debian repository endpoints.
-	# shellcheck disable=SC2086
-	curl $CURL_OPTIONS \
-		-o "$TEMP_DIRECTORY/caddy.gpg" \
-		"https://dl.cloudsmith.io/public/caddy/stable/gpg.key"
-	gpg --dearmor --yes \
-		-o /usr/share/keyrings/caddy-stable-archive-keyring.gpg \
-		"$TEMP_DIRECTORY/caddy.gpg"
-	# shellcheck disable=SC2086
-	curl $CURL_OPTIONS \
-		-o "$TEMP_DIRECTORY/caddy.list" \
-		"https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt"
-	install -o root -g root -m 0644 \
-		"$TEMP_DIRECTORY/caddy.list" \
-		/etc/apt/sources.list.d/caddy-stable.list
-	chmod 0644 /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-	apt-get update
-	apt-get install -y caddy
+	case "$OS_FAMILY" in
+	debian)
+		apt-get install -y \
+			apt-transport-https \
+			debian-archive-keyring \
+			debian-keyring \
+			gnupg
+		# These are Caddy's official stable Debian repository endpoints.
+		# shellcheck disable=SC2086
+		curl $CURL_OPTIONS \
+			-o "$TEMP_DIRECTORY/caddy.gpg" \
+			"https://dl.cloudsmith.io/public/caddy/stable/gpg.key"
+		gpg --dearmor --yes \
+			-o /usr/share/keyrings/caddy-stable-archive-keyring.gpg \
+			"$TEMP_DIRECTORY/caddy.gpg"
+		# shellcheck disable=SC2086
+		curl $CURL_OPTIONS \
+			-o "$TEMP_DIRECTORY/caddy.list" \
+			"https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt"
+		install -o root -g root -m 0644 \
+			"$TEMP_DIRECTORY/caddy.list" \
+			/etc/apt/sources.list.d/caddy-stable.list
+		chmod 0644 /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+		apt-get update
+		apt-get install -y caddy
+		;;
+	rhel)
+		dnf install -y 'dnf-command(copr)'
+		dnf copr enable -y @caddy/caddy
+		dnf install -y caddy
+		;;
+	fedora)
+		dnf install -y caddy
+		;;
+	arch)
+		pacman -Sy --noconfirm --needed caddy
+		;;
+	esac
 }
 
 strip_default_caddy_welcome_site() {
@@ -1035,7 +1115,7 @@ configure_caddy() {
 		HAD_SNIPPET="yes"
 		cp -a "$SNIPPET" "$TEMP_DIRECTORY/theatropolis.caddy.backup"
 	fi
-	if ! grep -Fqx 'import /etc/caddy/conf.d/*.caddy' "$CADDYFILE"; then
+	if ! grep -Eq '^[[:space:]]*import[[:space:]]+(/etc/caddy/)?conf\.d/\*\.caddy[[:space:]]*$' "$CADDYFILE"; then
 		printf '\nimport /etc/caddy/conf.d/*.caddy\n' >>"$CADDYFILE"
 	fi
 	cat >"$SNIPPET" <<EOF
@@ -1076,6 +1156,8 @@ EOF
 		fi
 		fail "Caddy rejected the generated configuration; the previous files were restored"
 	fi
+	apply_selinux_context /etc/caddy
+	allow_caddy_selinux_network
 	systemctl enable --now caddy
 	if ! systemctl reload caddy; then
 		cp -a "$TEMP_DIRECTORY/Caddyfile.backup" "$CADDYFILE"
@@ -1161,6 +1243,8 @@ EOF
 		fi
 		fail "Caddy rejected the co-located Agent ACME relay; the previous entry was restored"
 	fi
+	apply_selinux_context /etc/caddy
+	allow_caddy_selinux_network
 	if ! systemctl reload caddy; then
 		if [ -n "$RELAY_CADDYFILE_BACKUP" ] && [ -f "$RELAY_CADDYFILE_BACKUP" ]; then
 			cp -a "$RELAY_CADDYFILE_BACKUP" "$RELAY_CADDYFILE"
@@ -1410,6 +1494,14 @@ Unit=theatropolis-master-update.service
 WantedBy=multi-user.target
 EOF
 	chmod 0644 "$MASTER_UPDATE_SERVICE_FILE" "$MASTER_UPDATE_PATH_FILE"
+	apply_selinux_context \
+		"$INSTALL_DIRECTORY/theatropolis-master" \
+		"$UPDATE_HELPER_DIRECTORY" \
+		"$MASTER_STATE_DIRECTORY" \
+		"$CONFIG_DIRECTORY" \
+		"$MASTER_UNIT_FILE" \
+		"$MASTER_UPDATE_SERVICE_FILE" \
+		"$MASTER_UPDATE_PATH_FILE"
 	systemctl daemon-reload
 	systemctl enable --now theatropolis-master-update.path
 	systemctl enable --now theatropolis-master
@@ -1663,6 +1755,18 @@ EOF
 	chmod 0644 "$AGENT_UNIT_FILE"
 	chmod 0644 "$AGENT_UPDATE_SERVICE_FILE" "$AGENT_UPDATE_PATH_FILE"
 	chmod 0644 "$SING_BOX_UPDATE_SERVICE_FILE" "$SING_BOX_UPDATE_PATH_FILE"
+	apply_selinux_context \
+		"$INSTALL_DIRECTORY/theatropolis-agent" \
+		"$INSTALL_DIRECTORY/sing-box" \
+		"$SING_BOX_LIBRARY_DIRECTORY" \
+		"$UPDATE_HELPER_DIRECTORY" \
+		"$AGENT_STATE_DIRECTORY" \
+		"$CONFIG_DIRECTORY" \
+		"$AGENT_UNIT_FILE" \
+		"$AGENT_UPDATE_SERVICE_FILE" \
+		"$AGENT_UPDATE_PATH_FILE" \
+		"$SING_BOX_UPDATE_SERVICE_FILE" \
+		"$SING_BOX_UPDATE_PATH_FILE"
 	if [ -f "$MASTER_UNIT_FILE" ] && [ ! -L "$MASTER_UNIT_FILE" ]; then
 		configure_acme_http01_relay
 	fi

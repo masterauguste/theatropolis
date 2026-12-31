@@ -9,7 +9,7 @@ import { useApp } from "../context/AppContext";
 import { usePageData } from "../hooks/usePageData";
 
 export const PortalPage: React.FC = () => {
-  const { t } = useApp();
+  const { t, countLabel } = useApp();
   const { data, loading, error, reload } = usePageData("/portal");
   const portal = data?.EndUserPortal;
 
@@ -108,6 +108,8 @@ export const PortalPage: React.FC = () => {
                               <strong>{plan.PlanName}</strong>
                               <small>
                                 {plan.UsageLabel} / {plan.QuotaLabel}
+                                {" · "}
+                                {countLabel(plan.Nodes?.length || 0, "node")}
                               </small>
                             </div>
                             <span className={`membership-status membership-status--${plan.StatusClass}`}>
@@ -175,46 +177,6 @@ export const PortalPage: React.FC = () => {
                             </div>
                           ) : (
                             <p className="form-help">{t("Configuration subscriptions are unavailable.")}</p>
-                          )}
-
-                          {plan.Nodes && plan.Nodes.length > 0 && (
-                            <div className="portal-plan-nodes">
-                              {plan.Nodes.map((node) => (
-                                <div key={`${plan.SubscriptionID}-${node.ID || node.Name}`} className="portal-plan-node-row">
-                                  <div className="portal-plan-node-row__info">
-                                    <strong>{node.Name}</strong>
-                                    <small>
-                                      {node.PendingApply
-                                        ? t("Entrance is not available until topology is applied.")
-                                        : `${node.Protocol} · ${node.EntranceAgent}`}
-                                    </small>
-                                  </div>
-                                  <span className="portal-plan-node-row__mult">
-                                    {node.MultiplierLabel && (
-                                      <span className="multiplier-badge multiplier-badge--aligned">
-                                        {node.MultiplierLabel}
-                                      </span>
-                                    )}
-                                  </span>
-                                  {node.URIs && node.URIs.length > 0 && (
-                                    <div className="portal-plan-node-row__actions">
-                                      {node.URIs.map((item) => (
-                                        <CopyButton
-                                          key={item.URI}
-                                          value={item.URI}
-                                          label={
-                                            node.URIs && node.URIs.length === 1
-                                              ? t("Copy URI")
-                                              : `${t("Copy")} ${item.Family} URI`
-                                          }
-                                          className="button button--secondary button--small"
-                                        />
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
                           )}
                         </article>
                       ))}
