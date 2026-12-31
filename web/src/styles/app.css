@@ -3596,6 +3596,7 @@ textarea[data-route-field="match_values"] {
   padding: 0.55rem 0.65rem 0.55rem 1rem;
   align-items: center;
   justify-content: space-between;
+  gap: 0.75rem;
   background: rgb(255 255 255 / 4%);
   border-bottom: 1px solid rgb(255 255 255 / 8%);
   color: rgb(219 229 245 / 72%);
@@ -3603,6 +3604,39 @@ textarea[data-route-field="match_values"] {
   font-weight: 660;
   letter-spacing: 0.07em;
   text-transform: uppercase;
+}
+
+.command-card__tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.16rem;
+  background: rgb(255 255 255 / 6%);
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: var(--radius-xs);
+}
+
+.command-card__tab {
+  padding: 0.24rem 0.62rem;
+  border: 0;
+  border-radius: calc(var(--radius-xs) - 2px);
+  background: transparent;
+  color: rgb(219 229 245 / 72%);
+  font-size: 0.74rem;
+  font-weight: 620;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.command-card__tab:hover {
+  color: #f4f7ff;
+}
+
+.command-card__tab.is-active {
+  background: rgb(255 255 255 / 16%);
+  color: #ffffff;
 }
 
 .command-card pre {

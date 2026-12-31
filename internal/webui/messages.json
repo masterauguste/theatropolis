@@ -2455,6 +2455,10 @@
     "en": "Open user",
     "zh-CN": "打开用户"
   },
+  "Operating system": {
+    "en": "Operating system",
+    "zh-CN": "操作系统"
+  },
   "Operations": {
     "en": "Operations",
     "zh-CN": "操作"
@@ -3222,6 +3226,10 @@
   "Run this command as a sudo-capable user on the destination server.": {
     "en": "Run this command as a sudo-capable user on the destination server.",
     "zh-CN": "请在目标服务器上以可使用 sudo 的用户运行此命令。"
+  },
+  "Run this command in an elevated Administrator PowerShell on the destination Windows Server.": {
+    "en": "Run this command in an elevated Administrator PowerShell on the destination Windows Server.",
+    "zh-CN": "请在目标 Windows Server 上以管理员身份运行 PowerShell 并执行此命令。"
   },
   "Running not detected": {
     "en": "Running not detected",

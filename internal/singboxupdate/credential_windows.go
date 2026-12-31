@@ -3,13 +3,32 @@
 package singboxupdate
 
 import (
-	"errors"
+	"os"
 	"os/exec"
+	"strings"
+	"syscall"
 )
 
 func configureUnprivilegedCommand(
-	_ *exec.Cmd,
-	_, _, _ string,
+	command *exec.Cmd,
+	_ string,
+	stateDirectory string,
+	libraryDirectory string,
 ) error {
-	return errors.New("privileged sing-box updates are not supported on Windows")
+	command.Dir = stateDirectory
+	if command.SysProcAttr == nil {
+		command.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	command.SysProcAttr.HideWindow = true
+
+	env := []string{
+		"PATH=" + libraryDirectory,
+	}
+	for _, key := range []string{"SystemRoot", "WINDIR", "TEMP", "TMP"} {
+		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+			env = append(env, key+"="+value)
+		}
+	}
+	command.Env = env
+	return nil
 }

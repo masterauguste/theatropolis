@@ -12,12 +12,9 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	controlv1 "github.com/masterauguste/theatropolis/api/gen/theatropolis/control/v1"
@@ -54,31 +51,6 @@ func main() {
 	}
 }
 
-func validACMEHTTP01RelayMarker(path string) (bool, error) {
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("inspect ACME HTTP-01 relay marker: %w", err)
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 {
-		return false, errors.New("ACME HTTP-01 relay marker must be a non-writable regular file")
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != 0 {
-		return false, errors.New("ACME HTTP-01 relay marker must be owned by root")
-	}
-	contents, err := os.ReadFile(path)
-	if err != nil {
-		return false, fmt.Errorf("read ACME HTTP-01 relay marker: %w", err)
-	}
-	if strings.TrimSpace(string(contents)) != strconv.Itoa(singbox.ACMEHTTP01RelayPort) {
-		return false, errors.New("ACME HTTP-01 relay marker has an unsupported version")
-	}
-	return true, nil
-}
-
 func run(arguments []string) error {
 	if len(arguments) > 0 && arguments[0] == "apply-update" {
 		return errors.New(
@@ -100,15 +72,16 @@ func run(arguments []string) error {
 	)
 	stateDirectory := flags.String(
 		"state-dir",
-		"/var/lib/theatropolis/agent",
+		defaultStateDirectory(),
 		"agent state directory",
 	)
-	singBoxPath := flags.String("sing-box", "/usr/local/bin/sing-box", "sing-box executable")
+	singBoxPath := flags.String("sing-box", defaultSingBoxBinaryPath(), "sing-box executable")
 	tokenFile := flags.String("enrollment-token-file", "", "single-use token file")
+	enrollOnly := flags.Bool("enroll-only", false, "enroll using --enrollment-token-file and exit")
 	caFile := flags.String("ca-file", "", "optional PEM CA bundle")
 	acmeRelayMarker := flags.String(
 		"acme-http01-relay-marker",
-		"/etc/theatropolis/acme-http01-master-relay",
+		defaultACMERelayMarkerPath(),
 		"installer-managed marker for a co-located Master ACME relay",
 	)
 	peerLatencyListen := flags.String(
@@ -249,17 +222,19 @@ func run(arguments []string) error {
 		return fmt.Errorf("configure agent updater: %w", err)
 	}
 	runner.Updater = updater
+	var singBoxUpdater *singboxupdate.Scheduler
 	if singBoxUpdateHelperAvailable() {
-		singBoxUpdater, err := singboxupdate.NewScheduler(*stateDirectory)
+		singBoxUpdater, err = singboxupdate.NewScheduler(*stateDirectory)
 		if err != nil {
 			return fmt.Errorf("configure sing-box updater: %w", err)
 		}
 		runner.SingBoxUpdater = singBoxUpdater
 	} else {
 		slog.Warn(
-			"sing-box update control is unavailable; rerun the installer to add the root update helper",
+			"sing-box update control is unavailable; rerun the installer to add the update helper",
 		)
 	}
+	configureUpdateTriggers(*stateDirectory, *singBoxPath, updater, singBoxUpdater)
 	if manager != nil {
 		runner.Manager = manager
 	}
@@ -274,18 +249,17 @@ func run(arguments []string) error {
 			return err
 		}
 	}
-	ctx, stop := signal.NotifyContext(
-		context.Background(),
-		os.Interrupt,
-		syscall.SIGTERM,
-	)
-	defer stop()
-	slog.Info(
-		"theatropolis agent starting",
-		"version", version,
-		"master", resolvedMaster,
-	)
-	return runner.Run(ctx, client)
+	if *enrollOnly {
+		return nil
+	}
+	return runManagedAgent(func(ctx context.Context) error {
+		slog.Info(
+			"theatropolis agent starting",
+			"version", version,
+			"master", resolvedMaster,
+		)
+		return runner.Run(ctx, client)
+	})
 }
 
 type masterConnectionTarget struct {
@@ -352,16 +326,6 @@ func validateLoopbackDialAddress(value string) (string, error) {
 		return "", errors.New("--master-dial-address must use a numeric port between 1 and 65535")
 	}
 	return net.JoinHostPort(host, strconv.Itoa(portNumber)), nil
-}
-
-func singBoxUpdateHelperAvailable() bool {
-	if runtime.GOOS != "linux" {
-		return false
-	}
-	info, err := os.Lstat(
-		"/etc/systemd/system/theatropolis-sing-box-update.path",
-	)
-	return err == nil && info.Mode().IsRegular()
 }
 
 func removeLegacyAgentID(path string) error {

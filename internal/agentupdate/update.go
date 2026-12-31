@@ -2,6 +2,7 @@ package agentupdate
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -17,7 +18,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -76,6 +76,10 @@ type Result struct {
 type Scheduler struct {
 	stateDirectory string
 	mu             sync.Mutex
+	// OnScheduled is an optional hook invoked immediately after a new update
+	// request is durably written (used on Windows where there is no systemd
+	// .path watcher).
+	OnScheduled func()
 }
 
 func NewScheduler(stateDirectory string) (*Scheduler, error) {
@@ -118,7 +122,13 @@ func (s *Scheduler) Schedule(requestID, targetVersion string) error {
 		return fmt.Errorf("encode agent update request: %w", err)
 	}
 	encoded = append(encoded, '\n')
-	return writeAtomic(s.requestPath(), encoded, 0o600)
+	if err := writeAtomic(s.requestPath(), encoded, 0o600); err != nil {
+		return err
+	}
+	if s.OnScheduled != nil {
+		s.OnScheduled()
+	}
+	return nil
 }
 
 func (s *Scheduler) LoadResult() (Result, bool, error) {
@@ -173,10 +183,12 @@ type ApplyOptions struct {
 	InstallPath       string
 	HelperInstallPath string
 	Component         string
+	OperatingSystem   string
 	Architecture      string
 	RunningVersion    string
 	HTTPClient        *http.Client
 	ReleasePublicKey  []byte
+	BeforeReplace     func(context.Context) error
 	Restart           func(context.Context) error
 }
 
@@ -198,12 +210,32 @@ func Apply(ctx context.Context, options ApplyOptions) error {
 	if component != "agent" && component != "master" {
 		return errors.New("update component is invalid")
 	}
+	operatingSystem := strings.TrimSpace(options.OperatingSystem)
+	if operatingSystem == "" {
+		if runtime.GOOS == "windows" {
+			operatingSystem = "windows"
+		} else {
+			operatingSystem = "linux"
+		}
+	}
 	architecture := options.Architecture
 	if architecture == "" {
 		architecture = runtime.GOARCH
 	}
-	if architecture != "amd64" && architecture != "arm64" {
-		return errors.New("agent updates support only amd64 and arm64")
+	switch operatingSystem {
+	case "linux":
+		if architecture != "amd64" && architecture != "arm64" {
+			return errors.New("agent updates support only amd64 and arm64")
+		}
+	case "windows":
+		if component != "agent" {
+			return errors.New("Windows updates support only the agent component")
+		}
+		if architecture != "amd64" {
+			return errors.New("Windows agent updates support only amd64")
+		}
+	default:
+		return fmt.Errorf("agent updates are not supported on %s", operatingSystem)
 	}
 
 	requestPath := filepath.Join(stateDirectory, requestFileName)
@@ -239,7 +271,7 @@ func Apply(ctx context.Context, options ApplyOptions) error {
 		Status:         "failed",
 		ObservedAt:     time.Now().UTC(),
 	}
-	applyErr := applyRelease(ctx, options, request, architecture, component)
+	applyErr := applyRelease(ctx, options, request, operatingSystem, architecture, component)
 	if applyErr == nil {
 		result.Status = "applied"
 		result.RunningVersion = request.TargetVersion
@@ -254,12 +286,7 @@ func Apply(ctx context.Context, options ApplyOptions) error {
 	restart := options.Restart
 	if restart == nil {
 		restart = func(ctx context.Context) error {
-			return exec.CommandContext(
-				ctx,
-				"systemctl",
-				"restart",
-				"theatropolis-"+component+".service",
-			).Run()
+			return defaultRestartService(ctx, component)
 		}
 	}
 	restartErr := restart(ctx)
@@ -297,6 +324,7 @@ func applyRelease(
 	ctx context.Context,
 	options ApplyOptions,
 	request Request,
+	operatingSystem string,
 	architecture string,
 	component string,
 ) error {
@@ -345,6 +373,9 @@ func applyRelease(
 		return err
 	}
 	archiveName := "theatropolis_linux_" + architecture + ".tar.gz"
+	if operatingSystem == "windows" {
+		archiveName = "theatropolis_windows_" + architecture + ".zip"
+	}
 	expectedDigest, err := checksumFor(checksums, archiveName)
 	if err != nil {
 		return err
@@ -357,9 +388,23 @@ func applyRelease(
 	if !strings.EqualFold(hex.EncodeToString(actualDigest[:]), expectedDigest) {
 		return errors.New("agent release checksum verification failed")
 	}
-	binary, helper, err := extractReleaseComponents(archive, component)
+	var binary, helper []byte
+	if operatingSystem == "windows" {
+		binary, helper, err = extractZipReleaseComponents(archive, component)
+	} else {
+		binary, helper, err = extractReleaseComponents(archive, component)
+	}
 	if err != nil {
 		return err
+	}
+	if options.BeforeReplace != nil {
+		if err := options.BeforeReplace(ctx); err != nil {
+			return fmt.Errorf("prepare service for replacement: %w", err)
+		}
+	} else if operatingSystem == "windows" {
+		if _, err := stopServiceBeforeReplace(ctx, component); err != nil {
+			return fmt.Errorf("stop service before replacement: %w", err)
+		}
 	}
 	return installReleaseComponents(
 		options.InstallPath,
@@ -589,6 +634,53 @@ func extractReleaseComponents(
 			return nil, nil, errors.New("agent release archive contains a truncated binary")
 		}
 		if header.Name == targetName {
+			binary = contents
+		} else {
+			helper = contents
+		}
+	}
+	if len(binary) == 0 || len(helper) == 0 {
+		return nil, nil, errors.New("release archive is missing a required binary")
+	}
+	return binary, helper, nil
+}
+
+func extractZipReleaseComponents(
+	archive []byte,
+	component string,
+) ([]byte, []byte, error) {
+	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return nil, nil, fmt.Errorf("open Windows agent release archive: %w", err)
+	}
+	targetName := "theatropolis-" + component + ".exe"
+	const helperName = "theatropolis-update-helper.exe"
+	var binary, helper []byte
+	for _, file := range reader.File {
+		name := filepath.ToSlash(file.Name)
+		if name != "theatropolis-agent.exe" && name != helperName {
+			return nil, nil, errors.New("Windows release archive contains an unexpected path")
+		}
+		if file.FileInfo().IsDir() || file.Mode()&os.ModeSymlink != 0 ||
+			file.UncompressedSize64 < 1 || file.UncompressedSize64 > maxBinaryBytes {
+			return nil, nil, errors.New("Windows release archive contains an unsafe entry")
+		}
+		if name != targetName && name != helperName {
+			continue
+		}
+		if name == targetName && binary != nil || name == helperName && helper != nil {
+			return nil, nil, errors.New("release archive contains duplicate target binaries")
+		}
+		rc, err := file.Open()
+		if err != nil {
+			return nil, nil, fmt.Errorf("read Windows release entry: %w", err)
+		}
+		contents, readErr := io.ReadAll(io.LimitReader(rc, maxBinaryBytes+1))
+		_ = rc.Close()
+		if readErr != nil || uint64(len(contents)) != file.UncompressedSize64 {
+			return nil, nil, errors.New("Windows release archive contains a truncated binary")
+		}
+		if name == targetName {
 			binary = contents
 		} else {
 			helper = contents

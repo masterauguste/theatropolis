@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/netip"
 	"os"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,17 +27,8 @@ type activeConfigPathProvider interface {
 }
 
 func scanHostListeningSockets(activeConfigPath string) ([]*controlv1.HostListeningSocket, error) {
-	if runtime.GOOS != "linux" {
-		return nil, errors.New("host port scanning is only supported on Linux")
-	}
 	managed := managedHostSockets(activeConfigPath)
-	return scanHostListeningSocketsFromFiles(
-		"/proc/net/tcp",
-		"/proc/net/tcp6",
-		"/proc/net/udp",
-		"/proc/net/udp6",
-		managed,
-	)
+	return scanPlatformListeningSockets(managed)
 }
 
 func scanHostListeningSocketsFromFiles(
@@ -82,6 +72,13 @@ func scanHostListeningSocketsFromFiles(
 		return nil, errors.New("unable to read /proc/net socket tables")
 	}
 
+	return buildHostListeningSockets(seen, managed), nil
+}
+
+func buildHostListeningSockets(
+	seen map[hostSocketKey]struct{},
+	managed map[hostSocketKey]bool,
+) []*controlv1.HostListeningSocket {
 	keys := make([]hostSocketKey, 0, len(seen))
 	for k := range seen {
 		keys = append(keys, k)
@@ -107,7 +104,7 @@ func scanHostListeningSocketsFromFiles(
 			Managed: managed[k],
 		})
 	}
-	return result, nil
+	return result
 }
 
 func parseProcNetSockets(r io.Reader, network string, ipv6, isUDP bool, out map[hostSocketKey]struct{}) {

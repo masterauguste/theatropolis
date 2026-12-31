@@ -400,11 +400,12 @@ type deploymentView struct {
 }
 
 type createdServerView struct {
-	AgentID        string
-	DisplayName    string
-	InstallCommand string
-	ExpiresAt      string
-	ExpiresAtISO   string
+	AgentID               string
+	DisplayName           string
+	InstallCommand        string
+	WindowsInstallCommand string
+	ExpiresAt             string
+	ExpiresAtISO          string
 }
 
 type enrollmentResult struct {
@@ -1730,11 +1731,12 @@ func (h *Handler) replaceServer(response http.ResponseWriter, request *http.Requ
 	encodedToken := base64.RawURLEncoding.EncodeToString(token)
 	defer clear(token)
 	created := createdServerView{
-		AgentID:        agentID,
-		DisplayName:    snapshot.DisplayName,
-		InstallCommand: h.installCommand(encodedToken),
-		ExpiresAt:      expiresAt.In(proxynode.BillingLocation()).Format("2 Jan 2006, 15:04 UTC+8"),
-		ExpiresAtISO:   expiresAt.In(proxynode.BillingLocation()).Format(time.RFC3339),
+		AgentID:               agentID,
+		DisplayName:           snapshot.DisplayName,
+		InstallCommand:        h.installCommand(encodedToken),
+		WindowsInstallCommand: h.windowsInstallCommand(encodedToken),
+		ExpiresAt:             expiresAt.In(proxynode.BillingLocation()).Format("2 Jan 2006, 15:04 UTC+8"),
+		ExpiresAtISO:          expiresAt.In(proxynode.BillingLocation()).Format(time.RFC3339),
 	}
 	resultID, err := h.storeEnrollmentResult(sessionToken, created, h.currentTime())
 	if err != nil {
@@ -2908,11 +2910,12 @@ func (h *Handler) createServer(response http.ResponseWriter, request *http.Reque
 	}
 	defer clear(token)
 	created := createdServerView{
-		AgentID:        agentID,
-		DisplayName:    agentName,
-		InstallCommand: h.installCommand(encodedToken),
-		ExpiresAt:      expiresAt.In(proxynode.BillingLocation()).Format("2 Jan 2006, 15:04 UTC+8"),
-		ExpiresAtISO:   expiresAt.In(proxynode.BillingLocation()).Format(time.RFC3339),
+		AgentID:               agentID,
+		DisplayName:           agentName,
+		InstallCommand:        h.installCommand(encodedToken),
+		WindowsInstallCommand: h.windowsInstallCommand(encodedToken),
+		ExpiresAt:             expiresAt.In(proxynode.BillingLocation()).Format("2 Jan 2006, 15:04 UTC+8"),
+		ExpiresAtISO:          expiresAt.In(proxynode.BillingLocation()).Format(time.RFC3339),
 	}
 	resultID, err := h.storeEnrollmentResult(sessionToken, created, h.currentTime())
 	if err != nil {
@@ -3069,6 +3072,17 @@ func (h *Handler) installCommand(token string) string {
 		"https://raw.githubusercontent.com/masterauguste/theatropolis/main/install.sh" +
 		" | sudo sh -s -- agent --master " + shellQuote(h.masterAddress) +
 		" --token " + shellQuote(token)
+}
+
+func (h *Handler) windowsInstallCommand(token string) string {
+	return "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; " +
+		"& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/masterauguste/theatropolis/main/install.ps1'))) " +
+		"-Master " + powershellQuote(h.masterAddress) +
+		" -Token " + powershellQuote(token)
+}
+
+func powershellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
 }
 
 func (h *Handler) storeEnrollmentResult(

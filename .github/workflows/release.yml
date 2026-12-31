@@ -30,6 +30,7 @@ jobs:
       - run: npm --prefix web test
       - run: go test -count=1 ./...
       - run: go vet ./...
+      - run: GOOS=windows GOARCH=amd64 go vet ./cmd/theatropolis-agent ./cmd/theatropolis-update-helper
       - run: sh -n install.sh
       - run: sh -n uninstall.sh
       - run: sh tests/installer-release-tag.sh
@@ -79,15 +80,49 @@ jobs:
               theatropolis-master \
               theatropolis-update-helper
           done
+          rm -rf "$staging/windows-amd64"
+          mkdir -p "$staging/windows-amd64"
+          for component in agent update-helper; do
+            CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build \
+              -trimpath \
+              -ldflags="-s -w -buildid= -X main.version=$GITHUB_REF_NAME -X main.commit=$GITHUB_SHA -X main.buildDate=$build_date" \
+              -o "$staging/windows-amd64/theatropolis-${component}.exe" \
+              "./cmd/theatropolis-$component"
+            go version -m "$staging/windows-amd64/theatropolis-${component}.exe" |
+              awk -v expected_revision="vcs.revision=$GITHUB_SHA" '
+                $1 == "build" && $2 == "vcs.modified=false" { clean = 1 }
+                $1 == "build" && $2 == expected_revision { revision = 1 }
+                END { exit !(clean && revision) }
+              '
+          done
+          python3 - "$staging/windows-amd64" "$release_dir/theatropolis_windows_amd64.zip" "$source_date_epoch" <<'PY'
+          import os
+          import sys
+          import time
+          import zipfile
+
+          src_dir, out_zip, epoch_str = sys.argv[1:4]
+          gm = time.gmtime(int(epoch_str))
+          zip_dt = (max(gm.tm_year, 1980), gm.tm_mon, gm.tm_mday, gm.tm_hour, gm.tm_min, gm.tm_sec)
+
+          with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+              for name in ("theatropolis-agent.exe", "theatropolis-update-helper.exe"):
+                  full_path = os.path.join(src_dir, name)
+                  info = zipfile.ZipInfo(filename=name, date_time=zip_dt)
+                  info.compress_type = zipfile.ZIP_DEFLATED
+                  info.external_attr = 0o755 << 16
+                  with open(full_path, "rb") as fh:
+                      zf.writestr(info, fh.read())
+          PY
           (
             cd "$release_dir"
-            sha256sum theatropolis_linux_*.tar.gz > checksums.txt
+            sha256sum theatropolis_linux_*.tar.gz theatropolis_windows_amd64.zip > checksums.txt
           )
           # Keep all build outputs outside the checkout until every Go binary
           # is complete. Otherwise the second and later builds record
           # vcs.modified=true merely because an earlier artifact is untracked.
           mkdir -p dist
-          cp "$release_dir"/theatropolis_linux_*.tar.gz "$release_dir/checksums.txt" dist/
+          cp "$release_dir"/theatropolis_linux_*.tar.gz "$release_dir/theatropolis_windows_amd64.zip" "$release_dir/checksums.txt" dist/
       - name: Sign release checksum manifest
         env:
           RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY }}
@@ -117,6 +152,7 @@ jobs:
           assets=(
             dist/theatropolis_linux_amd64.tar.gz
             dist/theatropolis_linux_arm64.tar.gz
+            dist/theatropolis_windows_amd64.zip
             dist/checksums.txt
             dist/checksums.txt.sig
           )

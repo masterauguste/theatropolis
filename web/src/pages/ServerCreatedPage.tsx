@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AppLayout } from "../components/AppLayout";
 import { AsyncState } from "../components/AsyncState";
@@ -16,6 +16,13 @@ export const ServerCreatedPage: React.FC = () => {
   const { data, loading, error } = usePageData(initialUrlRef.current);
 
   const created = data?.Created;
+  const [platform, setPlatform] = useState<"linux" | "windows">("linux");
+  const windowsCommand = created?.WindowsInstallCommand || "";
+  const hasWindowsCommand = Boolean(windowsCommand);
+  const activeCommand =
+    platform === "windows" && hasWindowsCommand
+      ? windowsCommand
+      : created?.InstallCommand || "";
 
   useEffect(() => {
     if (created) {
@@ -43,21 +50,46 @@ export const ServerCreatedPage: React.FC = () => {
               <p className="eyebrow">{t("Enrollment ready")}</p>
               <h1>{t("Install")} {created.DisplayName}</h1>
               <p className="result-card__lead">
-                {t("Run this command as a sudo-capable user on the destination server.")}
+                {platform === "windows" && hasWindowsCommand
+                  ? t("Run this command in an elevated Administrator PowerShell on the destination Windows Server.")
+                  : t("Run this command as a sudo-capable user on the destination server.")}
               </p>
 
               <div className="copy-section">
                 <div className="command-card">
                   <div className="command-card__header">
-                    <strong>{t("Terminal")}</strong>
+                    {hasWindowsCommand ? (
+                      <div className="command-card__tabs" role="tablist" aria-label={t("Operating system")}>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={platform === "linux"}
+                          className={`command-card__tab${platform === "linux" ? " is-active" : ""}`}
+                          onClick={() => setPlatform("linux")}
+                        >
+                          Linux
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={platform === "windows"}
+                          className={`command-card__tab${platform === "windows" ? " is-active" : ""}`}
+                          onClick={() => setPlatform("windows")}
+                        >
+                          Windows (PowerShell)
+                        </button>
+                      </div>
+                    ) : (
+                      <strong>{t("Terminal")}</strong>
+                    )}
                     <CopyButton
-                      value={created.InstallCommand}
+                      value={activeCommand}
                       label={t("Copy command")}
                       className="copy-button"
                     />
                   </div>
                   <pre>
-                    <code>{created.InstallCommand}</code>
+                    <code>{activeCommand}</code>
                   </pre>
                 </div>
               </div>

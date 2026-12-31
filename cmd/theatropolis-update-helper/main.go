@@ -12,7 +12,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/masterauguste/theatropolis/internal/agentupdate"
@@ -20,7 +22,16 @@ import (
 	"github.com/masterauguste/theatropolis/internal/singboxupdate"
 )
 
-const defaultHelperInstallPath = "/usr/local/libexec/theatropolis/theatropolis-update-helper"
+func defaultHelperInstallPath() string {
+	if runtime.GOOS == "windows" {
+		base := strings.TrimSpace(os.Getenv("ProgramFiles"))
+		if base == "" {
+			base = `C:\Program Files`
+		}
+		return filepath.Join(base, "Theatropolis", "theatropolis-update-helper.exe")
+	}
+	return "/usr/local/libexec/theatropolis/theatropolis-update-helper"
+}
 
 const theatropolisModulePath = "github.com/masterauguste/theatropolis"
 
@@ -64,8 +75,8 @@ func applyTheatropolis(arguments []string) error {
 	installPath := flags.String("install-path", "", "installed component binary")
 	helperInstallPath := flags.String(
 		"helper-install-path",
-		defaultHelperInstallPath,
-		"installed root update helper",
+		defaultHelperInstallPath(),
+		"installed update helper",
 	)
 	component := flags.String("component", "", "agent or master")
 	if err := flags.Parse(arguments); err != nil {
@@ -85,6 +96,7 @@ func applyTheatropolis(arguments []string) error {
 		InstallPath:       *installPath,
 		HelperInstallPath: *helperInstallPath,
 		Component:         *component,
+		OperatingSystem:   runtime.GOOS,
 		Architecture:      runtime.GOARCH,
 		RunningVersion:    runningVersion,
 	})
@@ -140,11 +152,12 @@ func applySingBox(arguments []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	return singboxupdate.Apply(ctx, singboxupdate.ApplyOptions{
-		StateDirectory: *stateDirectory,
-		InstallPath:    *installPath,
-		LibraryPath:    *libraryPath,
-		Architecture:   runtime.GOARCH,
-		RunningVersion: runningVersion,
-		ValidationUser: *validationUser,
+		StateDirectory:  *stateDirectory,
+		InstallPath:     *installPath,
+		LibraryPath:     *libraryPath,
+		OperatingSystem: runtime.GOOS,
+		Architecture:    runtime.GOARCH,
+		RunningVersion:  runningVersion,
+		ValidationUser:  *validationUser,
 	})
 }

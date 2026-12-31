@@ -206,10 +206,23 @@ type runningProcess struct {
 type commandProcess struct {
 	command   *exec.Cmd
 	stderrBuf *boundedBuffer
+	platform  processPlatformHandle
 }
 
-func (p *commandProcess) Start() error                  { return p.command.Start() }
-func (p *commandProcess) Wait() error                   { return p.command.Wait() }
+func (p *commandProcess) Start() error {
+	if err := p.command.Start(); err != nil {
+		return err
+	}
+	p.platform.attach(p.command.Process)
+	return nil
+}
+
+func (p *commandProcess) Wait() error {
+	err := p.command.Wait()
+	p.platform.close()
+	return err
+}
+
 func (p *commandProcess) Signal(signal os.Signal) error { return p.command.Process.Signal(signal) }
 func (p *commandProcess) Kill() error                   { return p.command.Process.Kill() }
 
@@ -283,6 +296,7 @@ func NewManager(options ManagerOptions) (*Manager, error) {
 	}
 	manager.newProcess = func(executable, configPath string) managedProcess {
 		command := exec.Command(executable, "run", "-c", configPath)
+		configureSubprocess(command)
 		command.Dir = cleanStateDirectory
 		// A validation or runtime error must not accidentally copy credentials
 		// from a configuration into the agent's journal.
@@ -1449,7 +1463,7 @@ func (m *Manager) launchProcess(ctx context.Context, config []byte) (*runningPro
 	if command, ok := process.(*commandProcess); ok {
 		pid := command.command.Process.Pid
 		ownsListener = func(target tlsReadinessTarget) bool {
-			return processOwnsTLSListener("/proc", pid, target)
+			return ownsTLSListener(pid, target)
 		}
 	}
 	exit := make(chan error, 1)

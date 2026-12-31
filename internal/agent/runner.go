@@ -246,7 +246,7 @@ func (r *Runner) runControlSession(
 		hello.Capabilities = append(hello.Capabilities, control.LinkLatencyCapability)
 	}
 	hello.Capabilities = append(hello.Capabilities, control.LinkLatencyProbeCapability)
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
 		hello.Capabilities = append(hello.Capabilities, control.HostPortsCapability)
 	}
 	if r.peerLatencyActive {

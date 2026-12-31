@@ -207,6 +207,7 @@ export interface CreatedServerView {
   AgentID: string;
   DisplayName: string;
   InstallCommand: string;
+  WindowsInstallCommand?: string;
   ExpiresAt: string;
   ExpiresAtISO: string;
 }

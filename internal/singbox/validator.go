@@ -199,6 +199,7 @@ func runSingBoxCheck(
 	output io.Writer,
 ) error {
 	command := exec.CommandContext(ctx, binaryPath, "check", "-c", candidatePath)
+	configureSubprocess(command)
 	command.Dir = workingDirectory
 	command.Stdout = output
 	command.Stderr = output

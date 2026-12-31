@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -37,7 +38,7 @@ func ExecutableVersion(ctx context.Context, binaryPath string) (string, error) {
 	if err != nil {
 		return "", errors.New("sing-box executable is unavailable")
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0) {
 		return "", errors.New("sing-box executable is not a runnable regular file")
 	}
 
@@ -45,6 +46,7 @@ func ExecutableVersion(ctx context.Context, binaryPath string) (string, error) {
 	defer cancel()
 	output := newLimitedBuffer(DefaultMaxDiagnosticBytes)
 	command := exec.CommandContext(checkContext, binaryPath, "version")
+	configureSubprocess(command)
 	command.Stdout = output
 	command.Stderr = output
 	if err := command.Run(); err != nil {

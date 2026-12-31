@@ -29,6 +29,7 @@ jobs:
       - run: go mod verify
       - run: go test -count=1 ./...
       - run: go vet ./...
+      - run: GOOS=windows GOARCH=amd64 go vet ./cmd/theatropolis-agent ./cmd/theatropolis-update-helper
       - run: sh -n install.sh
       - run: sh -n uninstall.sh
       - run: sh tests/installer-release-tag.sh
@@ -63,3 +64,17 @@ jobs:
         env:
           GOOS: linux
           GOARCH: ${{ matrix.architecture }}
+
+  windows-agent-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go build ./cmd/theatropolis-agent ./cmd/theatropolis-update-helper
+        env:
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOARCH: amd64

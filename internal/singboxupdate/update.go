@@ -2,6 +2,7 @@ package singboxupdate
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -69,6 +70,10 @@ type Result struct {
 type Scheduler struct {
 	stateDirectory string
 	mu             sync.Mutex
+	// OnScheduled is an optional hook invoked immediately after a new update
+	// request is durably written (used on Windows where there is no systemd
+	// .path watcher).
+	OnScheduled func()
 }
 
 func NewScheduler(stateDirectory string) (*Scheduler, error) {
@@ -108,11 +113,17 @@ func (s *Scheduler) Schedule(requestID, targetVersion string) error {
 	if err != nil {
 		return fmt.Errorf("encode sing-box update request: %w", err)
 	}
-	return writeAtomic(
+	if err := writeAtomic(
 		filepath.Join(s.stateDirectory, requestFileName),
 		append(encoded, '\n'),
 		0o600,
-	)
+	); err != nil {
+		return err
+	}
+	if s.OnScheduled != nil {
+		s.OnScheduled()
+	}
+	return nil
 }
 
 func (s *Scheduler) LoadResult() (Result, bool, error) {
@@ -153,14 +164,16 @@ func (s *Scheduler) AcknowledgeResult(requestID string) error {
 }
 
 type ApplyOptions struct {
-	StateDirectory string
-	InstallPath    string
-	LibraryPath    string
-	Architecture   string
-	RunningVersion string
-	ValidationUser string
-	HTTPClient     *http.Client
-	Restart        func(context.Context) error
+	StateDirectory  string
+	InstallPath     string
+	LibraryPath     string
+	OperatingSystem string
+	Architecture    string
+	RunningVersion  string
+	ValidationUser  string
+	HTTPClient      *http.Client
+	BeforeReplace   func(context.Context) error
+	Restart         func(context.Context) error
 }
 
 func Apply(ctx context.Context, options ApplyOptions) error {
@@ -169,15 +182,32 @@ func Apply(ctx context.Context, options ApplyOptions) error {
 		strings.TrimSpace(options.LibraryPath) == "" {
 		return errors.New("sing-box update paths are required")
 	}
-	if strings.TrimSpace(options.ValidationUser) == "" {
+	operatingSystem := strings.TrimSpace(options.OperatingSystem)
+	if operatingSystem == "" {
+		if runtime.GOOS == "windows" {
+			operatingSystem = "windows"
+		} else {
+			operatingSystem = "linux"
+		}
+	}
+	if operatingSystem != "windows" && strings.TrimSpace(options.ValidationUser) == "" {
 		return errors.New("sing-box validation user is required")
 	}
 	architecture := options.Architecture
 	if architecture == "" {
 		architecture = runtime.GOARCH
 	}
-	if architecture != "amd64" && architecture != "arm64" {
-		return errors.New("sing-box updates support only amd64 and arm64")
+	switch operatingSystem {
+	case "linux":
+		if architecture != "amd64" && architecture != "arm64" {
+			return errors.New("sing-box updates support only amd64 and arm64")
+		}
+	case "windows":
+		if architecture != "amd64" {
+			return errors.New("Windows sing-box updates support only amd64")
+		}
+	default:
+		return fmt.Errorf("sing-box updates are not supported on %s", operatingSystem)
 	}
 	stateDirectory := filepath.Clean(options.StateDirectory)
 	requestPath := filepath.Join(stateDirectory, requestFileName)
@@ -206,7 +236,8 @@ func Apply(ctx context.Context, options ApplyOptions) error {
 		RunningVersion: options.RunningVersion,
 		Status:         "failed", ObservedAt: time.Now().UTC(),
 	}
-	applyErr := applyRelease(ctx, options, request, architecture)
+	serviceStopped := false
+	applyErr := applyRelease(ctx, options, request, operatingSystem, architecture, &serviceStopped)
 	if applyErr == nil {
 		result.Status = "applied"
 		result.RunningVersion = request.TargetVersion
@@ -217,16 +248,15 @@ func Apply(ctx context.Context, options ApplyOptions) error {
 	if err := writeResult(resultPath, result); err != nil {
 		return err
 	}
-	if applyErr != nil {
-		return applyErr
-	}
 	restart := options.Restart
 	if restart == nil {
-		restart = func(ctx context.Context) error {
-			return exec.CommandContext(
-				ctx, "systemctl", "restart", "theatropolis-agent.service",
-			).Run()
+		restart = defaultRestartService
+	}
+	if applyErr != nil {
+		if serviceStopped {
+			_ = restart(ctx)
 		}
+		return applyErr
 	}
 	if err := restart(ctx); err != nil {
 		result.Status = "failed"
@@ -284,7 +314,9 @@ func applyRelease(
 	ctx context.Context,
 	options ApplyOptions,
 	request Request,
+	operatingSystem string,
 	architecture string,
+	serviceStopped *bool,
 ) error {
 	if request.TargetVersion == options.RunningVersion {
 		return nil
@@ -308,6 +340,9 @@ func applyRelease(
 	}
 	version := strings.TrimPrefix(request.TargetVersion, "v")
 	assetName := "sing-box-" + version + "-linux-" + architecture + ".tar.gz"
+	if operatingSystem == "windows" {
+		assetName = "sing-box-" + version + "-windows-" + architecture + ".zip"
+	}
 	selected, err := selectReleaseAsset(release.Assets, assetName, maxArchiveBytes)
 	if err != nil {
 		return err
@@ -399,11 +434,16 @@ func applyRelease(
 		!assetDigestMatches(*selected, actualDigestHex) {
 		return errors.New("sing-box release checksum verification failed")
 	}
-	binary, library, err := extractArchive(archive, version, architecture)
+	var binary, library []byte
+	if operatingSystem == "windows" {
+		binary, library, err = extractZipArchive(archive, version, architecture)
+	} else {
+		binary, library, err = extractArchive(archive, version, architecture)
+	}
 	if err != nil {
 		return err
 	}
-	return installComponents(ctx, options, request.TargetVersion, binary, library)
+	return installComponents(ctx, options, operatingSystem, request.TargetVersion, binary, library, serviceStopped)
 }
 
 func selectReleaseAsset(
@@ -611,11 +651,54 @@ func extractArchive(archive []byte, version, architecture string) ([]byte, []byt
 	return binary, library, nil
 }
 
+func extractZipArchive(archive []byte, version, architecture string) ([]byte, []byte, error) {
+	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return nil, nil, errors.New("sing-box release is not a valid zip archive")
+	}
+	prefix := "sing-box-" + version + "-windows-" + architecture + "/"
+	var binary, library []byte
+	seen := make(map[string]bool)
+	for _, file := range reader.File {
+		if file.FileInfo().IsDir() || file.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		name := filepath.ToSlash(file.Name)
+		if name != prefix+"sing-box.exe" && name != prefix+"libcronet.dll" {
+			continue
+		}
+		if seen[name] || file.UncompressedSize64 == 0 || file.UncompressedSize64 > maxComponentBytes {
+			return nil, nil, errors.New("sing-box release contains an invalid component")
+		}
+		seen[name] = true
+		rc, err := file.Open()
+		if err != nil {
+			return nil, nil, errors.New("sing-box release component could not be opened")
+		}
+		content, readErr := io.ReadAll(io.LimitReader(rc, maxComponentBytes+1))
+		_ = rc.Close()
+		if readErr != nil || uint64(len(content)) != file.UncompressedSize64 {
+			return nil, nil, errors.New("sing-box release component could not be read")
+		}
+		if name == prefix+"sing-box.exe" {
+			binary = content
+		} else {
+			library = content
+		}
+	}
+	if len(binary) == 0 || len(library) == 0 {
+		return nil, nil, errors.New("sing-box release is missing required components")
+	}
+	return binary, library, nil
+}
+
 func installComponents(
 	ctx context.Context,
 	options ApplyOptions,
+	operatingSystem string,
 	targetVersion string,
 	binary, library []byte,
+	serviceStopped *bool,
 ) error {
 	binaryPath := filepath.Clean(options.InstallPath)
 	libraryPath := filepath.Clean(options.LibraryPath)
@@ -633,8 +716,14 @@ func installComponents(
 	if err := os.Chmod(tempDirectory, 0o755); err != nil {
 		return fmt.Errorf("make sing-box update directory traversable: %w", err)
 	}
-	tempBinary := filepath.Join(tempDirectory, "sing-box")
-	tempLibrary := filepath.Join(tempDirectory, "libcronet.so")
+	binaryName := "sing-box"
+	libraryName := "libcronet.so"
+	if operatingSystem == "windows" {
+		binaryName = "sing-box.exe"
+		libraryName = "libcronet.dll"
+	}
+	tempBinary := filepath.Join(tempDirectory, binaryName)
+	tempLibrary := filepath.Join(tempDirectory, libraryName)
 	if err := os.WriteFile(tempBinary, binary, 0o755); err != nil {
 		return fmt.Errorf("write candidate sing-box binary: %w", err)
 	}
@@ -705,6 +794,22 @@ func installComponents(
 		}
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return errors.New("active sing-box configuration could not be inspected")
+	}
+	if options.BeforeReplace != nil {
+		if err := options.BeforeReplace(ctx); err != nil {
+			return fmt.Errorf("prepare service for sing-box replacement: %w", err)
+		}
+		if serviceStopped != nil {
+			*serviceStopped = true
+		}
+	} else if operatingSystem == "windows" {
+		stopped, err := stopServiceBeforeReplace(ctx)
+		if serviceStopped != nil && stopped {
+			*serviceStopped = true
+		}
+		if err != nil {
+			return fmt.Errorf("stop agent service before sing-box replacement: %w", err)
+		}
 	}
 	return replaceComponents(
 		binaryPath,
