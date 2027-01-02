@@ -526,9 +526,12 @@ func groupListeners(byAgent map[string]*agentRender, candidates []*ingressCandid
 				}
 			}
 		}
-		tags := make([]string, len(group.bindings))
-		for index, binding := range group.bindings {
-			tags[index] = binding.tag
+		tags := make([]string, 0, len(group.bindings)*2)
+		for _, binding := range group.bindings {
+			tags = append(tags, binding.tag)
+			if group.endpoint.Protocol == ProtocolSmart {
+				tags = append(tags, binding.tag+"-udp")
+			}
 		}
 		candidate.inboundTags = tags
 		group.candidates = append(group.candidates, candidate)
@@ -604,6 +607,9 @@ func renderAgentConfig(render *agentRender) ([]byte, error) {
 			}
 			for _, binding := range group.bindings {
 				servers["/"+binding.tag] = binding.tag
+				if group.endpoint.Protocol == ProtocolSmart {
+					servers["/"+binding.tag+"-udp"] = binding.tag + "-udp"
+				}
 			}
 		}
 		if len(servers) > 0 {
@@ -629,14 +635,14 @@ func renderListenerBindings(group *listenerGroup) ([]map[string]any, map[string]
 	if len(bindings) == 0 {
 		bindings = []listenerBinding{{tag: group.tag, listen: group.endpoint.Listen}}
 	}
-	inbounds := make([]map[string]any, 0, len(bindings))
+	inbounds := make([]map[string]any, 0, len(bindings)*2)
 	var provider map[string]any
 	for _, binding := range bindings {
-		inbound, certProvider, err := renderListener(group, binding)
+		rendered, certProvider, err := renderListenerInbounds(group, binding)
 		if err != nil {
 			return nil, nil, err
 		}
-		inbounds = append(inbounds, inbound)
+		inbounds = append(inbounds, rendered...)
 		if provider == nil && certProvider != nil {
 			provider = certProvider
 		}
@@ -644,7 +650,48 @@ func renderListenerBindings(group *listenerGroup) ([]map[string]any, map[string]
 	return inbounds, provider, nil
 }
 
-func renderListener(group *listenerGroup, binding listenerBinding) (map[string]any, map[string]any, error) {
+func renderListenerInbounds(group *listenerGroup, binding listenerBinding) ([]map[string]any, map[string]any, error) {
+	if group.endpoint.Protocol != ProtocolSmart {
+		inbound, provider, err := renderListener(group, binding)
+		if err != nil {
+			return nil, nil, err
+		}
+		return []map[string]any{inbound}, provider, nil
+	}
+	users := sortedListenerUsers(group)
+	endpoint := group.endpoint
+	tls, provider := renderInboundTLS(group)
+	tcpInbound := map[string]any{
+		"type":                    ProtocolAnyTLS,
+		"tag":                     binding.tag,
+		"listen":                  binding.listen,
+		"listen_port":             endpoint.ListenPort,
+		"tcp_keep_alive":          "30s",
+		"tcp_keep_alive_interval": "15s",
+		"users":                   users,
+		"tls":                     tls,
+	}
+	udpUsers := make([]map[string]any, len(users))
+	for index, user := range users {
+		udpUsers[index] = map[string]any{"name": user["name"], "password": user["password"]}
+	}
+	udpInbound := map[string]any{
+		"type":        ProtocolShadowsocks,
+		"tag":         binding.tag + "-udp",
+		"listen":      binding.listen,
+		"listen_port": endpoint.ListenPort,
+		"network":     "udp",
+		"method":      endpoint.Method,
+		"password":    endpoint.ServerKey,
+		"users":       udpUsers,
+	}
+	if len(udpUsers) == 0 {
+		udpInbound["managed"] = true
+	}
+	return []map[string]any{tcpInbound, udpInbound}, provider, nil
+}
+
+func sortedListenerUsers(group *listenerGroup) []map[string]any {
 	users := make([]map[string]any, 0)
 	for _, candidate := range group.candidates {
 		for _, user := range candidate.users {
@@ -652,6 +699,11 @@ func renderListener(group *listenerGroup, binding listenerBinding) (map[string]a
 		}
 	}
 	sort.Slice(users, func(left, right int) bool { return users[left]["name"].(string) < users[right]["name"].(string) })
+	return users
+}
+
+func renderListener(group *listenerGroup, binding listenerBinding) (map[string]any, map[string]any, error) {
+	users := sortedListenerUsers(group)
 	endpoint := group.endpoint
 	inbound := map[string]any{
 		"type":        endpoint.Protocol,
@@ -953,10 +1005,40 @@ func resolveEndpointDialAddress(endpoint Endpoint, agentID string, family pool.F
 	return resolver.AgentAddressForFamily(agentID, family)
 }
 
+const (
+	smartMinIdlePerUser = 10
+	smartMinIdleFloor   = 10
+	smartMinIdleCeiling = 512
+)
+
+func smartLinkMinIdleSession(node ProxyNode, link Link) int {
+	if link.AppliedMinIdleSession > 0 {
+		return link.AppliedMinIdleSession
+	}
+	activeUsers := make(map[string]struct{}, len(node.Memberships))
+	for _, membership := range node.Memberships {
+		if membership.DisabledReason == MembershipEnabled {
+			activeUsers[membership.UserID] = struct{}{}
+		}
+	}
+	sessions := len(activeUsers) * smartMinIdlePerUser
+	if sessions < smartMinIdleFloor {
+		sessions = smartMinIdleFloor
+	}
+	if sessions > smartMinIdleCeiling {
+		sessions = smartMinIdleCeiling
+	}
+	return sessions
+}
+
 func linkUsesTCPOnlyMultiplex(link Link) bool {
 	return link.Endpoint.Protocol == ProtocolShadowsocks &&
 		link.Endpoint.Multiplex != nil &&
 		link.Endpoint.Multiplex.Enabled
+}
+
+func linkUsesSplitTCPUDP(link Link) bool {
+	return link.Endpoint.Protocol == ProtocolSmart || linkUsesTCPOnlyMultiplex(link)
 }
 
 func cloneRuleMap(rule map[string]any) map[string]any {
@@ -967,12 +1049,13 @@ func cloneRuleMap(rule map[string]any) map[string]any {
 	return cloned
 }
 
-// appendLinkRouteRules routes traffic to a Link outbound. For Shadowsocks Links
-// with smux enabled, sing-box has no native multiplex.only_tcp field; splitting
-// UDP onto a sibling non-multiplexed outbound keeps UDP native (avoiding
-// TCP-over-TCP head-of-line blocking) while TCP shares the smux pool.
+// appendLinkRouteRules routes traffic to a Link outbound. For Smart Links
+// (AnyTLS TCP + Shadowsocks 2022 UDP) and Shadowsocks Links with smux enabled,
+// splitting UDP onto a sibling outbound keeps UDP native (avoiding TCP-over-TCP
+// head-of-line blocking) while TCP uses the pooled transport, without altering
+// first-match rule priority.
 func appendLinkRouteRules(render *agentRender, base map[string]any, link *Link, match *Rule) {
-	if link == nil || !linkUsesTCPOnlyMultiplex(*link) {
+	if link == nil || !linkUsesSplitTCPUDP(*link) {
 		base["action"] = "route"
 		base["outbound"] = linkOutboundTag(link.ID)
 		render.rules = append(render.rules, base)
@@ -1014,6 +1097,9 @@ func appendLinkRouteRules(render *agentRender, base map[string]any, link *Link, 
 }
 
 func renderLinkOutbounds(node ProxyNode, link Link, parentAgentID string, child Hop, resolver AddressResolver) ([]map[string]any, error) {
+	if link.Endpoint.Protocol == ProtocolSmart {
+		return renderSmartLinkOutbounds(node, link, parentAgentID, child, resolver)
+	}
 	outbound, err := renderLinkOutbound(node, link, parentAgentID, child, resolver)
 	if err != nil {
 		return nil, err
@@ -1029,6 +1115,64 @@ func renderLinkOutbounds(node ProxyNode, link Link, parentAgentID string, child 
 	outbound["tcp_keep_alive"] = "30s"
 	outbound["tcp_keep_alive_interval"] = "15s"
 	return []map[string]any{outbound, udpOutbound}, nil
+}
+
+func renderSmartLinkOutbounds(node ProxyNode, link Link, parentAgentID string, child Hop, resolver AddressResolver) ([]map[string]any, error) {
+	family, err := pool.ParseFamily(link.Endpoint.Family)
+	if err != nil {
+		return nil, err
+	}
+	address, ok := resolveEndpointDialAddress(link.Endpoint, child.AgentID, family, resolver)
+	if !ok {
+		return nil, &AgentAddressUnavailableError{
+			ProxyNodeID: node.ID, ProxyNodeName: node.Name,
+			LinkID: link.ID, AgentID: child.AgentID, Family: family,
+		}
+	}
+	endpoint := link.Endpoint
+	insecure := endpoint.TLS.Mode != TLSModeACME
+	tcpOutbound := map[string]any{
+		"type":                        ProtocolAnyTLS,
+		"tag":                         linkOutboundTag(link.ID),
+		"server":                      address,
+		"server_port":                 endpoint.ListenPort,
+		"password":                    link.Credential.Secret,
+		"tcp_keep_alive":              "30s",
+		"tcp_keep_alive_interval":     "15s",
+		"idle_session_check_interval": "30s",
+		"idle_session_timeout":        "5m",
+		"min_idle_session":            smartLinkMinIdleSession(node, link),
+		"tls": map[string]any{
+			"enabled": true, "server_name": endpoint.TLS.ServerName, "insecure": insecure,
+		},
+	}
+	udpOutbound := map[string]any{
+		"type":        ProtocolShadowsocks,
+		"tag":         linkUDPOutboundTag(link.ID),
+		"server":      address,
+		"server_port": endpoint.ListenPort,
+		"network":     "udp",
+		"method":      endpoint.Method,
+		"password":    endpoint.ServerKey + ":" + link.Credential.Secret,
+	}
+	if link.SourceAddress != "" {
+		if res := resolvePinnedAddress(resolver, parentAgentID, link.SourceAddress); res.Available && res.BindIP != "" {
+			if parsed, parseErr := netip.ParseAddr(res.BindIP); parseErr == nil {
+				parsed = parsed.Unmap()
+				serverAddr, serverErr := netip.ParseAddr(address)
+				if serverErr != nil || serverAddr.Unmap().Is4() == parsed.Is4() {
+					if parsed.Is4() {
+						tcpOutbound["inet4_bind_address"] = parsed.String()
+						udpOutbound["inet4_bind_address"] = parsed.String()
+					} else {
+						tcpOutbound["inet6_bind_address"] = parsed.String()
+						udpOutbound["inet6_bind_address"] = parsed.String()
+					}
+				}
+			}
+		}
+	}
+	return []map[string]any{tcpOutbound, udpOutbound}, nil
 }
 
 func renderLinkOutbound(node ProxyNode, link Link, parentAgentID string, child Hop, resolver AddressResolver) (map[string]any, error) {

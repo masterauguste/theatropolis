@@ -2179,6 +2179,14 @@ func topologySnapshot(nodes []ProxyNode) []ProxyNode {
 	result := make([]ProxyNode, len(nodes))
 	for index, node := range nodes {
 		result[index] = cloneProxyNode(node)
+		for linkIndex := range result[index].Links {
+			link := &result[index].Links[linkIndex]
+			if link.Endpoint.Protocol == ProtocolSmart {
+				link.AppliedMinIdleSession = smartLinkMinIdleSession(node, *link)
+			} else {
+				link.AppliedMinIdleSession = 0
+			}
+		}
 		result[index].Memberships = []Membership{}
 		// Subscription address selection is master-side presentation metadata,
 		// not part of the sing-box topology applied to Agents.
@@ -2198,7 +2206,7 @@ func appliedEntranceEndpoint(state State, nodeID string) (Endpoint, bool) {
 
 func credentialShapeChanged(left, right Endpoint) bool {
 	return left.Protocol != right.Protocol ||
-		(left.Protocol == ProtocolShadowsocks && left.Method != right.Method)
+		((left.Protocol == ProtocolShadowsocks || left.Protocol == ProtocolSmart) && left.Method != right.Method)
 }
 
 func validateBuildInfo(build BuildInfo) error {

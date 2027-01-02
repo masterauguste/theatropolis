@@ -176,7 +176,7 @@ func listenerKeys(agentID string, endpoint Endpoint) (string, string, error) {
 	network := "tcp"
 	if endpoint.Protocol == ProtocolHysteria2 || endpoint.Protocol == ProtocolReverseWireGuard {
 		network = "udp"
-	} else if endpoint.Protocol == ProtocolShadowsocks {
+	} else if endpoint.Protocol == ProtocolShadowsocks || endpoint.Protocol == ProtocolSmart {
 		network = "tcp+udp"
 	}
 	listenSpec := endpoint.Listen
@@ -197,7 +197,7 @@ func listenerMultiplexPolicyFor(config *MultiplexConfig) listenerMultiplexPolicy
 func listenerSocketClaims(agentID string, endpoint Endpoint) ([]string, error) {
 	networks := []string{"tcp"}
 	switch endpoint.Protocol {
-	case ProtocolShadowsocks:
+	case ProtocolShadowsocks, ProtocolSmart:
 		networks = []string{"tcp", "udp"}
 	case ProtocolHysteria2, ProtocolReverseWireGuard:
 		networks = []string{"udp"}
@@ -337,7 +337,7 @@ func endpointListenerSecrets(endpoint Endpoint) listenerSecrets {
 
 func applyListenerSecrets(endpoint *Endpoint, secrets listenerSecrets) {
 	switch endpoint.Protocol {
-	case ProtocolShadowsocks, ProtocolReverseWireGuard:
+	case ProtocolShadowsocks, ProtocolSmart, ProtocolReverseWireGuard:
 		endpoint.ServerKey = secrets.serverKey
 	case ProtocolHysteria2:
 		if endpoint.ObfsType != "" {
@@ -390,7 +390,7 @@ func reconcileSharedListenerSecrets(state *State, previous *State) (bool, error)
 func listenerPortClaims(agentID string, endpoint Endpoint) ([]string, error) {
 	networks := []string{"tcp"}
 	switch endpoint.Protocol {
-	case ProtocolShadowsocks:
+	case ProtocolShadowsocks, ProtocolSmart:
 		networks = []string{"tcp", "udp"}
 	case ProtocolHysteria2, ProtocolReverseWireGuard:
 		networks = []string{"udp"}

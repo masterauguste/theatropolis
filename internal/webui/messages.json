@@ -4419,6 +4419,14 @@
     "en": "When no earlier rule matches",
     "zh-CN": "未匹配前置规则时"
   },
+  "TCP uses AnyTLS with TCP keepalive and an idle session pool sized to entrance users × 10; UDP uses raw Shadowsocks 2022 on the same port without affecting routing rules.": {
+    "en": "TCP uses AnyTLS with TCP keepalive and an idle session pool sized to entrance users × 10; UDP uses raw Shadowsocks 2022 on the same port without affecting routing rules.",
+    "zh-CN": "TCP 走 AnyTLS（含 TCP Keepalive 与按入口用户数 × 10 自动伸缩的热连接池）；UDP 在同一端口走原生 Shadowsocks 2022，完全不影响分流规则。"
+  },
+  "UDP cipher (SS2022)": {
+    "en": "UDP cipher (SS2022)",
+    "zh-CN": "UDP 加密方式（SS2022）"
+  },
   "WireGuard listens on the parent Server's UDP port. SOCKS5 stays private on the child. UDP traffic uses UDP-over-TCP.": {
     "en": "WireGuard listens on the parent Server's UDP port. SOCKS5 stays private on the child. UDP traffic uses UDP-over-TCP.",
     "zh-CN": "WireGuard 在上游服务器的 UDP 端口监听。子服务器的 SOCKS5 仅供隧道内部访问；UDP 流量使用 UDP-over-TCP。"

@@ -22,6 +22,7 @@ const (
 	ProtocolAnyTLS           Protocol = "anytls"
 	ProtocolHysteria2        Protocol = "hysteria2"
 	ProtocolReverseWireGuard Protocol = "reverse_wireguard"
+	ProtocolSmart            Protocol = "smart"
 )
 
 type TLSMode string
@@ -320,18 +321,19 @@ type Hop struct {
 }
 
 type Link struct {
-	ID            string            `json:"id"`
-	ParentHopID   string            `json:"parent_hop_id"`
-	ChildHopID    string            `json:"child_hop_id"`
-	Order         int               `json:"order"`
-	Rules         []Rule            `json:"rules,omitempty"`
-	Fallback      bool              `json:"fallback,omitempty"`
-	SourceAddress string            `json:"source_address,omitempty"`
-	Endpoint      Endpoint          `json:"endpoint"`
-	Credential  Credential        `json:"credential"`
-	WireGuard   *ReverseWireGuard `json:"wireguard,omitempty"`
-	CreatedAt   time.Time         `json:"created_at"`
-	UpdatedAt   time.Time         `json:"updated_at"`
+	ID                    string            `json:"id"`
+	ParentHopID           string            `json:"parent_hop_id"`
+	ChildHopID            string            `json:"child_hop_id"`
+	Order                 int               `json:"order"`
+	Rules                 []Rule            `json:"rules,omitempty"`
+	Fallback              bool              `json:"fallback,omitempty"`
+	SourceAddress         string            `json:"source_address,omitempty"`
+	Endpoint              Endpoint          `json:"endpoint"`
+	Credential            Credential        `json:"credential"`
+	WireGuard             *ReverseWireGuard `json:"wireguard,omitempty"`
+	AppliedMinIdleSession int               `json:"applied_min_idle_session,omitempty"`
+	CreatedAt             time.Time         `json:"created_at"`
+	UpdatedAt             time.Time         `json:"updated_at"`
 }
 
 // ReverseWireGuard holds child-owned key material and private loopback sockets.

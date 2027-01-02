@@ -2090,7 +2090,7 @@ func proxyLinkPhysicalProbeIdentity(node proxynode.ProxyNode, link proxynode.Lin
 		Port:        link.Endpoint.ListenPort,
 		Family:      link.Endpoint.Family,
 	}
-	if link.Endpoint.Protocol == proxynode.ProtocolAnyTLS || link.Endpoint.Protocol == proxynode.ProtocolHysteria2 {
+	if link.Endpoint.Protocol == proxynode.ProtocolAnyTLS || link.Endpoint.Protocol == proxynode.ProtocolHysteria2 || link.Endpoint.Protocol == proxynode.ProtocolSmart {
 		identity.ServerName = link.Endpoint.TLS.ServerName
 	}
 	if link.Endpoint.Protocol == proxynode.ProtocolHysteria2 {
@@ -3529,7 +3529,10 @@ func parseEndpointForm(form url.Values, current ...proxynode.Endpoint) (proxynod
 			return proxynode.Endpoint{}, err
 		}
 		endpoint.Multiplex = multiplex
-	case proxynode.ProtocolAnyTLS, proxynode.ProtocolHysteria2:
+	case proxynode.ProtocolAnyTLS, proxynode.ProtocolHysteria2, proxynode.ProtocolSmart:
+		if endpoint.Protocol == proxynode.ProtocolSmart {
+			endpoint.Method = form.Get("method")
+		}
 		endpoint.TLS = proxynode.TLSConfig{Mode: proxynode.TLSMode(form.Get("tls_mode")), ServerName: form.Get("server_name"), Email: form.Get("email"), CertificatePath: form.Get("certificate_path"), KeyPath: form.Get("key_path")}
 		if endpoint.TLS.Mode == proxynode.TLSModeFiles {
 			if len(current) != 1 || current[0].TLS.Mode != proxynode.TLSModeFiles {
@@ -3799,6 +3802,8 @@ func protocolLabel(protocol proxynode.Protocol) string {
 		return "Hysteria2"
 	case proxynode.ProtocolShadowsocks:
 		return "SS2022"
+	case proxynode.ProtocolSmart:
+		return "Smart"
 	default:
 		return string(protocol)
 	}

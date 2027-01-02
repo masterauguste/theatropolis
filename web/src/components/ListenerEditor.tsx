@@ -96,6 +96,9 @@ function compatibilityFields(protocol: string): string[] {
   if (protocol === "shadowsocks") {
     return [...fields, "method", "muxPadding", "muxBrutal", "muxBrutalUp", "muxBrutalDown"];
   }
+  if (protocol === "smart") {
+    return [...fields, "method", "tlsMode", "serverName", "email", "certificatePath", "keyPath"];
+  }
   fields.push("tlsMode", "serverName", "email", "certificatePath", "keyPath");
   if (protocol === "hysteria2") fields.push("upMbps", "downMbps", "obfsType");
   return fields;
@@ -125,7 +128,7 @@ function addressesOverlap(a: string, b: string): boolean {
 }
 
 function listenerNetworks(protocol: string): string[] {
-  return protocol === "shadowsocks"
+  return protocol === "shadowsocks" || protocol === "smart"
     ? ["TCP", "UDP"]
     : protocol === "hysteria2" || protocol === "reverse_wireguard"
       ? ["UDP"]
@@ -396,9 +399,10 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
         (item) =>
           item.AgentID === ownerAgent &&
           (item.Protocol === "reverse_wireguard") === isReverse &&
+          (showFamilyAndMux || item.Protocol !== "smart") &&
           (item.TLSMode !== "files" || item.ID === currentListenerId),
       ),
-    [catalog, ownerAgent, isReverse, currentListenerId],
+    [catalog, ownerAgent, isReverse, showFamilyAndMux, currentListenerId],
   );
 
   const [selectedPresetId, setSelectedPresetId] = useState<string>("manual");
@@ -588,6 +592,9 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
 
   const protocolOptions = useMemo(() => {
     const opts = [
+      ...(showFamilyAndMux
+        ? [{ value: "smart", label: "Smart", disabled: allowReverse && isReverse, hidden: allowReverse && isReverse }]
+        : []),
       { value: "shadowsocks", label: "Shadowsocks 2022", disabled: allowReverse && isReverse, hidden: allowReverse && isReverse },
       { value: "anytls", label: "AnyTLS", disabled: allowReverse && isReverse, hidden: allowReverse && isReverse },
       { value: "hysteria2", label: "Hysteria2", disabled: allowReverse && isReverse, hidden: allowReverse && isReverse },
@@ -601,10 +608,12 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
       });
     }
     return opts;
-  }, [allowReverse, isReverse, value.protocol, t]);
+  }, [allowReverse, isReverse, showFamilyAndMux, value.protocol, t]);
 
-  const showTLS = value.protocol === "anytls" || value.protocol === "hysteria2";
+  const showSmart = value.protocol === "smart";
+  const showTLS = value.protocol === "anytls" || value.protocol === "hysteria2" || showSmart;
   const showSS = value.protocol === "shadowsocks";
+  const showSSMethod = showSS || showSmart;
   const showHy2 = value.protocol === "hysteria2";
   const showRevWG = value.protocol === "reverse_wireguard";
 
@@ -961,7 +970,9 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
                 ? t("Parent WireGuard UDP port")
                 : selectedPreset.Protocol === "shadowsocks"
                   ? selectedPreset.Method.replace("2022-blake3-", "")
-                  : `${selectedPreset.TLSMode.replace("_", "-")} · ${selectedPreset.ServerName || t("TLS certificate domain/IP pending")}`}
+                  : selectedPreset.Protocol === "smart"
+                    ? `${selectedPreset.TLSMode.replace("_", "-")} · ${selectedPreset.ServerName || t("TLS certificate domain/IP pending")} · ${selectedPreset.Method.replace("2022-blake3-", "")}`
+                    : `${selectedPreset.TLSMode.replace("_", "-")} · ${selectedPreset.ServerName || t("TLS certificate domain/IP pending")}`}
               {" · "}
               {locale === "zh-CN"
                 ? `由 ${selectedPreset.ReferenceCount} 个逻辑引用共享`
@@ -1096,10 +1107,16 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
               </p>
             )}
 
-            {showSS && (
+            {showSmart && (
+              <p className="help-text">
+                {t("TCP uses AnyTLS with TCP keepalive and an idle session pool sized to entrance users × 10; UDP uses raw Shadowsocks 2022 on the same port without affecting routing rules.")}
+              </p>
+            )}
+
+            {showSSMethod && (
               <div className={!showFamilyAndMux ? "builder-fields" : undefined}>
                 <label className="field">
-                  <span>{t("Method")}</span>
+                  <span>{t(showSmart ? "UDP cipher (SS2022)" : "Method")}</span>
                   <SelectBox
                     searchable={false}
                     value={value.method}
@@ -1111,7 +1128,7 @@ export const ListenerEditor: React.FC<ListenerEditorProps> = ({
                     ]}
                   />
                 </label>
-                {!showFamilyAndMux && (
+                {!showFamilyAndMux && showSS && (
                   <label className="field">
                     <span>{t("Multiplex")}</span>
                     <SelectBox

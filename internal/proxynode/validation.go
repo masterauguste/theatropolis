@@ -441,6 +441,9 @@ func validateProxyNode(node ProxyNode, users map[string]User) error {
 	if node.Entrance.Endpoint.Protocol == ProtocolReverseWireGuard {
 		return errors.New("reverse-only Agents cannot serve an entrance")
 	}
+	if node.Entrance.Endpoint.Protocol == ProtocolSmart {
+		return errors.New("Smart protocol is supported only on Hop Links")
+	}
 	hops := make(map[string]Hop, len(node.Hops))
 	for _, hop := range node.Hops {
 		if !validID(hop.ID, "hop_") || !validAgentID(hop.AgentID) || hop.CreatedAt.IsZero() || hop.UpdatedAt.IsZero() {
@@ -820,6 +823,20 @@ func validateEndpoint(endpoint Endpoint) error {
 		if err := validateMultiplex(endpoint.Multiplex); err != nil {
 			return err
 		}
+	case ProtocolSmart:
+		length, err := shadowsocksKeyLength(endpoint.Method)
+		if err != nil {
+			return err
+		}
+		if !validBase64Length(endpoint.ServerKey, length) {
+			return errors.New("Smart Shadowsocks server key has the wrong size")
+		}
+		if err := validateTLS(endpoint.TLS); err != nil {
+			return err
+		}
+		if endpoint.Multiplex != nil || endpoint.UpMbps != 0 || endpoint.DownMbps != 0 || endpoint.ObfsType != "" || endpoint.ObfsSecret != "" {
+			return errors.New("Smart endpoint has incompatible options")
+		}
 	case ProtocolAnyTLS, ProtocolHysteria2:
 		if endpoint.Multiplex != nil {
 			return errors.New("multiplex is supported only by Shadowsocks endpoints")
@@ -884,7 +901,7 @@ func validateTLS(config TLSConfig) error {
 }
 
 func validateCredential(endpoint Endpoint, credential Credential) error {
-	if endpoint.Protocol == ProtocolShadowsocks {
+	if endpoint.Protocol == ProtocolShadowsocks || endpoint.Protocol == ProtocolSmart {
 		length, err := shadowsocksKeyLength(endpoint.Method)
 		if err != nil {
 			return err
@@ -1031,7 +1048,7 @@ func normalizeEndpoint(endpoint Endpoint) Endpoint {
 		endpoint.Family = "auto"
 	}
 	endpoint.Method = strings.TrimSpace(endpoint.Method)
-	if endpoint.Protocol == ProtocolShadowsocks && endpoint.Method == "" {
+	if (endpoint.Protocol == ProtocolShadowsocks || endpoint.Protocol == ProtocolSmart) && endpoint.Method == "" {
 		endpoint.Method = "2022-blake3-aes-128-gcm"
 	}
 	endpoint.TLS = normalizeTLSConfig(endpoint.TLS)

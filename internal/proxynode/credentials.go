@@ -19,7 +19,7 @@ func generateEndpointSecrets(endpoint *Endpoint) error {
 	if endpoint == nil {
 		return errors.New("proxy node endpoint is required")
 	}
-	if endpoint.Protocol == ProtocolShadowsocks {
+	if endpoint.Protocol == ProtocolShadowsocks || endpoint.Protocol == ProtocolSmart {
 		length, err := shadowsocksKeyLength(endpoint.Method)
 		if err != nil {
 			return err
@@ -48,7 +48,7 @@ func generateEndpointSecrets(endpoint *Endpoint) error {
 }
 
 func generateCredential(endpoint Endpoint) (Credential, error) {
-	if endpoint.Protocol == ProtocolShadowsocks {
+	if endpoint.Protocol == ProtocolShadowsocks || endpoint.Protocol == ProtocolSmart {
 		length, err := shadowsocksKeyLength(endpoint.Method)
 		if err != nil {
 			return Credential{}, err
